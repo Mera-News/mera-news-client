@@ -1,0 +1,184 @@
+// The onboarding model tasks at their seams: the real router, limiter and E2EE against the gateway
+// mock, the real place service against the mocked GraphQL server, and the scripted on-device model.
+import {
+  cleanFact,
+  cleanModelText,
+  completeFollow,
+  suggestFactHints,
+  suggestFollowHints,
+  suggestPlaces,
+} from '@/lib/onboarding-ai';
+import { ProcessingMode } from '@/lib/generated/graphql-types';
+import { useChatReadiness } from '@/lib/llm/prewarm';
+import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
+import { useNetworkStore } from '@/lib/stores/network-store';
+import { authState, gatewayCalls, mockGateway, mockGql, server } from '@/test/helpers';
+import { installLlama, llamaCalls } from '@/test/integration/chat/_helpers';
+import { fakeClock, resetTransport, run } from '@/test/integration/chat/transport/transport-kit';
+
+const NL = { code: 'NL', name: 'Netherlands' };
+const OPTS = { language: 'en' };
+const reply = (value: unknown) => () => JSON.stringify(value);
+const tokens = (value: unknown) => () => [JSON.stringify(value)];
+const place = (city: string, extra: Record<string, unknown> = {}) => ({
+  _id: city, city, region: 'North Holland', countryCode: 'NL', displayName: `${city}, NL`,
+  normalized: city.toLowerCase(), population: 1000, search_keys: [city.toLowerCase()], ...extra,
+});
+
+beforeEach(async () => {
+  await resetTransport({ signIn: false });
+  authState.jwt = 'test-jwt';
+  fakeClock();
+  useMeraProtocolStore.setState({ processingMode: ProcessingMode.Cloud });
+  useNetworkStore.setState({ isConnected: true });
+  useChatReadiness.setState({ status: 'idle' });
+});
+
+describe('cleanModelText', () => {
+  it.each([
+    ['one — two', 'one, two'],
+    ['one – two', 'one, two'],
+    ['Nieuw—West', 'Nieuw-West'],
+    ['“‘Housing’”', 'Housing'],
+    ['「住宅」', '住宅'],
+    ['« wonen »', 'wonen'],
+    ['"it\'s fine"', "it's fine"],
+    ['  a \n  b  ', 'a b'],
+    ['‘dogs’ owner', '‘dogs’ owner'],
+  ])('%j becomes %j', (input, expected) => {
+    expect(cleanModelText(input)).toBe(expected);
+  });
+});
+
+describe('cloud mode', () => {
+  it('dedupes hints, cleans them and keeps five', async () => {
+    server.use(...mockGateway(reply({ hints: ['Rail strikes', '"rail strikes"', 'Housing — rents', 'A', 'B'] })));
+    const hints = await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'] }, OPTS));
+    expect(hints).toEqual(['Rail strikes', 'Housing, rents', 'A', 'B']);
+    const [call] = gatewayCalls('chat');
+    expect(call.messages[1].content).toContain('Country: Netherlands');
+    expect(call.messages[1].content).toContain('Rail strike halts trains');
+  });
+
+  it('puts the typed row first and drops model rows that repeat it or a picked label', async () => {
+    server.use(...mockGateway(reply({ options: [
+      { label: 'Housing Crisis', search: 'housing crisis' },
+      { label: 'Rent Caps', search: 'rent caps Netherlands' },
+      { label: 'Rail Strikes', search: 'rail strikes' },
+      { label: 'Other', search: 'housing  crisis' },
+      { label: 'Mortgages', search: 'mortgage rates' },
+    ] })));
+    const rows = await run(completeFollow({ typed: 'housing crisis', country: NL, picked: ['Rail Strikes'] }, OPTS));
+    expect(rows).toEqual([
+      { label: 'housing crisis', search: 'housing crisis', own: true },
+      { label: 'Rent Caps', search: 'rent caps Netherlands' },
+      { label: 'Mortgages', search: 'mortgage rates' },
+    ]);
+  });
+
+  it('drops a place whose city does not resolve and resolves each city once', async () => {
+    const asked: string[] = [];
+    server.use(
+      ...mockGateway(reply({ places: [
+        { name: 'Nieuw-West', kind: 'Neighbourhood in Amsterdam', city: 'Amsterdam' },
+        { name: 'Slotermeer', kind: 'Neighbourhood in Amsterdam', city: 'amsterdam' },
+        { name: 'Nowhere', kind: 'Made up', city: 'Atlantis' },
+      ] })),
+      mockGql('PlaceSearch', (v) => {
+        asked.push(String(v.query));
+        return { placeSearch: v.query === 'Amsterdam' ? [place('Amstelveen'), place('Amsterdam'), place('Amsterdam', { countryCode: 'US' })] : [] };
+      }),
+    );
+    const out = await run(suggestPlaces({ typed: 'niew west', country: NL }, OPTS));
+    expect(out?.map((p) => p.name)).toEqual(['Nieuw-West', 'Slotermeer']);
+    expect(out?.[0].city).toMatchObject({ locality: 'Amsterdam', countryCode: 'NL' });
+    expect(asked.sort()).toEqual(['Amsterdam', 'Atlantis']);
+  });
+
+  it('reads the fact versions: unknown kind is generic, repeats go, three at most, text is cleaned', async () => {
+    server.use(...mockGateway(reply({ versions: [
+      { display: '"Werk als verpleegkundige"', statement: 'Works as a nurse — in Amsterdam', kind: 'profession' },
+      { display: 'x', statement: 'works as a Nurse - in Amsterdam', kind: 'profession' },
+      { display: 'Ik hou van fietsen', statement: 'Likes cycling', kind: 'hobby' },
+    ] })));
+    const out = await run(cleanFact({ typed: 'werk als verpleegkundige', country: NL, place: 'Amsterdam' }, { language: 'nl' }));
+    expect(out).toEqual([
+      { display: 'Werk als verpleegkundige', statement: 'Works as a nurse, in Amsterdam', skillId: 'topics/profession' },
+      { display: 'Ik hou van fietsen', statement: 'Likes cycling', skillId: 'topics/generic' },
+    ]);
+    expect(gatewayCalls('chat')[0].messages[0].content).toContain('Dutch');
+  });
+
+  it('keeps no more than five hints and three fact versions', async () => {
+    server.use(...mockGateway(reply({ hints: ['a', 'b', 'c', 'd', 'e', 'f'], versions: ['1', '2', '3', '4'].map((n) => ({ display: n, statement: `S${n}`, kind: 'family' })) })));
+    expect(await run(suggestFactHints({ country: NL }, OPTS))).toHaveLength(5);
+    expect(await run(cleanFact({ typed: 'x', country: NL }, OPTS))).toHaveLength(3);
+  });
+
+  it('skips offline without a call', async () => {
+    useNetworkStore.setState({ isConnected: false });
+    expect(await run(suggestFactHints({ country: NL }, OPTS))).toBeNull();
+    expect(gatewayCalls()).toHaveLength(0);
+  });
+
+  it('skips when the readiness ping said error', async () => {
+    useChatReadiness.setState({ status: 'error' });
+    expect(await run(suggestFactHints({ country: NL }, OPTS))).toBeNull();
+    expect(gatewayCalls()).toHaveLength(0);
+  });
+
+  it('skips a call whose signal is already stopped, and empty typed text', async () => {
+    const stop = new AbortController();
+    stop.abort();
+    expect(await run(suggestFactHints({ country: NL }, { language: 'en', signal: stop.signal }))).toBeNull();
+    expect(await run(cleanFact({ typed: '  ', country: NL }, OPTS))).toBeNull();
+    expect(gatewayCalls()).toHaveLength(0);
+  });
+
+  it('gives null after the overall deadline when the gateway never answers', async () => {
+    server.use(...mockGateway(() => ({ chunks: ['{}'], headerDelayMs: 120_000 })));
+    expect(await run(suggestFactHints({ country: NL }, OPTS))).toBeNull();
+  });
+
+  it('gives null when the reader stops it mid-call', async () => {
+    server.use(...mockGateway(() => ({ chunks: ['{}'], headerDelayMs: 120_000 })));
+    const stop = new AbortController();
+    const pending = suggestFactHints({ country: NL }, { language: 'en', signal: stop.signal });
+    setTimeout(() => stop.abort(), 2_000);
+    expect(await run(pending)).toBeNull();
+  });
+
+  it('gives null for a reply that is not the schema', async () => {
+    server.use(...mockGateway(() => 'sorry, no'));
+    expect(await run(suggestFactHints({ country: NL }, OPTS))).toBeNull();
+  });
+
+  it('never reaches the device model', async () => {
+    installLlama(tokens({ hints: ['device'] }));
+    useMeraProtocolStore.setState({ processingMode: ProcessingMode.Cloud });
+    server.use(...mockGateway(reply({ hints: ['cloud'] })));
+    expect(await run(suggestFactHints({ country: NL }, OPTS))).toEqual(['cloud']);
+    expect(llamaCalls()).toHaveLength(0);
+  });
+});
+
+describe('on-device mode', () => {
+  it('runs on the phone and never reaches the gateway', async () => {
+    installLlama(tokens({ hints: ['device one', 'device two'] }));
+    expect(await run(suggestFactHints({ country: NL, place: 'Amsterdam' }, OPTS))).toEqual(['device one', 'device two']);
+    expect(llamaCalls()).toHaveLength(1);
+    expect(gatewayCalls()).toHaveLength(0);
+  });
+
+  it('gives null on a device error and still never reaches the gateway', async () => {
+    installLlama({ tokens: [], error: 'ERR_AFM_BUSY' });
+    expect(await run(suggestFactHints({ country: NL }, OPTS))).toBeNull();
+    expect(gatewayCalls()).toHaveLength(0);
+  });
+
+  it('gives null at the deadline and drops a result that lands after it', async () => {
+    installLlama({ tokens: [JSON.stringify({ hints: ['late'] })], tokenDelayMs: 15_000 });
+    expect(await run(suggestFactHints({ country: NL }, OPTS))).toBeNull();
+    expect(gatewayCalls()).toHaveLength(0);
+  });
+});

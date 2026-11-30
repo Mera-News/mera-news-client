@@ -1,0 +1,152 @@
+// The onboarding model tasks. React-free. Each takes the reader's language and a stop signal and
+// returns null when skipped or unreachable, so a screen falls back to what it has.
+import { comparableStatement } from '../mera-harness/core/prose';
+import type { Place } from '../mera-harness';
+import { lookupPlace } from '../place-service';
+import { cleanModelText } from './clean';
+import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_OPTIONS, MAX_HINTS, MAX_PLACES, type FactKind } from './prompts';
+import { runTask, type OnboardingCallOptions } from './run';
+
+export { cleanModelText } from './clean';
+export type { OnboardingCallOptions } from './run';
+
+/** `name` is English, for prompts; `code` is ISO alpha-2, for place lookups. */
+export interface OnboardingCountry {
+  code: string;
+  name: string;
+}
+
+export interface FollowSuggestion {
+  label: string;
+  search: string;
+  own?: true;
+}
+
+export interface PlaceSuggestion {
+  name: string;
+  kind: string;
+  city: Place;
+}
+
+export interface FactVersion {
+  display: string;
+  statement: string;
+  skillId: string;
+}
+
+const norm = comparableStatement;
+const records = (value: unknown, key: string): Record<string, unknown>[] => {
+  const list = (value as Record<string, unknown> | null)?.[key];
+  return Array.isArray(list) ? list.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object') : [];
+};
+const text = (v: unknown): string => (typeof v === 'string' ? cleanModelText(v) : '');
+
+function hints(value: unknown): string[] {
+  const list = (value as { hints?: unknown } | null)?.hints;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const h of Array.isArray(list) ? list : []) {
+    const t = text(h);
+    if (t && !seen.has(norm(t))) {
+      seen.add(norm(t));
+      out.push(t);
+    }
+  }
+  return out.slice(0, MAX_HINTS);
+}
+
+/** Topics worth following, from the headlines the reader is looking at. */
+export async function suggestFollowHints(
+  input: { country: OnboardingCountry; headlines: readonly string[] },
+  opts: OnboardingCallOptions,
+): Promise<string[] | null> {
+  const value = await runTask({ task: 'follow-hints', country: input.country.name, headlines: input.headlines }, opts);
+  return value === null ? null : hints(value);
+}
+
+/** Story options for what the reader has typed. The typed text is always the first row. */
+export async function completeFollow(
+  input: { typed: string; country: OnboardingCountry; picked: readonly string[] },
+  opts: OnboardingCallOptions,
+): Promise<FollowSuggestion[] | null> {
+  const typed = input.typed.trim();
+  if (!typed) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const value = await runTask({ task: 'follow-complete', country: input.country.name, typed, picked: input.picked, today }, opts);
+  if (value === null) return null;
+  const taken = new Set([typed, ...input.picked].map(norm));
+  const rows: FollowSuggestion[] = [];
+  for (const r of records(value, 'options')) {
+    const label = text(r.label);
+    const search = text(r.search);
+    if (!label || !search || taken.has(norm(label)) || taken.has(norm(search))) continue;
+    taken.add(norm(label));
+    rows.push({ label, search });
+    if (rows.length === MAX_FOLLOW_OPTIONS) break;
+  }
+  return [{ label: typed, search: typed, own: true }, ...rows];
+}
+
+/** Endings for "I ...", in the reader's language. */
+export async function suggestFactHints(
+  input: { country: OnboardingCountry; place?: string | null },
+  opts: OnboardingCallOptions,
+): Promise<string[] | null> {
+  const value = await runTask({ task: 'fact-hints', country: input.country.name, place: input.place }, opts);
+  return value === null ? null : hints(value);
+}
+
+/** Places the place search does not know, each tied to a city the place service resolves; others are dropped. */
+export async function suggestPlaces(
+  input: { typed: string; country: OnboardingCountry },
+  opts: OnboardingCallOptions,
+): Promise<PlaceSuggestion[] | null> {
+  const typed = input.typed.trim();
+  if (!typed) return null;
+  const value = await runTask({ task: 'places', country: input.country.name, typed }, opts);
+  if (value === null) return null;
+  const rows = records(value, 'places')
+    .map((r) => ({ name: text(r.name), kind: text(r.kind), city: text(r.city) }))
+    .filter((r) => r.name && r.city)
+    .slice(0, MAX_PLACES);
+  const resolved = new Map<string, Promise<Place | null>>();
+  for (const { city } of rows) {
+    if (resolved.has(norm(city))) continue;
+    resolved.set(
+      norm(city),
+      lookupPlace(city, input.country.code).then(
+        (res) => (res.status === 'resolved' ? res.places.find((p) => norm(p.locality) === norm(city)) ?? res.places[0] ?? null : null),
+        () => null,
+      ),
+    );
+  }
+  const out: PlaceSuggestion[] = [];
+  for (const r of rows) {
+    const city = await resolved.get(norm(r.city));
+    if (city) out.push({ name: r.name, kind: r.kind, city });
+  }
+  return out;
+}
+
+/** What the reader typed after "I", as up to three readings: shown text, English statement, topic skill. */
+export async function cleanFact(
+  input: { typed: string; country: OnboardingCountry; place?: string | null },
+  opts: OnboardingCallOptions,
+): Promise<FactVersion[] | null> {
+  const typed = input.typed.trim();
+  if (!typed) return null;
+  const value = await runTask({ task: 'clean-fact', country: input.country.name, typed, place: input.place }, opts);
+  if (value === null) return null;
+  const seen = new Set<string>();
+  const out: FactVersion[] = [];
+  for (const r of records(value, 'versions')) {
+    const statement = text(r.statement);
+    const key = norm(statement);
+    if (!statement || seen.has(key)) continue;
+    seen.add(key);
+    const kind = (FACT_KINDS as readonly string[]).includes(r.kind as string) ? (r.kind as FactKind) : 'generic';
+    out.push({ display: text(r.display) || statement, statement, skillId: `topics/${kind}` });
+    if (out.length === MAX_FACT_VERSIONS) break;
+  }
+  return out;
+}
