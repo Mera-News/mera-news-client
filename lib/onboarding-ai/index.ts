@@ -78,7 +78,8 @@ export async function completeFollow(
   const rows: FollowSuggestion[] = [];
   for (const r of records(value, 'options')) {
     const label = text(r.label);
-    const search = text(r.search);
+    // A dated search stops matching when the year turns; the prompt's rule alone did not hold it.
+    const search = text(text(r.search).replace(/\b(19|20)\d{2}\b/g, ''));
     if (!label || !search || taken.has(norm(label)) || taken.has(norm(search))) continue;
     taken.add(norm(label));
     rows.push({ label, search });

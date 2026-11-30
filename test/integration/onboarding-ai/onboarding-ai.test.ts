@@ -60,13 +60,13 @@ describe('cloud mode', () => {
     expect(call.messages[1].content).toContain('Rail strike halts trains');
   });
 
-  it('puts the typed row first and drops model rows that repeat it or a picked label', async () => {
+  it('puts the typed row first and drops model rows that repeat it or a picked label, and keeps no year in a search', async () => {
     server.use(...mockGateway(reply({ options: [
       { label: 'Housing Crisis', search: 'housing crisis' },
       { label: 'Rent Caps', search: 'rent caps Netherlands' },
       { label: 'Rail Strikes', search: 'rail strikes' },
       { label: 'Other', search: 'housing  crisis' },
-      { label: 'Mortgages', search: 'mortgage rates' },
+      { label: 'Mortgages', search: 'mortgage rates 2026' },
     ] })));
     const rows = await run(completeFollow({ typed: 'housing crisis', country: NL, picked: ['Rail Strikes'] }, OPTS));
     expect(rows).toEqual([
