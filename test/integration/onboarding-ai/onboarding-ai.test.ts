@@ -86,6 +86,17 @@ describe('cloud mode', () => {
     expect(gatewayCalls('chat')).toHaveLength(2);
   });
 
+  it('drops Latin-only labels from a mixed answer for a non-Latin reader, with no second ask', async () => {
+    server.use(...mockGateway(reply({ options: [
+      { label: 'ISRO चंद्रयान मिशन', search: 'ISRO Chandrayaan mission' },
+      { label: 'NASA Artemis Moon Program', search: 'NASA Artemis program' },
+      { label: 'SpaceX Starship Launch', search: 'SpaceX Starship launch' },
+    ] })));
+    const rows = await run(completeFollow({ typed: 'अंतरिक्ष अन्वेषण', country: NL, picked: [] }, { language: 'hi' }));
+    expect(rows?.map((r) => r.label)).toEqual(['अंतरिक्ष अन्वेषण', 'ISRO चंद्रयान मिशन']);
+    expect(gatewayCalls('chat')).toHaveLength(1);
+  });
+
   it('keeps the second answer as it is, and never asks again for a Latin-script reader', async () => {
     server.use(...mockGateway(reply({ options: [{ label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }] })));
     const hi = await run(completeFollow({ typed: 'isro', country: NL, picked: [] }, { language: 'hi' }));

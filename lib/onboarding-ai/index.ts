@@ -97,11 +97,14 @@ export async function completeFollow(
   let rows = followRows(value, typed, input.picked);
   // The model fails the language a whole answer at a time (a story known by an English name came back
   // all English on 1 to 3 of 15 Hindi calls even with the rule last), so one more ask is the lever.
-  if (NON_LATIN.has(opts.language.split('-')[0]) && rows.length > 0 && rows.every((r) => allLatin(r.label))) {
+  const nonLatin = NON_LATIN.has(opts.language.split('-')[0]);
+  if (nonLatin && rows.length > 0 && rows.every((r) => allLatin(r.label))) {
     const again = await ask();
     if (again !== null) rows = followRows(again, typed, input.picked);
   }
-  return [{ label: typed, search: typed, own: true }, ...rows];
+  // A mixed answer (seen on device, through the router) keeps only its rows in the reader's script.
+  const inScript = nonLatin ? rows.filter((r) => !allLatin(r.label)) : rows;
+  return [{ label: typed, search: typed, own: true }, ...(inScript.length > 0 ? inScript : rows)];
 }
 
 /** Endings for "I ...", in the reader's language. */
