@@ -56,9 +56,9 @@ export async function runTask(input: OnboardingPromptInput, opts: OnboardingCall
     return null;
   };
   if (opts.signal?.aborted) return done('aborted');
-  if (!useNetworkStore.getState().isConnected) return done('offline');
-
   const device = await isOnDeviceMode();
+  // The phone's model needs no network; the cloud skips offline and after a failed readiness ping.
+  if (!device && !useNetworkStore.getState().isConnected) return done('offline');
   if (!device && useChatReadiness.getState().status === 'error') return done('not-ready');
 
   const controller = new AbortController();

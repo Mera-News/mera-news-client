@@ -170,6 +170,13 @@ describe('on-device mode', () => {
     expect(gatewayCalls()).toHaveLength(0);
   });
 
+  it('answers offline: the phone needs no network', async () => {
+    installLlama(tokens({ hints: ['offline one'] }));
+    useNetworkStore.setState({ isConnected: false });
+    expect(await run(suggestFactHints({ country: NL }, OPTS))).toEqual(['offline one']);
+    expect(gatewayCalls()).toHaveLength(0);
+  });
+
   it('gives null on a device error and still never reaches the gateway', async () => {
     installLlama({ tokens: [], error: 'ERR_AFM_BUSY' });
     expect(await run(suggestFactHints({ country: NL }, OPTS))).toBeNull();
