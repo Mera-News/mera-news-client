@@ -76,6 +76,22 @@ describe('cloud mode', () => {
     ]);
   });
 
+  it('for a reader in a non-Latin script, drops all-Latin labels when an in-script one exists', async () => {
+    server.use(...mockGateway(reply({ options: [
+      { label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' },
+      { label: 'इसरो चंद्रयान मिशन', search: 'ISRO Chandrayaan mission' },
+      { label: 'ISRO चंद्रयान-4', search: 'ISRO Chandrayaan-4' },
+    ] })));
+    const rows = await run(completeFollow({ typed: 'अंतरिक्ष', country: NL, picked: [] }, { language: 'hi' }));
+    expect(rows?.map((r) => r.label)).toEqual(['अंतरिक्ष', 'इसरो चंद्रयान मिशन', 'ISRO चंद्रयान-4']);
+  });
+
+  it('keeps all-Latin labels when the model wrote none in the reader script', async () => {
+    server.use(...mockGateway(reply({ options: [{ label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }] })));
+    const rows = await run(completeFollow({ typed: 'isro', country: NL, picked: [] }, { language: 'hi' }));
+    expect(rows?.map((r) => r.label)).toEqual(['isro', 'ISRO Gaganyaan Mission']);
+  });
+
   it('drops a place whose city does not resolve and resolves each city once', async () => {
     const asked: string[] = [];
     server.use(

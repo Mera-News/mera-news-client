@@ -92,6 +92,8 @@ function message(input: OnboardingPromptInput, languageName: string): string {
       lines.push(`Today: ${input.today}`);
       if (input.picked.length > 0) lines.push(line('Already picked', input.picked.join('; '), 400));
       lines.push(line('Typed so far', input.typed));
+      // Same lever as places: a topic the model knows in English pulled every label into English.
+      lines.push(`Write every label in ${languageName}, even for a story best known by an English name; every search stays in English.`);
       break;
     case 'fact-hints':
       if (input.place) lines.push(line('Lives in', input.place));

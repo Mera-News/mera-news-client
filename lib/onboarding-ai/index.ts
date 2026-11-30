@@ -64,6 +64,10 @@ export async function suggestFollowHints(
   return value === null ? null : hints(value);
 }
 
+/** App languages written in a script other than Latin. */
+const NON_LATIN = new Set(['ar', 'zh', 'hi', 'ja', 'ko', 'ru', 'th', 'uk']);
+const allLatin = (s: string): boolean => [...s].every((ch) => !/\p{L}/u.test(ch) || /\p{Script=Latin}/u.test(ch));
+
 /** Story options for what the reader has typed. The typed text is always the first row. */
 export async function completeFollow(
   input: { typed: string; country: OnboardingCountry; picked: readonly string[] },
@@ -85,7 +89,12 @@ export async function completeFollow(
     rows.push({ label, search });
     if (rows.length === MAX_FOLLOW_OPTIONS) break;
   }
-  return [{ label: typed, search: typed, own: true }, ...rows];
+  // A story known by an English name still pulled some labels into English after the prompt's own rule
+  // (5 to 15 of about 74 Hindi labels on staging), so a non-Latin reader keeps only in-script labels when
+  // the model wrote any.
+  const nonLatin = NON_LATIN.has(opts.language.split('-')[0]);
+  const inScript = nonLatin ? rows.filter((r) => !allLatin(r.label)) : rows;
+  return [{ label: typed, search: typed, own: true }, ...(inScript.length > 0 ? inScript : rows)];
 }
 
 /** Endings for "I ...", in the reader's language. */
