@@ -46,6 +46,7 @@ import { STORY_SCOPE_SYSTEM_PROMPT, buildStoryScopePrompt } from '@/lib/news-har
 import { buildPersonaSummaryPrompt } from '@/lib/news-harness/persona-summary/prompt';
 import { buildStoryHeadlinePrompt } from '@/lib/news-harness/story-headline/prompt';
 import type { KevMessage, KevPorts } from '@/lib/news-harness/on-device/kev';
+import { buildOnboardingPrompt, type OnboardingPromptInput } from '@/lib/onboarding-ai/prompts';
 
 const SNAPSHOT = path.join(__dirname, 'prompt-hashes.json');
 const NONCE = 'f1x3dn0nce';
@@ -269,7 +270,26 @@ function cloudProducers(): Record<string, Producer> {
       p[`followTools:${mode}/${flag('web', web)}`] = () => getFollowStoryToolDefinitions(mode, web);
     }
   p['followContext'] = () => buildFollowStoryContext({ nowMs: NOW, proposal: null });
+  onboardingProducers(p, 'cloud', buildOnboardingPrompt);
   return p;
+}
+
+/** One input per onboarding task, every optional line present and absent. */
+const ONBOARDING_INPUTS: [string, OnboardingPromptInput][] = [
+  ['follow-hints', { task: 'follow-hints', country: 'Netherlands', headlines: [ARTICLE.title, 'Housing bill passes'] }],
+  ['follow-complete', { task: 'follow-complete', country: 'Netherlands', typed: 'rail str', picked: ['Housing Crisis'], today: '2026-11-10' }],
+  ['follow-complete/none-picked', { task: 'follow-complete', country: 'Netherlands', typed: 'rail str', picked: [], today: '2026-11-10' }],
+  ['fact-hints', { task: 'fact-hints', country: 'Netherlands', place: 'Utrecht' }],
+  ['fact-hints/no-place', { task: 'fact-hints', country: 'Netherlands' }],
+  ['places', { task: 'places', country: 'Netherlands', typed: 'lombok' }],
+  ['clean-fact', { task: 'clean-fact', country: 'Netherlands', typed: 'work as nurse', place: 'Utrecht' }],
+  ['clean-fact/no-place', { task: 'clean-fact', country: 'Netherlands', typed: 'work as nurse' }],
+];
+
+function onboardingProducers(p: Record<string, Producer>, base: 'cloud' | 'device', build: typeof buildOnboardingPrompt): void {
+  for (const [key, input] of ONBOARDING_INPUTS)
+    for (const languageName of ['English', 'Hindi'])
+      p[`onboarding:${key}/${languageName}`] = () => build(input, base, languageName);
 }
 
 // --- Device: today's on-device flow prompts ---------------------------------------------------
@@ -390,6 +410,7 @@ function requireDeviceModules() {
     persona: require('@/lib/news-harness/on-device/persona-chat/kev-spec') as typeof import('@/lib/news-harness/on-device/persona-chat/kev-spec'),
     article: require('@/lib/news-harness/on-device/article-feedback/kev-spec') as typeof import('@/lib/news-harness/on-device/article-feedback/kev-spec'),
     follow: require('@/lib/news-harness/on-device/follow-story/kev-spec') as typeof import('@/lib/news-harness/on-device/follow-story/kev-spec'),
+    onboarding: require('@/lib/onboarding-ai/prompts') as typeof import('@/lib/onboarding-ai/prompts'),
   };
 }
 type DeviceModules = ReturnType<typeof requireDeviceModules>;
@@ -478,6 +499,7 @@ function deviceProducers(m: DeviceModules): Record<string, Producer> {
   for (const languageName of langs)
     p[`kevFollow:${languageName ?? 'auto'}`] = () =>
       kevRun(m.follow.FOLLOW_KEV_INTENTS, (ports, messages) => m.follow.runFollowKevTurn({ today: '2026-11-10', pending: PENDING, languageName }, messages, ports));
+  onboardingProducers(p, 'device', m.onboarding.buildOnboardingPrompt);
   return p;
 }
 
