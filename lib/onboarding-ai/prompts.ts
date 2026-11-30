@@ -1,0 +1,113 @@
+// The onboarding model prompts: one system slot per task and base, and the message each call sends.
+// Cloud replies are JSON read from the text; on device the schema guides the built-in model.
+import { CLOUD_BASE_SLOTS } from '../harnesses/slots.generated';
+import { DEVICE_SLOTS } from '../harnesses/slots';
+import { render } from '../harnesses/template';
+import type { JsonSchema } from '../mera-protocol-toolkit/core/structured-json';
+import { IDENTITY_LINE } from '../mera-harness/core/identity';
+import { asUntrusted } from '../news-harness/prompts/untrusted-text';
+
+export type OnboardingTask = 'follow-hints' | 'follow-complete' | 'fact-hints' | 'places' | 'clean-fact';
+export type PromptBase = 'cloud' | 'device';
+
+/** Word caps on a follow suggestion, the same figures the follow card uses. */
+export const MAX_LABEL_WORDS = 6;
+export const MAX_SEARCH_WORDS = 8;
+export const MAX_HINTS = 5;
+export const MAX_FOLLOW_OPTIONS = 5;
+export const MAX_PLACES = 5;
+export const MAX_FACT_VERSIONS = 3;
+/** Headlines given to the follow hints call. */
+export const MAX_HINT_HEADLINES = 20;
+
+export const FACT_KINDS = ['residence', 'origin', 'profession', 'family', 'interest', 'generic'] as const;
+export type FactKind = (typeof FACT_KINDS)[number];
+
+export interface OnboardingPrompt {
+  system: string;
+  prompt: string;
+  schema: JsonSchema;
+}
+
+export type OnboardingPromptInput =
+  | { task: 'follow-hints'; country: string; headlines: readonly string[] }
+  | { task: 'follow-complete'; country: string; typed: string; picked: readonly string[]; today: string }
+  | { task: 'fact-hints'; country: string; place?: string | null }
+  | { task: 'places'; country: string; typed: string }
+  | { task: 'clean-fact'; country: string; typed: string; place?: string | null };
+
+const str = (description: string): JsonSchema => ({ type: 'string', description });
+const list = (items: JsonSchema, maxItems: number, description: string): JsonSchema => ({ type: 'array', items, maxItems, description });
+const wrap = (key: string, value: JsonSchema): JsonSchema => ({ type: 'object', properties: { [key]: value }, required: [key] });
+
+const HINTS = wrap('hints', list(str('One hint'), MAX_HINTS, `Up to ${MAX_HINTS} hints`));
+
+/** The reply shape per task. The device model is held to it; the cloud reply is checked against it in code. */
+export const ONBOARDING_SCHEMAS: Record<OnboardingTask, JsonSchema> = {
+  'follow-hints': HINTS,
+  'follow-complete': wrap('options', list({
+    type: 'object',
+    properties: {
+      label: str(`The story name shown to the user, ${MAX_LABEL_WORDS} words or fewer`),
+      search: str(`An English news search of ${MAX_SEARCH_WORDS} words or fewer`),
+    },
+    required: ['label', 'search'],
+  }, MAX_FOLLOW_OPTIONS, 'Most likely first')),
+  'fact-hints': HINTS,
+  places: wrap('places', list({
+    type: 'object',
+    properties: {
+      name: str('The place in its usual local spelling'),
+      kind: str('What kind of place it is and where'),
+      city: str('The city or town it belongs to'),
+    },
+    required: ['name', 'kind', 'city'],
+  }, MAX_PLACES, 'Most likely first')),
+  'clean-fact': wrap('versions', list({
+    type: 'object',
+    properties: {
+      display: str('The fact as the user would say it'),
+      statement: str('The same fact in English'),
+      kind: { type: 'string', enum: [...FACT_KINDS] },
+    },
+    required: ['display', 'statement', 'kind'],
+  }, MAX_FACT_VERSIONS, 'One unless the text reads more than one way')),
+};
+
+function system(task: OnboardingTask, base: PromptBase, languageName: string): string {
+  const vars = { languageName, MAX_LABEL_WORDS, MAX_SEARCH_WORDS, IDENTITY_LINE };
+  const id = `onboarding/${task}` as const;
+  return render(base === 'cloud' ? CLOUD_BASE_SLOTS[id] : DEVICE_SLOTS[id], vars);
+}
+
+const line = (label: string, value: string, max = 120) => `${label}: ${asUntrusted(value, max)}`;
+
+function message(input: OnboardingPromptInput): string {
+  const lines = [line('Country', input.country, 80)];
+  switch (input.task) {
+    case 'follow-hints':
+      lines.push('Headlines:', ...input.headlines.slice(0, MAX_HINT_HEADLINES).map((h) => `- ${asUntrusted(h, 160)}`));
+      break;
+    case 'follow-complete':
+      lines.push(`Today: ${input.today}`);
+      if (input.picked.length > 0) lines.push(line('Already picked', input.picked.join('; '), 400));
+      lines.push(line('Typed so far', input.typed));
+      break;
+    case 'fact-hints':
+      if (input.place) lines.push(line('Lives in', input.place));
+      break;
+    case 'places':
+      lines.push(line('Typed', input.typed));
+      break;
+    case 'clean-fact':
+      if (input.place) lines.push(line('Lives in', input.place));
+      lines.push(line('Typed after "I"', input.typed, 200));
+      break;
+  }
+  return lines.join('\n');
+}
+
+/** The system prompt, message and reply schema for one onboarding call. `languageName` is the reader's language in English. */
+export function buildOnboardingPrompt(input: OnboardingPromptInput, base: PromptBase, languageName: string): OnboardingPrompt {
+  return { system: system(input.task, base, languageName), prompt: message(input), schema: ONBOARDING_SCHEMAS[input.task] };
+}

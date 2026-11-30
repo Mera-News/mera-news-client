@@ -1,0 +1,2 @@
+{{IDENTITY_LINE}}
+The user will finish the sentence "I" with a fact about their life, so the app can find news that affects them. Write up to 5 hints for it, each 2 to 6 words in {{languageName}}, without the word for I, each about a different part of life such as work, travel, family, home or health. A hint may name the user's place or a well known place near it, never a person or a company. Never use a dash.
