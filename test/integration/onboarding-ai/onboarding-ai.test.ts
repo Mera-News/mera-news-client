@@ -76,20 +76,23 @@ describe('cloud mode', () => {
     ]);
   });
 
-  it('for a reader in a non-Latin script, drops all-Latin labels when an in-script one exists', async () => {
-    server.use(...mockGateway(reply({ options: [
-      { label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' },
-      { label: 'इसरो चंद्रयान मिशन', search: 'ISRO Chandrayaan mission' },
-      { label: 'ISRO चंद्रयान-4', search: 'ISRO Chandrayaan-4' },
-    ] })));
+  it('for a reader in a non-Latin script, asks once more when no label is in that script', async () => {
+    const english = { options: [{ label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }] };
+    const hindi = { options: [{ label: 'इसरो गगनयान मिशन', search: 'ISRO Gaganyaan mission' }] };
+    let n = 0;
+    server.use(...mockGateway(() => JSON.stringify(n++ === 0 ? english : hindi)));
     const rows = await run(completeFollow({ typed: 'अंतरिक्ष', country: NL, picked: [] }, { language: 'hi' }));
-    expect(rows?.map((r) => r.label)).toEqual(['अंतरिक्ष', 'इसरो चंद्रयान मिशन', 'ISRO चंद्रयान-4']);
+    expect(rows?.map((r) => r.label)).toEqual(['अंतरिक्ष', 'इसरो गगनयान मिशन']);
+    expect(gatewayCalls('chat')).toHaveLength(2);
   });
 
-  it('keeps all-Latin labels when the model wrote none in the reader script', async () => {
+  it('keeps the second answer as it is, and never asks again for a Latin-script reader', async () => {
     server.use(...mockGateway(reply({ options: [{ label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }] })));
-    const rows = await run(completeFollow({ typed: 'isro', country: NL, picked: [] }, { language: 'hi' }));
-    expect(rows?.map((r) => r.label)).toEqual(['isro', 'ISRO Gaganyaan Mission']);
+    const hi = await run(completeFollow({ typed: 'isro', country: NL, picked: [] }, { language: 'hi' }));
+    expect(hi?.map((r) => r.label)).toEqual(['isro', 'ISRO Gaganyaan Mission']);
+    expect(gatewayCalls('chat')).toHaveLength(2);
+    await run(completeFollow({ typed: 'isro', country: NL, picked: [] }, { language: 'nl' }));
+    expect(gatewayCalls('chat')).toHaveLength(3);
   });
 
   it('drops a place whose city does not resolve and resolves each city once', async () => {

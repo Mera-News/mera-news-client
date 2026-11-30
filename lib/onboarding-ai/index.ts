@@ -68,17 +68,8 @@ export async function suggestFollowHints(
 const NON_LATIN = new Set(['ar', 'zh', 'hi', 'ja', 'ko', 'ru', 'th', 'uk']);
 const allLatin = (s: string): boolean => [...s].every((ch) => !/\p{L}/u.test(ch) || /\p{Script=Latin}/u.test(ch));
 
-/** Story options for what the reader has typed. The typed text is always the first row. */
-export async function completeFollow(
-  input: { typed: string; country: OnboardingCountry; picked: readonly string[] },
-  opts: OnboardingCallOptions,
-): Promise<FollowSuggestion[] | null> {
-  const typed = input.typed.trim();
-  if (!typed) return null;
-  const today = new Date().toISOString().slice(0, 10);
-  const value = await runTask({ task: 'follow-complete', country: input.country.name, typed, picked: input.picked, today }, opts);
-  if (value === null) return null;
-  const taken = new Set([typed, ...input.picked].map(norm));
+function followRows(value: unknown, typed: string, picked: readonly string[]): FollowSuggestion[] {
+  const taken = new Set([typed, ...picked].map(norm));
   const rows: FollowSuggestion[] = [];
   for (const r of records(value, 'options')) {
     const label = text(r.label);
@@ -89,12 +80,28 @@ export async function completeFollow(
     rows.push({ label, search });
     if (rows.length === MAX_FOLLOW_OPTIONS) break;
   }
-  // A story known by an English name still pulled some labels into English after the prompt's own rule
-  // (5 to 15 of about 74 Hindi labels on staging), so a non-Latin reader keeps only in-script labels when
-  // the model wrote any.
-  const nonLatin = NON_LATIN.has(opts.language.split('-')[0]);
-  const inScript = nonLatin ? rows.filter((r) => !allLatin(r.label)) : rows;
-  return [{ label: typed, search: typed, own: true }, ...(inScript.length > 0 ? inScript : rows)];
+  return rows;
+}
+
+/** Story options for what the reader has typed. The typed text is always the first row. */
+export async function completeFollow(
+  input: { typed: string; country: OnboardingCountry; picked: readonly string[] },
+  opts: OnboardingCallOptions,
+): Promise<FollowSuggestion[] | null> {
+  const typed = input.typed.trim();
+  if (!typed) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const ask = () => runTask({ task: 'follow-complete', country: input.country.name, typed, picked: input.picked, today }, opts);
+  const value = await ask();
+  if (value === null) return null;
+  let rows = followRows(value, typed, input.picked);
+  // The model fails the language a whole answer at a time (a story known by an English name came back
+  // all English on 1 to 3 of 15 Hindi calls even with the rule last), so one more ask is the lever.
+  if (NON_LATIN.has(opts.language.split('-')[0]) && rows.length > 0 && rows.every((r) => allLatin(r.label))) {
+    const again = await ask();
+    if (again !== null) rows = followRows(again, typed, input.picked);
+  }
+  return [{ label: typed, search: typed, own: true }, ...rows];
 }
 
 /** Endings for "I ...", in the reader's language. */
