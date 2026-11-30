@@ -140,7 +140,9 @@ export async function cleanFact(
   const seen = new Set<string>();
   const out: FactVersion[] = [];
   for (const r of records(value, 'versions')) {
-    const statement = text(r.statement);
+    // A profile line starts with a capital whatever the model wrote; prompt wording alone did not hold it.
+    const raw = text(r.statement);
+    const statement = raw.charAt(0).toUpperCase() + raw.slice(1);
     const key = norm(statement);
     if (!statement || seen.has(key)) continue;
     seen.add(key);

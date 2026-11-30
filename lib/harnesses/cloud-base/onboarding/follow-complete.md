@@ -4,7 +4,7 @@ Each story has two fields:
 - "search": a news search of {{MAX_SEARCH_WORDS}} words or fewer in English, naming the people, places and organisations of the story with their capitals. Articles are matched in English.
 Rules:
 - Every story fits what was typed. Finish an unfinished word the most likely ways.
-- Prefer ongoing stories that keep producing news over a single event. Never name a year, season or edition that has already ended; today's date is in the message.
+- Prefer ongoing stories that keep producing news over a single event. Never name a year, season or edition that has already ended, and never put a year in a search; today's date is in the message.
 - When the typed text fits a story in the user's country, that story comes first. The country is in the message.
 - Leave out stories the user already picked; they are listed in the message.
 - If the typed text names nothing a news story could be about, reply with an empty list.

@@ -95,11 +95,11 @@ describe('cloud mode', () => {
     expect(asked.sort()).toEqual(['Amsterdam', 'Atlantis']);
   });
 
-  it('reads the fact versions: unknown kind is generic, repeats go, three at most, text is cleaned', async () => {
+  it('reads the fact versions: unknown kind is generic, repeats go, three at most, text is cleaned, the statement starts with a capital', async () => {
     server.use(...mockGateway(reply({ versions: [
       { display: '"Werk als verpleegkundige"', statement: 'Works as a nurse — in Amsterdam', kind: 'profession' },
       { display: 'x', statement: 'works as a Nurse - in Amsterdam', kind: 'profession' },
-      { display: 'Ik hou van fietsen', statement: 'Likes cycling', kind: 'hobby' },
+      { display: 'Ik hou van fietsen', statement: 'likes cycling', kind: 'hobby' },
     ] })));
     const out = await run(cleanFact({ typed: 'werk als verpleegkundige', country: NL, place: 'Amsterdam' }, { language: 'nl' }));
     expect(out).toEqual([

@@ -82,7 +82,7 @@ function system(task: OnboardingTask, base: PromptBase, languageName: string): s
 
 const line = (label: string, value: string, max = 120) => `${label}: ${asUntrusted(value, max)}`;
 
-function message(input: OnboardingPromptInput): string {
+function message(input: OnboardingPromptInput, languageName: string): string {
   const lines = [line('Country', input.country, 80)];
   switch (input.task) {
     case 'follow-hints':
@@ -98,6 +98,8 @@ function message(input: OnboardingPromptInput): string {
       break;
     case 'places':
       lines.push(line('Typed', input.typed));
+      // The system rule alone left kind in English beside Latin-script names; the last line holds it.
+      lines.push(`Write every kind in ${languageName}.`);
       break;
     case 'clean-fact':
       if (input.place) lines.push(line('Lives in', input.place));
@@ -109,5 +111,5 @@ function message(input: OnboardingPromptInput): string {
 
 /** The system prompt, message and reply schema for one onboarding call. `languageName` is the reader's language in English. */
 export function buildOnboardingPrompt(input: OnboardingPromptInput, base: PromptBase, languageName: string): OnboardingPrompt {
-  return { system: system(input.task, base, languageName), prompt: message(input), schema: ONBOARDING_SCHEMAS[input.task] };
+  return { system: system(input.task, base, languageName), prompt: message(input, languageName), schema: ONBOARDING_SCHEMAS[input.task] };
 }
