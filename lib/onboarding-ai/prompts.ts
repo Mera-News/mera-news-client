@@ -91,6 +91,9 @@ function message(input: OnboardingPromptInput, languageName: string): string {
     case 'follow-complete':
       lines.push(`Today: ${input.today}`);
       if (input.picked.length > 0) lines.push(line('Already picked', input.picked.join('; '), 400));
+      // A global topic got no home-country story, and a Hindi reader abroad got India's (the system's
+      // "country first" rule did not hold it); a line near the end does. The language line stays last.
+      lines.push(line('At least one story is the version in', input.country, 80) + `, naming that country in its label and its search.`);
       lines.push(line('Typed so far', input.typed));
       // Same lever as places: a topic the model knows in English pulled every label into English.
       lines.push(`Write every label in ${languageName}, even for a story best known by an English name; every search stays in English.`);

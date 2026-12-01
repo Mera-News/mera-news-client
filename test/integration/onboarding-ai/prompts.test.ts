@@ -37,6 +37,14 @@ describe('onboarding prompts', () => {
     expect(p.prompt.split('\n').pop()).toBe('Write every kind in Hindi.');
   });
 
+  it('asks for one home-country story before the typed text, and ends on the label language', () => {
+    const p = buildOnboardingPrompt({ task: 'follow-complete', country: 'Netherlands', typed: 'space', picked: [], today: '2026-12-01' }, 'cloud', 'Hindi');
+    const lines = p.prompt.split('\n');
+    expect(lines.at(-3)).toBe('At least one story is the version in: Netherlands, naming that country in its label and its search.');
+    expect(lines.at(-2)).toBe('Typed so far: space');
+    expect(lines.at(-1)).toMatch(/^Write every label in Hindi/);
+  });
+
   it('lists picked stories only when there are some', () => {
     const none = buildOnboardingPrompt({ task: 'follow-complete', country: 'India', typed: 'cri', picked: [], today: '2026-11-30' }, 'cloud', 'Hindi');
     expect(none.prompt).not.toContain('Already picked');
