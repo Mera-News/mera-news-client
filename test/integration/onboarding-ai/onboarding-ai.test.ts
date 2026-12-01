@@ -139,6 +139,13 @@ describe('cloud mode', () => {
     expect(gatewayCalls('chat')[0].messages[0].content).toContain('Dutch');
   });
 
+  it('keeps up to ten follow hints, and no more than five fact hints', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => `Topic ${i}`);
+    server.use(...mockGateway(reply({ hints: many })));
+    expect(await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'] }, OPTS))).toHaveLength(10);
+    expect(await run(suggestFactHints({ country: NL }, OPTS))).toHaveLength(5);
+  });
+
   it('keeps no more than five hints and three fact versions', async () => {
     server.use(...mockGateway(reply({ hints: ['a', 'b', 'c', 'd', 'e', 'f'], versions: ['1', '2', '3', '4'].map((n) => ({ display: n, statement: `S${n}`, kind: 'family' })) })));
     expect(await run(suggestFactHints({ country: NL }, OPTS))).toHaveLength(5);

@@ -14,6 +14,8 @@ export type PromptBase = 'cloud' | 'device';
 export const MAX_LABEL_WORDS = 6;
 export const MAX_SEARCH_WORDS = 8;
 export const MAX_HINTS = 5;
+/** Topics the follow hints task returns: the "big today" chips. */
+export const MAX_TODAY_TOPICS = 10;
 export const MAX_FOLLOW_OPTIONS = 5;
 export const MAX_PLACES = 5;
 export const MAX_FACT_VERSIONS = 3;
@@ -40,11 +42,12 @@ const str = (description: string): JsonSchema => ({ type: 'string', description 
 const list = (items: JsonSchema, maxItems: number, description: string): JsonSchema => ({ type: 'array', items, maxItems, description });
 const wrap = (key: string, value: JsonSchema): JsonSchema => ({ type: 'object', properties: { [key]: value }, required: [key] });
 
+const TODAY_TOPICS = wrap('hints', list(str('One hint'), MAX_TODAY_TOPICS, `Up to ${MAX_TODAY_TOPICS} hints`));
 const HINTS = wrap('hints', list(str('One hint'), MAX_HINTS, `Up to ${MAX_HINTS} hints`));
 
 /** The reply shape per task. The device model is held to it; the cloud reply is checked against it in code. */
 export const ONBOARDING_SCHEMAS: Record<OnboardingTask, JsonSchema> = {
-  'follow-hints': HINTS,
+  'follow-hints': TODAY_TOPICS,
   'follow-complete': wrap('options', list({
     type: 'object',
     properties: {

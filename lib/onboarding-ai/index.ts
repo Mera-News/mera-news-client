@@ -4,7 +4,7 @@ import { comparableStatement } from '../mera-harness/core/prose';
 import type { Place } from '../mera-harness';
 import { lookupPlace } from '../place-service';
 import { cleanModelText } from './clean';
-import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_OPTIONS, MAX_HINTS, MAX_PLACES, type FactKind } from './prompts';
+import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_OPTIONS, MAX_HINTS, MAX_PLACES, MAX_TODAY_TOPICS, type FactKind } from './prompts';
 import { runTask, type OnboardingCallOptions } from './run';
 
 export { cleanModelText } from './clean';
@@ -41,7 +41,7 @@ const records = (value: unknown, key: string): Record<string, unknown>[] => {
 };
 const text = (v: unknown): string => (typeof v === 'string' ? cleanModelText(v) : '');
 
-function hints(value: unknown): string[] {
+function hints(value: unknown, max: number): string[] {
   const list = (value as { hints?: unknown } | null)?.hints;
   const seen = new Set<string>();
   const out: string[] = [];
@@ -52,7 +52,7 @@ function hints(value: unknown): string[] {
       out.push(t);
     }
   }
-  return out.slice(0, MAX_HINTS);
+  return out.slice(0, max);
 }
 
 /** Topics worth following, from the headlines the reader is looking at. */
@@ -61,7 +61,7 @@ export async function suggestFollowHints(
   opts: OnboardingCallOptions,
 ): Promise<string[] | null> {
   const value = await runTask({ task: 'follow-hints', country: input.country.name, headlines: input.headlines }, opts);
-  return value === null ? null : hints(value);
+  return value === null ? null : hints(value, MAX_TODAY_TOPICS);
 }
 
 /** App languages written in a script other than Latin. */
@@ -113,7 +113,7 @@ export async function suggestFactHints(
   opts: OnboardingCallOptions,
 ): Promise<string[] | null> {
   const value = await runTask({ task: 'fact-hints', country: input.country.name, place: input.place }, opts);
-  return value === null ? null : hints(value);
+  return value === null ? null : hints(value, MAX_HINTS);
 }
 
 /** Places the place search does not know, each tied to a city the place service resolves; others are dropped. */
