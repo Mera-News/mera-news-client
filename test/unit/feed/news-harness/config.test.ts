@@ -267,8 +267,8 @@ describe('DEFAULT_HARNESS_CONFIG.topicGen', () => {
     // 2026-07-16: reduced 16→10 / 14→10 (deliberate product change — see
     // config.ts comment; golden-labeled baseline showed worst 25% of topics
     // cuttable with 0% true-FEED loss).
-    expect(t.totalCloud).toBe(10);
-    expect(t.totalLocal).toBe(10);
+    expect(t.totalCloud).toBe(20);
+    expect(t.totalLocal).toBe(20);
     expect(t.temperature).toBe(0.3);
     expect(t.maxFactLength).toBe(200);
     // seed weight for LLM-minted `topics` rows.
