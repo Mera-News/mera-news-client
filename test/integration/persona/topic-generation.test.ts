@@ -99,9 +99,9 @@ describe('generateTopicsForFact: the request', () => {
     const [call] = llamaCalls();
     expect(systemOf(call)).toBe(TOPIC_GEN_SYSTEM);
     expect(userOf(call)).toContain('Fact: "Works in AI"');
-    expect(userOf(call)).toMatch(/Generate 10 topics\.$/);
+    expect(userOf(call)).toMatch(/Generate 20 topics\.$/);
     expect(call.params).toMatchObject({ maxTokens: 1024, temperature: 0.3 });
-    expect(call.params.schema).toMatchObject({ type: 'object', required: ['topics'], properties: { topics: { type: 'array', maxItems: 10 } } });
+    expect(call.params.schema).toMatchObject({ type: 'object', required: ['topics'], properties: { topics: { type: 'array', maxItems: 20 } } });
     expect(call.kind).toBe('structured');
     expect(decideCalls()).toHaveLength(0);
   });

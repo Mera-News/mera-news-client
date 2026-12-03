@@ -17,6 +17,7 @@ import {
 } from '../prompts/prompts';
 import { normalizeKey } from '@/lib/algorithms/normalize-key';
 import { buildAttributeTextToIdMap, isLocationAttribute } from '../prompts/questionnaire-data';
+import { describeFactPlaces } from './fact-places';
 import { DEFAULT_HARNESS_CONFIG, type TopicGenConfig } from '../core/config';
 import { NOOP_LOGGER, type HarnessLogger } from '../core/ports';
 import type { LlmPort, PersonaStorePort } from '../core/ports';
@@ -120,7 +121,7 @@ export function buildCloudBatchCallsForFact(
   // prompt — which is independent of thinking and stays. There is also no
   // cheaper middle setting: `reasoning_effort: 'low'` yields the same trace with
   // worse variance, and `thinking_budget` is silently ignored by the template.
-  const maxTokens = Math.max(TOPIC_CFG.cloudMaxTokens, total * 30);
+  const maxTokens = Math.max(TOPIC_CFG.cloudMaxTokens, total * 80);
 
   const calls: BatchCall[] = [];
   if (factOnlyCount > 0) {
@@ -141,7 +142,7 @@ export function buildCloudBatchCallsForFact(
       // count won: with 4 slots and no genuine cricket/AI/music overlap the
       // model padded with "Amsterdam cricket festival music tech". The system
       // prompt now says ceiling everywhere; this is the other half of that fix.
-      prompt: `${buildBaseUserPrompt(inputs, true)}\nGenerate at most ${comboCount} topics — fewer is correct.`,
+      prompt: `${buildBaseUserPrompt(inputs, true)}\nGenerate ${comboCount} topics.`,
       temperature: 0.3,
       maxTokens,
     });
@@ -391,6 +392,7 @@ export async function generateTopicsForFactsBatch(
 
   const realCalls: BatchCall[] = [];
   for (const entry of factEntries) {
+    const fact = allFacts.find((f) => f.id === entry.id);
     const otherFacts = allFacts
       .filter((f) => f.id !== entry.id && f.id !== userLocation?.id)
       .map((f) => f.statement);
@@ -400,6 +402,9 @@ export async function generateTopicsForFactsBatch(
           factStatement: entry.statement,
           userLocation: userLocation?.statement ?? null,
           otherFacts,
+          // Inject the fact's place (its country, city) so the model mints
+          // geographically-aware topics from it, not only from the words typed.
+          factPlace: fact ? describeFactPlaces(fact) : null,
         },
         entry.id,
       ),
