@@ -88,12 +88,14 @@ export function parseCookieSiteModes(raw: string | null | undefined): Record<str
 
 export const serializeCookieSiteModes = (m: Record<string, CookieMode>): string => JSON.stringify(m);
 
-export interface BrowserResume { url: string; siteKey: string; publicationName: string | null; at: number }
+export interface BrowserResume { url: string; siteKey: string; publicationName: string | null; at: number; purpose?: KeepArgs['purpose'] }
 
 export function parseResume(raw: string | null | undefined): BrowserResume | null {
   const o = parseObject(raw);
   if (typeof o.url !== 'string' || typeof o.siteKey !== 'string' || typeof o.at !== 'number') return null;
-  return { url: o.url, siteKey: o.siteKey, publicationName: typeof o.publicationName === 'string' ? o.publicationName : null, at: o.at };
+  const resume: BrowserResume = { url: o.url, siteKey: o.siteKey, publicationName: typeof o.publicationName === 'string' ? o.publicationName : null, at: o.at };
+  if (o.purpose === 'read' || o.purpose === 'subscribe') resume.purpose = o.purpose;
+  return resume;
 }
 
 export const serializeResume = (r: BrowserResume): string => JSON.stringify(r);

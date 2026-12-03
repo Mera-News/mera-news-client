@@ -80,6 +80,12 @@ describe('site keep rule', () => {
       expect(parseCookieMode('off')).toBe('off');
       expect(parseResume('{"url":"u","siteKey":"s","at":1}')).toEqual({ url: 'u', siteKey: 's', publicationName: null, at: 1 });
     });
+
+    it('carries a known purpose in the resume record and drops an unknown one', () => {
+      expect(parseResume('{"url":"u","siteKey":"s","at":1,"purpose":"subscribe"}')).toEqual({ url: 'u', siteKey: 's', publicationName: null, at: 1, purpose: 'subscribe' });
+      expect(parseResume('{"url":"u","siteKey":"s","at":1,"purpose":"read"}')?.purpose).toBe('read');
+      expect(parseResume('{"url":"u","siteKey":"s","at":1,"purpose":"other"}')).toEqual({ url: 'u', siteKey: 's', publicationName: null, at: 1 });
+    });
   });
 
   it('keeps all four settings off backups', () => {
