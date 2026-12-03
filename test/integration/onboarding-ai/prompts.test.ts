@@ -23,11 +23,11 @@ describe('onboarding prompts', () => {
     },
   );
 
-  it.each(['cloud', 'device'] as const)('follow hints on %s keep to everyday topics and ask for up to ten', (base) => {
+  it.each(['cloud', 'device'] as const)('follow hints on %s ask for the hottest stories, violence last, and up to ten', (base) => {
     const p = buildOnboardingPrompt(INPUTS[0], base, 'Dutch');
-    expect(p.system).toMatch(/everyday/i);
-    expect(p.system).toMatch(/crime|violence/i);
-    expect(p.system).toMatch(/unsure|doubt/i);
+    expect(p.system).toMatch(/hottest/i);
+    expect(p.system).toMatch(/prefer stories not about violence|prefer stories that are not about violence/i);
+    expect(p.system).toMatch(/trial/i);
     expect(JSON.stringify(p.schema)).toContain('"maxItems":10');
   });
 

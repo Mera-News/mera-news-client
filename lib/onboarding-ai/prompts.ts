@@ -19,8 +19,8 @@ export const MAX_TODAY_TOPICS = 10;
 export const MAX_FOLLOW_OPTIONS = 20;
 export const MAX_PLACES = 5;
 export const MAX_FACT_VERSIONS = 3;
-/** Headlines given to the follow hints call. */
-export const MAX_HINT_HEADLINES = 20;
+/** Headlines given to the follow hints call, per list (the country's, then the world's). */
+export const MAX_HINT_HEADLINES = 12;
 
 export const FACT_KINDS = ['residence', 'origin', 'profession', 'family', 'interest', 'generic'] as const;
 export type FactKind = (typeof FACT_KINDS)[number];
@@ -32,7 +32,7 @@ export interface OnboardingPrompt {
 }
 
 export type OnboardingPromptInput =
-  | { task: 'follow-hints'; country: string; headlines: readonly string[] }
+  | { task: 'follow-hints'; country: string; headlines: readonly string[]; world?: readonly string[] }
   | { task: 'follow-complete'; country: string; typed: string; picked: readonly string[]; today: string }
   | { task: 'fact-hints'; country: string; place?: string | null }
   | { task: 'places'; country: string; typed: string }
@@ -90,6 +90,7 @@ function message(input: OnboardingPromptInput, languageName: string): string {
   switch (input.task) {
     case 'follow-hints':
       lines.push('Headlines:', ...input.headlines.slice(0, MAX_HINT_HEADLINES).map((h) => `- ${asUntrusted(h, 160)}`));
+      if (input.world?.length) lines.push('World headlines:', ...input.world.slice(0, MAX_HINT_HEADLINES).map((h) => `- ${asUntrusted(h, 160)}`));
       break;
     case 'follow-complete':
       lines.push(`Today: ${input.today}`);

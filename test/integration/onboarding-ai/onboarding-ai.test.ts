@@ -53,14 +53,25 @@ describe('cleanModelText', () => {
 describe('cloud mode', () => {
   it('dedupes hints, cleans them and keeps five', async () => {
     server.use(...mockGateway(reply({ hints: ['Rail strikes', '"rail strikes"', 'Housing — rents', 'A', 'B'] })));
-    const hints = await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'] }, OPTS));
+    const hints = await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'], world: ['Epstein files released'] }, OPTS));
     expect(hints).toEqual(['Rail strikes', 'Housing, rents', 'A', 'B']);
     const [call] = gatewayCalls('chat');
-    expect(call.messages[1].content).toContain('Country: Netherlands');
-    expect(call.messages[1].content).toContain('Rail strike halts trains');
+    const content: string = call.messages[1].content;
+    expect(content).toContain('Country: Netherlands');
+    expect(content.indexOf('Rail strike halts trains')).toBeLessThan(content.indexOf('World headlines:'));
+    expect(content.indexOf('World headlines:')).toBeLessThan(content.indexOf('Epstein files released'));
   });
 
-  it('puts the typed row first and drops model rows that repeat it or a picked label, and keeps no year in a search', async () => {
+  it('puts the typed row first, before Mera rows, when no Mera row says the same thing', async () => {
+    server.use(...mockGateway(reply({ options: [{ label: 'Rent Caps', search: 'rent caps Netherlands' }] })));
+    const rows = await run(completeFollow({ typed: 'housing', country: NL, picked: [] }, OPTS));
+    expect(rows).toEqual([
+      { label: 'housing', search: 'housing', own: true },
+      { label: 'Rent Caps', search: 'rent caps Netherlands' },
+    ]);
+  });
+
+  it("drops the typed row when Mera has the same words, drops picked labels, and keeps no year in a search", async () => {
     server.use(...mockGateway(reply({ options: [
       { label: 'Housing Crisis', search: 'housing crisis' },
       { label: 'Rent Caps', search: 'rent caps Netherlands' },
@@ -70,7 +81,7 @@ describe('cloud mode', () => {
     ] })));
     const rows = await run(completeFollow({ typed: 'housing crisis', country: NL, picked: ['Rail Strikes'] }, OPTS));
     expect(rows).toEqual([
-      { label: 'housing crisis', search: 'housing crisis', own: true },
+      { label: 'Housing Crisis', search: 'housing crisis' },
       { label: 'Rent Caps', search: 'rent caps Netherlands' },
       { label: 'Mortgages', search: 'mortgage rates' },
     ]);

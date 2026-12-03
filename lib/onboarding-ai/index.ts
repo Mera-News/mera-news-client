@@ -55,12 +55,12 @@ function hints(value: unknown, max: number): string[] {
   return out.slice(0, max);
 }
 
-/** Topics worth following, from the headlines the reader is looking at. */
+/** The hottest stories to follow, from today's headlines: the country's, then the world's. */
 export async function suggestFollowHints(
-  input: { country: OnboardingCountry; headlines: readonly string[] },
+  input: { country: OnboardingCountry; headlines: readonly string[]; world?: readonly string[] },
   opts: OnboardingCallOptions,
 ): Promise<string[] | null> {
-  const value = await runTask({ task: 'follow-hints', country: input.country.name, headlines: input.headlines }, opts);
+  const value = await runTask({ task: 'follow-hints', country: input.country.name, headlines: input.headlines, world: input.world }, opts);
   return value === null ? null : hints(value, MAX_TODAY_TOPICS);
 }
 
@@ -68,8 +68,9 @@ export async function suggestFollowHints(
 const NON_LATIN = new Set(['ar', 'zh', 'hi', 'ja', 'ko', 'ru', 'th', 'uk']);
 const allLatin = (s: string): boolean => [...s].every((ch) => !/\p{L}/u.test(ch) || /\p{Script=Latin}/u.test(ch));
 
-function followRows(value: unknown, typed: string, picked: readonly string[]): FollowSuggestion[] {
-  const taken = new Set([typed, ...picked].map(norm));
+// The typed text is not taken: a model row equal to it replaces the reader's own row.
+function followRows(value: unknown, picked: readonly string[]): FollowSuggestion[] {
+  const taken = new Set(picked.map(norm));
   const rows: FollowSuggestion[] = [];
   for (const r of records(value, 'options')) {
     const label = text(r.label);
@@ -83,7 +84,7 @@ function followRows(value: unknown, typed: string, picked: readonly string[]): F
   return rows;
 }
 
-/** Story options for what the reader has typed. The typed text is always the first row. */
+/** Story options for what the reader has typed: the typed text first, unless Mera has a row for the same words. */
 export async function completeFollow(
   input: { typed: string; country: OnboardingCountry; picked: readonly string[] },
   opts: OnboardingCallOptions,
@@ -94,17 +95,20 @@ export async function completeFollow(
   const ask = () => runTask({ task: 'follow-complete', country: input.country.name, typed, picked: input.picked, today }, opts);
   const value = await ask();
   if (value === null) return null;
-  let rows = followRows(value, typed, input.picked);
+  let rows = followRows(value, input.picked);
   // The model fails the language a whole answer at a time (a story known by an English name came back
   // all English on 1 to 3 of 15 Hindi calls even with the rule last), so one more ask is the lever.
   const nonLatin = NON_LATIN.has(opts.language.split('-')[0]);
   if (nonLatin && rows.length > 0 && rows.every((r) => allLatin(r.label))) {
     const again = await ask();
-    if (again !== null) rows = followRows(again, typed, input.picked);
+    if (again !== null) rows = followRows(again, input.picked);
   }
   // A mixed answer (seen on device, through the router) keeps only its rows in the reader's script.
   const inScript = nonLatin ? rows.filter((r) => !allLatin(r.label)) : rows;
-  return [{ label: typed, search: typed, own: true }, ...(inScript.length > 0 ? inScript : rows)];
+  const mera = inScript.length > 0 ? inScript : rows;
+  // Mera's row for the same words wins; otherwise the reader's own words lead.
+  if (mera.some((r) => norm(r.label) === norm(typed))) return mera;
+  return [{ label: typed, search: typed, own: true }, ...mera];
 }
 
 /** Endings for "I ...", in the reader's language. */
