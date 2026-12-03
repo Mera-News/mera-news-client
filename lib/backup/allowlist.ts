@@ -190,6 +190,10 @@ export const FORBIDDEN_SETTING_KEYS: Readonly<Record<string, string>> = {
     'Whether THIS device finished the first-launch wizard. A new device goes through its own (notifications are per device).',
   cached_support_id:
     "The signed-in account's Support ID, kept for the no-email account gate. Identity, like cached_user_id.",
+  browser_kept_sites: 'Browsing data stays on this phone: which sites keep cookies is never backed up.',
+  browser_cookie_mode: 'Browsing data stays on this phone: the cookie choice is never backed up.',
+  browser_cookie_site_modes: 'Browsing data stays on this phone: per-site cookie choices name sites the reader visited.',
+  browser_resume: 'Browsing data stays on this phone: a pending page to reopen is never backed up.',
   [RESTORE_IN_PROGRESS_KEY]:
     'Torn-restore marker for THIS device. Backing it up would restore a permanent "a restore is in progress" state onto the next device.',
 };
