@@ -20,7 +20,7 @@ export interface OnboardingCallOptions {
 export const OVERALL_TIMEOUT_MS = 10_000;
 export const REQUEST_TIMEOUT_MS = 6_000;
 const HINT_TOKENS = 160;
-const REPLY_TOKENS = 400;
+const REPLY_TOKENS = 1000;
 
 function languageName(code: string): string {
   const find = (c: string) => SUPPORTED_LANGUAGES.find((l) => l.code === c)?.name;

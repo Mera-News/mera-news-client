@@ -16,7 +16,7 @@ export const MAX_SEARCH_WORDS = 8;
 export const MAX_HINTS = 5;
 /** Topics the follow hints task returns: the "big today" chips. */
 export const MAX_TODAY_TOPICS = 10;
-export const MAX_FOLLOW_OPTIONS = 5;
+export const MAX_FOLLOW_OPTIONS = 20;
 export const MAX_PLACES = 5;
 export const MAX_FACT_VERSIONS = 3;
 /** Headlines given to the follow hints call. */
