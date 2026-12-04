@@ -248,7 +248,7 @@ export type ProposalAction =
    *  `subject` is the self-contained origin snapshot the executor hands to
    *  trackStoryWithProposal (embedded so the confirm is reconstructable from the
    *  persisted tool call, with no store read). */
-  | { type: 'track_story'; label: string; searchText: string; subject: TrackFeedbackSubject }
+  | { type: 'track_story'; label: string; searchText: string; subject: TrackFeedbackSubject; /** Language the label was written in at staging; null or absent when unknown. */ labelLanguage?: string | null }
   // -- Fact-check a claim (the fact-check agent's `proposeFactCheck` tool) --
   /** Fact-check ONE claim drawn from an article, or (`mode: 'article'`) the
    *  whole article. A claim pill: `label` is the short pill text shown to the

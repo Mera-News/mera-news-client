@@ -409,7 +409,7 @@ export class ArticleFeedbackAgent implements IAgent {
         } catch {
           /* non-fatal — proceed to propose */
         }
-        return decideProposeTrack(args, subject);
+        return decideProposeTrack(args, subject, useAppLanguageStore.getState().appLanguage);
       }
 
       case 'proposeFactCheck': {

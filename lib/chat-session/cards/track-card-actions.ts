@@ -100,6 +100,7 @@ export function growTrackCard(
       label: o.label,
       searchText: o.search,
       subject,
+      labelLanguage: shown[0].labelLanguage ?? null,
     }));
     store.setProposal({ ...store.proposal, actions, chooseOne: actions.length >= 2 || undefined });
   }

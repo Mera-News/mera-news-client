@@ -37,7 +37,6 @@ import {
 } from '../inference/handlers/tracked-story-migrate-handler';
 import { inferenceQueue } from '../inference/InferenceQueue';
 import { useMeraProtocolStore } from '../stores/mera-protocol-store';
-import { useAppLanguageStore } from '../stores/app-language-store';
 import { ProcessingMode } from '../generated/graphql-types';
 import type { FeedbackSubject } from './feedback-subject';
 import type { ForYouSuggestion } from '../stores/for-you-store';
@@ -54,6 +53,8 @@ const TRACKED_TOPIC_WEIGHT = 0.85;
 export interface AcceptedTrackScope {
   label: string;
   searchText: string;
+  /** Language the label is written in; null when unknown (the app then detects it). */
+  labelLanguage?: string | null;
 }
 
 /** Build the lean member snapshot for the originating (tapped) article. We stamp
@@ -162,8 +163,9 @@ async function trackStoryWithProposalLocal(
     topicId,
     topicText: searchText,
     llmHeadline: label || searchText,
-    // The label is written in the reader's language at this moment.
-    labelLanguage: useAppLanguageStore.getState().appLanguage,
+    // The caller says what language the label is in (captured when it was staged); the searchText
+    // fallback is always English.
+    labelLanguage: label ? (scope.labelLanguage ?? null) : 'en',
     initialSnapshot: {
       ...snapshotFromSubject(subject),
       titleOriginal: row?.title_original || undefined,

@@ -604,7 +604,7 @@ async function applyFollowInsteadProposal(proposal: HygieneProposal): Promise<Ac
   const moving = (await activeTopicsOf(proposal)).filter((t) => proposal.targetTopicIds.includes(t.id));
   const outcome = await trackStoryWithProposal(
     follow.subject as FeedbackSubject,
-    { label: follow.label, searchText: follow.searchText },
+    { label: follow.label, searchText: follow.searchText, labelLanguage: 'en' },
     { syncFeed: false, requireTopic: true },
   );
   if (outcome === 'skipped') return { applied: false, ok: false };

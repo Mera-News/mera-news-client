@@ -132,7 +132,7 @@ export class FollowStoryAgent implements IAgent {
         // already-following guard: a free-text follow has no article identity to
         // collide on, so there is nothing deterministic to check (see
         // makeFollowStorySubject).
-        return decideProposeTrack(args, makeFollowStorySubject());
+        return decideProposeTrack(args, makeFollowStorySubject(), useAppLanguageStore.getState().appLanguage);
 
       case 'cancelProposal':
         return { result: { cancelled: true }, sideEffects: { proposalResolved: 'cancelled' } };

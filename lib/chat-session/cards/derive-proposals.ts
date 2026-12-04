@@ -305,6 +305,7 @@ export function deriveTrackProposal(toolCall: ToolCallRecord): StagedProposal | 
     label: o.label,
     searchText: o.search,
     subject,
+    labelLanguage: typeof result?.labelLanguage === 'string' ? result.labelLanguage : null,
   }));
   return {
     id: echoedId ?? toolCall.id,

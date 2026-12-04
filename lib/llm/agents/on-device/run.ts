@@ -85,7 +85,7 @@ export function kevPorts(opts: OnDeviceAgentOptions): KevPorts {
 /** "More options" for a follow card: the one writer call, on the app's ports. */
 export function moreTrackOptions(req: MoreOptionsRequest, opts: OnDeviceAgentOptions, articleTitle?: string) {
   return runMoreTrackOptions(
-    { today: today(), shown: req.shown, room: req.room, subject: req.subject, articleTitle },
+    { today: today(), shown: req.shown, room: req.room, subject: req.subject, labelLanguage: useAppLanguageStore.getState().appLanguage, articleTitle },
     kevPorts(opts),
   );
 }
