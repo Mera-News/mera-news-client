@@ -10,7 +10,7 @@ import {
   __translationCacheBufferSizeForTests,
   flushTranslationCacheWrites,
   hashSourceText,
-  loadTranslationCache,
+  loadTranslationCache as loadKeyed,
   rememberTranslation,
   sweepTranslationCache,
   translationCacheId,
@@ -34,6 +34,12 @@ afterEach(() => {
 });
 
 const TABLE = 'translation_cache';
+
+/** The cache as the store keys it, with the source (here always 'auto') stripped, so the cases read by text. */
+async function loadTranslationCache(lang: string, limit?: number): Promise<Map<string, string>> {
+  const keyed = await loadKeyed(lang, limit);
+  return new Map([...keyed].map(([key, value]) => [key.slice(key.indexOf(':') + 1), value]));
+}
 const at = (ms: number) => jest.setSystemTime(ms);
 const rowOf = (id: string) => database.get<TranslationCache>(TABLE).find(id);
 
@@ -84,29 +90,35 @@ describe('hashSourceText: golden values', () => {
 
 describe('translationCacheId: golden values', () => {
   it.each<[string, string, string]>([
-    ['Breaking news', 'de', 'c60a7987d:de'],
-    ['Breaking news', 'fr', 'c60a7987d:fr'],
-    ['Breaking news', 'zh-Hans', 'c60a7987d:zh-Hans'],
-    ['', 'de', '811c9dc50:de'],
-    ['🔥', 'ja', 'b02ce1372:ja'],
-    ['突发新闻：市场大涨', 'zh-Hant', 'ae168b039:zh-Hant'],
+    ['Breaking news', 'de', 'c60a7987d:auto:de'],
+    ['Breaking news', 'fr', 'c60a7987d:auto:fr'],
+    ['Breaking news', 'zh-Hans', 'c60a7987d:auto:zh-Hans'],
+    ['', 'de', '811c9dc50:auto:de'],
+    ['🔥', 'ja', 'b02ce1372:auto:ja'],
+    ['突发新闻：市场大涨', 'zh-Hant', 'ae168b039:auto:zh-Hant'],
   ])('%j into %s', (text, lang, expected) => {
     expect(translationCacheId(text, lang)).toBe(expected);
+  });
+
+  it('carries the source language between the hash and the target', () => {
+    expect(translationCacheId('Hello', 'pt', 'hi')).toBe(`${hashSourceText('Hello')}:hi:pt`);
+    expect(translationCacheId('Hello', 'pt', 'hi')).not.toBe(translationCacheId('Hello', 'pt', 'en'));
+    expect(translationCacheId('Hello', 'pt')).toBe(translationCacheId('Hello', 'pt', null));
   });
 
   it('is stable, and keyed by both the text and the language', () => {
     expect(translationCacheId('Hello', 'de')).toBe(translationCacheId('Hello', 'de'));
     expect(translationCacheId('Hello', 'de')).not.toBe(translationCacheId('Hello', 'fr'));
-    expect(translationCacheId('Hello', 'de')).toBe(`${hashSourceText('Hello')}:de`);
+    expect(translationCacheId('Hello', 'de')).toBe(`${hashSourceText('Hello')}:auto:de`);
   });
 });
 
 describe('the persisted row carries the golden key', () => {
-  it('writes id = hash:lang and source_hash = hash', async () => {
+  it('writes id = hash:source:lang and source_hash = hash', async () => {
     useStrictClock(T0);
     await store('de', [['Breaking news', 'Eilmeldung']]);
 
-    const row = await rowOf('c60a7987d:de');
+    const row = await rowOf('c60a7987d:auto:de');
     expect(row).toMatchObject({
       sourceHash: 'c60a7987d',
       targetLang: 'de',
@@ -430,8 +442,8 @@ describe('hash collisions', () => {
 
   it('the pair really does collide (guards the two tests below)', () => {
     expect(COLLIDING_A).not.toBe(COLLIDING_B);
-    expect(translationCacheId(COLLIDING_A, 'de')).toBe('9297e198:de');
-    expect(translationCacheId(COLLIDING_B, 'de')).toBe('9297e198:de');
+    expect(translationCacheId(COLLIDING_A, 'de')).toBe('9297e198:auto:de');
+    expect(translationCacheId(COLLIDING_B, 'de')).toBe('9297e198:auto:de');
   });
 
   it('two colliding texts buffered together keep the last one, whole: one row, no mix', async () => {
@@ -466,7 +478,7 @@ describe('surrounding whitespace', () => {
   // too, and a padded text finds its translation both in the session and after a restart.
   async function translateThenRestart(): Promise<Map<string, string>> {
     useAppLanguageStore.setState({ appLanguage: 'de' });
-    useAppLanguageStore.getState().cacheTranslation(' Breaking news ', ' Eilmeldung ');
+    useAppLanguageStore.getState().cacheTranslation(' Breaking news ', ' Eilmeldung ', { forLanguage: 'de' });
     await flushTranslationCacheWrites();
     useAppLanguageStore.getState().clearCache();
     await useAppLanguageStore.getState().hydrateTranslationCache('de');
