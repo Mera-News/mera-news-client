@@ -194,6 +194,7 @@ export const FORBIDDEN_SETTING_KEYS: Readonly<Record<string, string>> = {
   browser_cookie_mode: 'Browsing data stays on this phone: the cookie choice is never backed up.',
   browser_cookie_site_modes: 'Browsing data stays on this phone: per-site cookie choices name sites the reader visited.',
   browser_resume: 'Browsing data stays on this phone: a pending page to reopen is never backed up.',
+  translation_models_bulk: 'Language downloads stay on this phone: the Download all choice is never backed up.',
   [RESTORE_IN_PROGRESS_KEY]:
     'Torn-restore marker for THIS device. Backing it up would restore a permanent "a restore is in progress" state onto the next device.',
 };
