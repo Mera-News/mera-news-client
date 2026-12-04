@@ -22,6 +22,7 @@
 // runs before the host mounts is still picked up when it does.
 
 import { notify, markActionedBySource, updateBodyBySource } from '@/lib/database/services/notification-service';
+import { useAppLanguageStore } from '@/lib/stores/app-language-store';
 import { updateFeedbackRequestsState } from './feedback-request-state';
 import {
   fetchActiveFeedbackRequests,
@@ -48,11 +49,18 @@ export interface FeedbackRequestSyncResult {
  * task and by the modal's own fetch (a push tap that beats the first sync),
  * so either path leaves the same local record. "New" is decided inside the
  * serialized write, never from an earlier read.
+ *
+ * `fetchedFor` is the app language the list was fetched in. If the reader has
+ * switched since, the text is stale: nothing is written, and the sync for the
+ * new language owns the write.
  */
 export async function ingestFeedbackRequests(
   requests: readonly ActiveFeedbackRequest[],
   now: number = Date.now(),
+  fetchedFor?: string,
 ): Promise<{ newRows: number; answered: number }> {
+  const switched = () => fetchedFor !== undefined && useAppLanguageStore.getState().appLanguage !== fetchedFor;
+  if (switched()) return { newRows: 0, answered: 0 };
   const fresh: ActiveFeedbackRequest[] = [];
   const answeredNow: string[] = [];
 
@@ -94,6 +102,7 @@ export async function ingestFeedbackRequests(
   const landed = fresh.filter((r) => state[r.id] !== undefined);
   const answeredLanded = answeredNow.filter((id) => state[id]?.answeredAt !== undefined);
 
+  if (switched()) return { newRows: 0, answered: 0 };
   let newRows = 0;
   for (const r of landed) {
     await notify({
@@ -123,6 +132,6 @@ export async function syncFeedbackRequests(
 ): Promise<FeedbackRequestSyncResult> {
   const result = await fetchActiveFeedbackRequests(appLanguage);
   if (!result.ok) return { ok: false, fetched: 0, newRows: 0, answered: 0 };
-  const { newRows, answered } = await ingestFeedbackRequests(result.requests, now);
+  const { newRows, answered } = await ingestFeedbackRequests(result.requests, now, appLanguage);
   return { ok: true, fetched: result.requests.length, newRows, answered };
 }
