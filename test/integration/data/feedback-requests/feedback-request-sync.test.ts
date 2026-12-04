@@ -159,6 +159,24 @@ describe('ingestFeedbackRequests after a language switch', () => {
     });
 });
 
+describe('a language switch landing while the state write commits', () => {
+    it('still leaves the drawer row, which the next-language resync then rewrites', async () => {
+        const realSet = settingService.setSetting;
+        const spy = restoreAfterTest(
+            jest.spyOn(settingService, 'setSetting').mockImplementation(async (key, value) => {
+                await realSet(key, value);
+                if (key === FEEDBACK_REQUESTS_STATE_KEY) useAppLanguageStore.setState({ appLanguage: 'pt' });
+            }),
+        );
+        useAppLanguageStore.setState({ appLanguage: 'hi' });
+        await ingestFeedbackRequests([req(A, { question: 'hi?' })], NOW, 'hi');
+        spy.mockRestore();
+        await ingestFeedbackRequests([req(A, { question: 'pt?' })], NOW + 1, 'pt');
+        expect((await drawerRows()).map((r) => r.body)).toEqual(['pt?']);
+        useAppLanguageStore.setState({ appLanguage: 'en' });
+    });
+});
+
 describe('ingestFeedbackRequests', () => {
     it('an empty list with nothing open locally writes nothing and wakes nobody', async () => {
         const listener = jest.fn();

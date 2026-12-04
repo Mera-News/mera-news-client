@@ -51,8 +51,9 @@ export interface FeedbackRequestSyncResult {
  * serialized write, never from an earlier read.
  *
  * `fetchedFor` is the app language the list was fetched in. If the reader has
- * switched since, the text is stale: nothing is written, and the sync for the
- * new language owns the write.
+ * switched before the state write, the text is stale: nothing is written, and the
+ * sync for the new language owns the write. A switch after it still gets its drawer
+ * rows, which that sync then rewrites.
  */
 export async function ingestFeedbackRequests(
   requests: readonly ActiveFeedbackRequest[],
@@ -60,7 +61,7 @@ export async function ingestFeedbackRequests(
   fetchedFor?: string,
 ): Promise<{ newRows: number; answered: number }> {
   const switched = () => fetchedFor !== undefined && useAppLanguageStore.getState().appLanguage !== fetchedFor;
-  if (switched()) return { newRows: 0, answered: 0 };
+  let aborted = false;
   const fresh: ActiveFeedbackRequest[] = [];
   const answeredNow: string[] = [];
 
@@ -69,6 +70,11 @@ export async function ingestFeedbackRequests(
   const state = await updateFeedbackRequestsState((s) => {
     fresh.length = 0;
     answeredNow.length = 0;
+    // The check lives in the serialized write: once the state commits, its drawer rows must follow.
+    if (switched()) {
+      aborted = true;
+      return false;
+    }
     let clamped = false;
     for (const [id, e] of Object.entries(s)) {
       if (!live.has(id) && e.endsAt > now) {
@@ -96,13 +102,13 @@ export async function ingestFeedbackRequests(
     }
   }, now);
 
+  if (aborted) return { newRows: 0, answered: 0 };
   // A failed state write is reported by the state module and resolves with the state as it
   // was, so an entry that never landed is absent from it (a fresh one) or still unanswered
   // (an answered one). Rows are created only for what landed; the retry sees them as new again.
   const landed = fresh.filter((r) => state[r.id] !== undefined);
   const answeredLanded = answeredNow.filter((id) => state[id]?.answeredAt !== undefined);
 
-  if (switched()) return { newRows: 0, answered: 0 };
   let newRows = 0;
   for (const r of landed) {
     await notify({
