@@ -315,7 +315,7 @@ describe('computeFeedFunnel — order stage', () => {
     expect(r.cardStates).toEqual({ skipped: 1, viewed: 1, unviewed: 2, staleEntries: 0 });
   });
 
-  it('lays out the fold as a fresh session would: only a tapped card folds, a scrolled-past one stays above', () => {
+  it('counts the picks a fresh session would render, seen ones included', () => {
     const med = (id: string) => {
       const it = item(id);
       Object.assign(it.suggestion, { relevance: 0.7, status: 'complete', reason: 'why' });
@@ -331,7 +331,7 @@ describe('computeFeedFunnel — order stage', () => {
     };
     expect(computeFeedFunnel(baseInput(over)).layout).toBeNull();
     const r = computeFeedFunnel(baseInput({ ...over, algo: FEED_ALGO_DEFAULTS }));
-    expect(r.layout).toEqual({ above: 3, below: 1, belowSeen: 1, terminal: 'end' });
+    expect(r.layout).toEqual({ picks: 4 });
   });
 
   it('derives the divider from rendered-and-unseen rows (cardStates entry OR opened articleId)', () => {

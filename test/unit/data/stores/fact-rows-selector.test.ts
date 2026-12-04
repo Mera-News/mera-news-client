@@ -1090,21 +1090,14 @@ describe('feed window and the 7-day keep', () => {
     const snap = buildReadSnapshot({ rep: { state: 'viewed', at: 1 } }, [], [rep, sib]);
     expect(isWithinWindow(rep, CUT, snap)).toBe(false);
     expect(isWithinWindow(sib, CUT, snap)).toBe(false);
-    // a skipped card is still unread
-    const skipped = buildReadSnapshot({ rep: { state: 'skipped', at: 1 } }, [], [rep, sib]);
-    expect(isWithinWindow(sib, CUT, skipped)).toBe(true);
   });
 
-  it('a keepMs of 3 days keeps an unread High at 60h, not at 4 days', () => {
-    const snap = buildReadSnapshot({}, [], [], { keepMs: 3 * 24 * H });
-    expect(isWithinWindow(sugg({ relevance: 0.8, firstPubDate: age(2.5) }), CUT, snap)).toBe(true);
-    expect(isWithinWindow(sugg({ relevance: 0.8, firstPubDate: age(4) }), CUT, snap)).toBe(false);
-  });
-
-  it('a keepMs of 2 days (the window itself) extends nothing', () => {
-    const snap = buildReadSnapshot({}, [], [], { keepMs: 2 * 24 * H });
-    expect(isWithinWindow(sugg({ relevance: 0.8, firstPubDate: age(2.1) }), CUT, snap)).toBe(false);
-    expect(isWithinWindow(sugg({ relevance: 0.8, firstPubDate: age(1.9) }), CUT, snap)).toBe(true);
+  it('a High dwelt on (skipped) is read: it and its siblings leave at 48h', () => {
+    const rep = sugg({ _id: 'rep', articleId: 'rep', relevance: 0.8, firstPubDate: age(3), clusters: [{ clusterId: 'c', confidence: 1, stableClusterId: 'S' } as never] });
+    const sib = sugg({ _id: 'sib', articleId: 'sib', relevance: 0.8, firstPubDate: age(3), clusters: [{ clusterId: 'c2', confidence: 1, stableClusterId: 'S' } as never] });
+    const snap = buildReadSnapshot({ rep: { state: 'skipped', at: 1 } }, [], [rep, sib]);
+    expect(isWithinWindow(rep, CUT, snap)).toBe(false);
+    expect(isWithinWindow(sib, CUT, snap)).toBe(false);
   });
 
   it('an opened article hides its row from the keep', () => {

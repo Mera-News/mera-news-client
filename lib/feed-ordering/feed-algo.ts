@@ -1,37 +1,21 @@
-// feed-algo — the reader's Feed algorithm choices, stored as one JSON settings
-// row. Pure: callers read the row and hand the raw string to `parseFeedAlgo`.
-//
-// The function-level options in read-snapshot, fact-rows-selector and
-// feed-entries default to the older behaviour when absent; only a caller that
-// passes parsed prefs gets the reader defaults below.
+// feed-algo — the reader's Feed choices, stored as one JSON settings row.
+// Pure: callers read the row and hand the raw string to `parseFeedAlgo`.
 
 /** Settings-KV key the reader's choices live under. Device-local, not synced. */
 export const FEED_ALGO_SETTING_KEY = 'feed_algo';
 
 export interface FeedAlgoPrefs {
-  /** A card dwelt past on the Feed counts as read, like an opened one. */
-  skippedIsRead: boolean;
-  /** How many days an unread High or Emergency story stays. */
-  keepDays: 2 | 3 | 7;
-  /** An old unseen Medium stays above the fold (it still sorts below fresher ones). */
-  mediumStaysAbove: boolean;
-  /** A seen story goes behind the fold unless it is pinned. */
-  seenBelowFold: boolean;
-  /** An unseen High sinks with age like Medium and Low (Emergency never does). */
-  highSinks: boolean;
+  /** New stories join the Feed while the reader is on it, below what is on
+   *  screen. Off: they wait behind the new-stories pill until the next session. */
+  autoInsert: boolean;
 }
 
 export const FEED_ALGO_DEFAULTS: FeedAlgoPrefs = {
-  skippedIsRead: true,
-  keepDays: 7,
-  mediumStaysAbove: true,
-  seenBelowFold: true,
-  highSinks: false,
+  autoInsert: true,
 };
 
-const KEEP_DAYS: readonly number[] = [2, 3, 7];
-
-/** Parse the stored row. Every missing or invalid field takes its default; never throws. */
+/** Parse the stored row. A missing or invalid field takes its default, and a
+ *  field an older build wrote that no longer exists is ignored; never throws. */
 export function parseFeedAlgo(raw: string | null | undefined): FeedAlgoPrefs {
   let o: Record<string, unknown> = {};
   try {
@@ -40,21 +24,7 @@ export function parseFeedAlgo(raw: string | null | undefined): FeedAlgoPrefs {
   } catch {
     // malformed row: all defaults
   }
-  const bool = (k: keyof FeedAlgoPrefs): boolean =>
-    typeof o[k] === 'boolean' ? (o[k] as boolean) : (FEED_ALGO_DEFAULTS[k] as boolean);
   return {
-    skippedIsRead: bool('skippedIsRead'),
-    keepDays: KEEP_DAYS.includes(o.keepDays as number) ? (o.keepDays as FeedAlgoPrefs['keepDays']) : FEED_ALGO_DEFAULTS.keepDays,
-    mediumStaysAbove: bool('mediumStaysAbove'),
-    seenBelowFold: bool('seenBelowFold'),
-    highSinks: bool('highSinks'),
+    autoInsert: typeof o.autoInsert === 'boolean' ? o.autoInsert : FEED_ALGO_DEFAULTS.autoInsert,
   };
 }
-
-/** The read-snapshot options these prefs mean. */
-export function readOptionsOf(p: FeedAlgoPrefs): { skippedIsRead: boolean; keepMs: number } {
-  return { skippedIsRead: p.skippedIsRead, keepMs: p.keepDays * 24 * 3600_000 };
-}
-
-/** The layout options `layoutFeed` takes; each absent one keeps the older behaviour. */
-export type FeedAlgo = Partial<Pick<FeedAlgoPrefs, 'mediumStaysAbove' | 'seenBelowFold' | 'highSinks'>>;

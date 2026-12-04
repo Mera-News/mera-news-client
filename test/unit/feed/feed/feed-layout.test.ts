@@ -1,7 +1,6 @@
-// layoutFeed — the Feed's fold: a stable partition of the sorted
-// list by sort band, Medium and up above the fold, Low below it. Always open
-// (owner): the "Good to know" label rides the first Low row's divider slot, so
-// every rendered row stays a real story.
+// layoutFeed — the Continuous Feed as one list: every pick in priority ×
+// freshness order (Low inline), seen then opened after the unseen, then the
+// not-read tail. A closed pin renders the pinned picks only.
 
 import {
   EMPTY_PIN,
@@ -21,9 +20,8 @@ const H = 3_600_000;
 function item(
   id: string,
   relevance: number,
-  o: { ageH?: number; status?: string; reason?: string; members?: string[] } = {},
+  o: { ageH?: number; status?: string; reason?: string } = {},
 ): FeedListItem {
-  const members = o.members ?? [id];
   return {
     id,
     suggestion: {
@@ -36,23 +34,24 @@ function item(
       createdAt: new Date(NOW).toISOString(),
       clusters: [],
     } as unknown as ForYouSuggestion,
-    memberCount: members.length,
-    memberIds: members,
+    memberCount: 1,
+    memberIds: [id],
     breaking: false,
     score: 0,
   };
 }
-const high = (id: string, o?: Parameters<typeof item>[2]) => item(id, 0.9, o);
-const med = (id: string, o?: Parameters<typeof item>[2]) => item(id, 0.7, o);
-const low = (id: string, o?: Parameters<typeof item>[2]) => item(id, 0.45, o);
+type Opts = Parameters<typeof item>[2];
+const emergency = (id: string, o?: Opts) => item(id, 1.1, o);
+const high = (id: string, o?: Opts) => item(id, 0.9, o);
+const med = (id: string, o?: Opts) => item(id, 0.7, o);
+const low = (id: string, o?: Opts) => item(id, 0.45, o);
 const notRead = (id: string) => item(id, 0, { status: ArticleSuggestionStatus.Unscored, reason: '' });
-const pending = (id: string, relevance: number) =>
-  item(id, relevance, { status: ArticleSuggestionStatus.ReasonPending, reason: '' });
+const pending = (id: string, relevance: number, ageH = 1) =>
+  item(id, relevance, { status: ArticleSuggestionStatus.ReasonPending, reason: '', ageH });
 
 const ids = (xs: readonly FeedListItem[]) => xs.map((x) => x.id);
 const noStates: Record<string, CardStateRecord> = {};
-const seen = (at = 1): CardStateRecord => ({ state: 'viewed', at });
-const scrolledPast = (at = 1): CardStateRecord => ({ state: 'skipped', at });
+const dwelt = (at = 1): CardStateRecord => ({ state: 'skipped', at });
 
 function layout(o: Partial<FeedLayoutInput> & { data: FeedListItem[] }) {
   return layoutFeed({
@@ -62,288 +61,150 @@ function layout(o: Partial<FeedLayoutInput> & { data: FeedListItem[] }) {
     pin: EMPTY_PIN,
     tail: [],
     show: 'all',
-    ready: true,
     ...o,
   });
 }
 
-describe('layoutFeed: the fold line', () => {
-  it('puts the fold at the Medium/Low line; Low rows render after it under the label', () => {
-    const out = layout({ data: [low('l1'), high('h1'), med('m1'), low('l2')], tail: [notRead('t1')] });
-    expect(ids(out.above)).toEqual(['h1', 'm1']);
-    expect(ids(out.below)).toEqual(['l1', 'l2']);
-    expect(ids(out.rows)).toEqual(['h1', 'm1', 'l1', 'l2', 't1']);
-    expect(out.foldIndex).toBe(2); // the label rides the first Low row's divider slot
-    expect(out.picks).toBe(4); // the not-read divider sits after every scored row
-    expect(out.terminal).toBe('end');
-    expect(out.renderedAfterPicks).toBe(3);
+describe('layoutFeed: priority × freshness', () => {
+  it('a fresh Medium and a fresh Low sort above a 14h High, and that above a 30h High', () => {
+    const out = layout({ data: [high('h30', { ageH: 30 }), high('h14', { ageH: 14 }), low('l1'), med('m1')] });
+    expect(ids(out.rows)).toEqual(['m1', 'l1', 'h14', 'h30']);
   });
 
-  it('is a stable partition across tiers: seen High and Medium stay above, unseen Low below', () => {
-    const data = [low('l1'), high('hSeen'), med('mSeen'), med('m1')];
-    const out = layout({ data, cardStates: { hSeen: seen(), mSeen: seen() } });
-    expect(ids(out.above)).toEqual(['m1', 'hSeen', 'mSeen']);
-    expect(ids(out.below)).toEqual(['l1']);
+  it('an Emergency leads at any age', () => {
+    const out = layout({ data: [high('h1', { ageH: 0 }), emergency('e', { ageH: 40 })] });
+    expect(ids(out.rows)[0]).toBe('e');
   });
 
-  it('an unread High at 30h stays above a fresh Medium and above the fold', () => {
-    const out = layout({ data: [med('mFresh', { ageH: 1 }), high('hOld', { ageH: 30 })] });
-    expect(ids(out.rows)).toEqual(['hOld', 'mFresh']);
+  it('an unseen High kept for days sorts last among the unseen, above the seen ones', () => {
+    const out = layout({
+      data: [high('old', { ageH: 96 }), low('l1', { ageH: 20 }), high('seen', { ageH: 2 })],
+      cardStates: { seen: dwelt() },
+    });
+    expect(ids(out.rows)).toEqual(['l1', 'old', 'seen']);
   });
 
-  it('a stale unread Medium is demoted into the Low band and so folds', () => {
-    const out = layout({ data: [med('mOld', { ageH: 30 }), high('h1')] });
-    expect(ids(out.above)).toEqual(['h1']);
-    expect(ids(out.below)).toEqual(['mOld']);
+  it('equal scores keep the incoming (store) order', () => {
+    expect(ids(layout({ data: [med('a'), med('b'), med('c')] }).rows)).toEqual(['a', 'b', 'c']);
   });
 
-  it('a card waiting for its note sinks to the end of its own side, not below every Low', () => {
-    const data = [pending('pHigh', 0.9), med('m1'), low('l1'), pending('pLow', 0.45), low('l2')];
-    const open = layout({ data });
-    expect(ids(open.above)).toEqual(['m1', 'pHigh']);
-    expect(ids(open.below)).toEqual(['l1', 'l2', 'pLow']);
+  it('a row with no parseable date does not decay', () => {
+    const undated = item('u', 0.7);
+    (undated.suggestion as { firstPubDate: string; createdAt: string }).firstPubDate = '';
+    (undated.suggestion as { firstPubDate: string; createdAt: string }).createdAt = 'not a date';
+    expect(ids(layout({ data: [high('h', { ageH: 24 }), undated] }).rows)).toEqual(['u', 'h']);
   });
 
-  it('nothing reaches Medium: the label sits over the first row', () => {
-    const out = layout({ data: [low('l1'), low('l2')] });
-    expect(ids(out.rows)).toEqual(['l1', 'l2']);
-    expect(out.foldIndex).toBe(0);
-    expect(out.above).toEqual([]);
+  it('a card waiting for its note sinks below every unseen card with one, above the seen', () => {
+    const out = layout({
+      data: [pending('p', 0.9, 0), low('l1', { ageH: 30 }), med('seen')],
+      cardStates: { seen: dwelt() },
+    });
+    expect(ids(out.rows)).toEqual(['l1', 'p', 'seen']);
   });
 });
 
-describe('layoutFeed: the fold count never holds a row Mera has not read', () => {
-  it('the not-read tail follows the Low rows and is not counted in them', () => {
-    const out = layout({ data: [high('h1'), low('l1')], tail: [notRead('t1'), notRead('t2')] });
-    expect(ids(out.rows)).toEqual(['h1', 'l1', 't1', 't2']);
-    expect(ids(out.below)).toEqual(['l1']);
+describe('layoutFeed: dwell and open', () => {
+  it('dwelt-on rows sort after the unseen, opened after those, each by band', () => {
+    const out = layout({
+      data: [high('opened'), low('dwLow'), high('dwHigh', { ageH: 20 }), low('fresh')],
+      cardStates: { dwLow: dwelt(), dwHigh: dwelt(), opened: { state: 'viewed', at: 1 } },
+      openedArticleIds: new Set(['opened']),
+    });
+    expect(ids(out.rows)).toEqual(['fresh', 'dwHigh', 'dwLow', 'opened']);
   });
 
-  it('no Low but a not-read tail: no fold; the tail renders after the picks, then the end card', () => {
-    const out = layout({ data: [high('h1'), med('m1')], tail: [notRead('t1')] });
-    expect(ids(out.rows)).toEqual(['h1', 'm1', 't1']);
-    expect(out.below).toEqual([]);
-    expect(out.picks).toBe(2); // the not-read divider index
-    expect(out.terminal).toBe('end');
-    expect(out.renderedAfterPicks).toBe(1);
-  });
-
-  it('nothing below the fold at all: the end card', () => {
-    const out = layout({ data: [high('h1')] });
-    expect(out.terminal).toBe('end');
-    expect(out.renderedAfterPicks).toBe(0);
+  it('the sample morning feed after a refresh', () => {
+    const data = [
+      emergency('storm', { ageH: 26 }),
+      med('railTalks', { ageH: 6 }),
+      low('bikeLanes', { ageH: 3 }),
+      high('rentVote', { ageH: 16 }),
+      high('centralBank', { ageH: 30 }),
+      med('layoffs', { ageH: 40 }),
+      high('poll', { ageH: 96 }),
+      high('taxDeadline', { ageH: 20 }),
+      med('museum', { ageH: 10 }),
+      high('appeal', { ageH: 0.7 }),
+      med('strikeOff', { ageH: 1 }),
+      low('heat', { ageH: 2 }),
+    ];
+    const out = layout({
+      data,
+      cardStates: {
+        storm: dwelt(),
+        railTalks: dwelt(),
+        bikeLanes: dwelt(),
+        taxDeadline: dwelt(),
+        museum: { state: 'viewed', at: 1 },
+      },
+      openedArticleIds: new Set(['museum']),
+    });
+    expect(ids(out.rows)).toEqual([
+      'appeal', 'strikeOff', 'heat', 'rentVote', 'centralBank', 'layoffs', 'poll',
+      'storm', 'taxDeadline', 'railTalks', 'bikeLanes',
+      'museum',
+    ]);
   });
 });
 
-describe('layoutFeed: before the first run finishes', () => {
-  it('shows the quiet reading line, hides Low and the tail', () => {
-    const out = layout({ data: [high('h1'), low('l1')], tail: [notRead('t1')], ready: false });
-    expect(ids(out.rows)).toEqual(['h1']);
-    expect(out.terminal).toBe('reading');
-    // Picks keep arriving during the first run: the reading line never closes the pin.
-    expect(out.renderedAfterPicks).toBe(0);
-  });
-});
-
-describe('layoutFeed: the Show filter', () => {
+describe('layoutFeed: the tail and the Show filter', () => {
   const data = [high('h1'), low('l1')];
   const tail = [notRead('t1')];
   const discarded = [item('d1', 0.2)];
 
-  it("'picks' lays out the same way, with no tail", () => {
-    const out = layout({ data, tail, show: 'picks' });
-    expect(ids(out.rows)).toEqual(['h1', 'l1']);
+  it("'all' renders every pick, Low inline, then the not-read tail", () => {
+    const out = layout({ data, tail });
+    expect(ids(out.rows)).toEqual(['h1', 'l1', 't1']);
     expect(out.picks).toBe(2);
-    expect(out.foldIndex).toBe(1);
+    expect(out.renderedAfterPicks).toBe(1);
   });
 
-  it("'unread' and 'discarded' never fold", () => {
-    const unread = layout({ data, tail, show: 'unread', discarded });
-    expect(ids(unread.rows)).toEqual(['t1']);
-    expect(unread.picks).toBe(0);
-    expect(unread.foldIndex).toBeNull();
-    expect(unread.terminal).toBe('end');
-    const disc = layout({ data, tail, show: 'discarded', discarded });
-    expect(ids(disc.rows)).toEqual(['d1']);
-    expect(disc.terminal).toBe('end');
+  it("'picks' has no tail", () => {
+    const out = layout({ data, tail, show: 'picks' });
+    expect(ids(out.rows)).toEqual(['h1', 'l1']);
+    expect(out.renderedAfterPicks).toBe(0);
+  });
+
+  it("'unread' and 'discarded' render their own rows", () => {
+    expect(ids(layout({ data, tail, show: 'unread', discarded }).rows)).toEqual(['t1']);
+    expect(ids(layout({ data, tail, show: 'discarded', discarded }).rows)).toEqual(['d1']);
   });
 });
 
-describe('layoutFeed: insertion around the fold (nothing on screen moves)', () => {
-  /** Run the screen's pin step: extend over the rendered above-fold picks. */
+describe('layoutFeed: insertion (nothing on screen moves)', () => {
+  /** Run the screen's pin step: extend over the rendered picks. */
   const step = (pin: FeedPin, data: FeedListItem[], floor: number) => {
     const before = layout({ data, pin });
-    return extendPin(pin, before.above, null, floor, before.renderedAfterPicks, ids(before.below));
+    return extendPin(pin, before.above, null, floor, before.renderedAfterPicks);
   };
 
-  it('Low rows on screen: the pin closes, a High arriving is held and the rendered ids do not change', () => {
-    const data = [high('h1'), med('m1'), low('l1')];
-    // All three rows on screen: floor = last(2) + 1 + 3 = 6 > 2 picks.
-    const pin = step(EMPTY_PIN, data, 6);
-    expect(pin.closed).toBe(true);
-    expect(pin.belowIds).toEqual(['l1']);
-    const before = layout({ data, pin });
-    const after = layout({ data: [high('hot'), ...data], pin });
-    expect(ids(after.rows)).toEqual(ids(before.rows));
-    expect(after.heldCount).toBe(1);
-    expect(ids(after.below)).toEqual(['l1']);
-  });
-
-  it('fold far below the reader: a High arriving sorts in above it', () => {
-    const data = [high('h1'), high('h2'), med('m1'), med('m2'), med('m3'), med('m4'), med('m5'), med('m6'), med('m7'), low('l1')];
+  it('a fresh pick arriving sorts in below the pinned prefix, not held', () => {
+    const data = Array.from({ length: 10 }, (_, i) => med(`m${i}`, { ageH: 10 + i }));
     const pin = step(EMPTY_PIN, data, 3);
     expect(pin.closed).toBe(false);
-    const after = layout({ data: [high('hot'), ...data], pin });
+    const after = layout({ data: [high('hot', { ageH: 0 }), ...data], pin });
     expect(after.heldCount).toBe(0);
-    const r = ids(after.rows);
-    // Lands at the top of its band inside the dynamic region, below the pinned prefix, above the fold.
-    expect(r.indexOf('hot')).toBeGreaterThanOrEqual(pin.ids.length);
-    expect(r).toContain('hot');
-    expect(ids(after.below)).toEqual(['l1']);
+    expect(ids(after.rows).slice(0, pin.ids.length)).toEqual(pin.ids);
+    expect(ids(after.rows)[pin.ids.length]).toBe('hot');
   });
 
-  it('a Low arriving while the fold is open joins the folded rows; once closed it is held', () => {
-    const data = [high('h1'), low('l1')];
-    const open = layout({ data: [...data, low('l2')] });
-    expect(ids(open.below)).toEqual(['l1', 'l2']);
-    const closed = step(EMPTY_PIN, data, 9);
-    const after = layout({ data: [...data, low('l2')], pin: closed });
-    expect(ids(after.below)).toEqual(['l1']);
+  it('rows after the picks and every pick on screen: the pin closes and an arrival is held', () => {
+    const data = [high('h1'), med('m1')];
+    const pin = extendPin(EMPTY_PIN, layout({ data }).above, null, 9, 1);
+    expect(pin.closed).toBe(true);
+    const after = layout({ data: [high('hot', { ageH: 0 }), ...data], pin, tail: [notRead('t1')] });
+    expect(ids(after.rows)).toEqual(['h1', 'm1', 't1']);
     expect(after.heldCount).toBe(1);
   });
 
   it('a pending note landing moves nothing above the reader', () => {
     const p = pending('p', 0.9);
     const data = [high('h1'), med('m1'), p, low('l1')];
-    const pin = step(EMPTY_PIN, data, 0); // pins the first 6 above-fold rows: all three
+    const pin = step(EMPTY_PIN, data, 0);
     const landed = { ...p, suggestion: { ...p.suggestion, status: ArticleSuggestionStatus.Complete, reason: 'Done.' } };
     const before = layout({ data, pin });
     const after = layout({ data: [high('h1'), med('m1'), landed, low('l1')], pin });
     expect(ids(after.rows)).toEqual(ids(before.rows));
-  });
-
-  it('a pinned row rescored below the line stays where the reader saw it', () => {
-    const data = [high('h1'), med('m1'), low('l1')];
-    const pin = step(EMPTY_PIN, data, 0);
-    const rescored = [high('h1'), low('m1'), low('l1')];
-    expect(ids(layout({ data: rescored, pin }).above)).toEqual(['h1', 'm1']);
-  });
-});
-
-describe('the closed pin', () => {
-  it('every folded row gone: no label', () => {
-    const data = [high('h1'), low('l1')];
-    const first = layout({ data });
-    const pin = extendPin(EMPTY_PIN, first.above, null, 9, first.renderedAfterPicks, ids(first.below));
-    expect(layout({ data: [high('h1')], pin }).foldIndex).toBeNull();
-  });
-
-  it('the tail rendered and the pin closed with no fold: no fold for the rest of the session', () => {
-    const data = [high('h1')];
-    const tail = [notRead('t1')];
-    const first = layout({ data, tail });
-    const pin = extendPin(EMPTY_PIN, first.above, null, 9, first.renderedAfterPicks, ids(first.below));
-    expect(pin.closed).toBe(true);
-    expect(pin.belowIds).toEqual([]);
-    const later = layout({ data: [...data, low('l1')], tail, pin });
-    expect(later.below).toEqual([]);
-    expect(later.heldCount).toBe(1);
-    expect(later.terminal).toBe('end');
-  });
-});
-
-describe('layoutFeed: the reader algorithm options', () => {
-  const emergency = (id: string, o?: Parameters<typeof item>[2]) => item(id, 1.2, o);
-
-  it('no options: today\'s rule (a stale Medium folds, a seen High stays above)', () => {
-    const data = [med('mOld', { ageH: 13 }), med('mNew'), high('hSeen'), low('l1')];
-    const out = layout({ data, cardStates: { hSeen: seen() }, algo: {} });
-    expect(ids(out.above)).toEqual(['mNew', 'hSeen']);
-    expect(ids(out.below)).toEqual(['mOld', 'l1']);
-    expect(out.belowSeen).toBe(0);
-    expect(out.seenIndex).toBeNull();
-  });
-
-  it('mediumStaysAbove: an old unseen Medium stays above, still sorting below a fresh one', () => {
-    const data = [med('mOld', { ageH: 13 }), med('mNew'), low('l1')];
-    const out = layout({ data, algo: { mediumStaysAbove: true } });
-    expect(ids(out.above)).toEqual(['mNew', 'mOld']);
-    expect(ids(out.below)).toEqual(['l1']);
-  });
-
-  it('seenBelowFold: a seen row goes behind the fold, after the unseen Low', () => {
-    const data = [high('h1'), med('m1'), high('hSeen'), low('l1')];
-    const cardStates = { hSeen: seen() };
-    const out = layout({ data, cardStates, algo: { seenBelowFold: true } });
-    expect(ids(out.above)).toEqual(['h1', 'm1']);
-    expect(ids(out.below)).toEqual(['l1', 'hSeen']);
-    expect(out.belowSeen).toBe(1);
-    expect(ids(out.rows)).toEqual(['h1', 'm1', 'l1', 'hSeen']);
-    expect(out.foldIndex).toBe(2);
-    expect(out.seenIndex).toBe(3);
-  });
-
-  it('seenBelowFold: a card only scrolled past stays above; only a tapped or opened one folds', () => {
-    // The owner's phone: dwell marks most cards skipped, and the feed emptied behind the fold.
-    const data = [high('hPast'), med('mPast'), med('mTapped'), med('mOpened'), low('lPast')];
-    const out = layout({
-      data,
-      cardStates: { hPast: scrolledPast(), mPast: scrolledPast(), mTapped: seen(), lPast: scrolledPast() },
-      openedArticleIds: new Set(['mOpened']),
-      algo: { seenBelowFold: true },
-    });
-    expect(ids(out.above).sort()).toEqual(['hPast', 'mPast']);
-    // Behind the fold the sort keeps the reading tiers: scrolled past and tapped are both tier 1.
-    expect(ids(out.below)).toEqual(['mTapped', 'lPast', 'mOpened']);
-    // A scrolled-past Low folds for its band and is not counted as seen.
-    expect(out.belowSeen).toBe(2);
-  });
-
-  it('seenBelowFold: an opened row folds too, and a pinned seen row stays above', () => {
-    const data = [high('hPinned'), med('mOpened'), med('m1')];
-    const pin: FeedPin = { ...EMPTY_PIN, ids: ['hPinned'] };
-    const out = layout({
-      data,
-      pin,
-      cardStates: { hPinned: seen() },
-      openedArticleIds: new Set(['mOpened']),
-      algo: { seenBelowFold: true },
-    });
-    expect(ids(out.above)).toEqual(['hPinned', 'm1']);
-    expect(ids(out.below)).toEqual(['mOpened']);
-    expect(out.belowSeen).toBe(1);
-  });
-
-  it('highSinks: a stale High sorts below a fresh Medium and stays above the fold', () => {
-    const data = [high('hOld', { ageH: 30 }), med('m1'), low('l1')];
-    expect(ids(layout({ data }).above)).toEqual(['hOld', 'm1']);
-    const out = layout({ data, algo: { highSinks: true } });
-    expect(ids(out.above)).toEqual(['m1', 'hOld']);
-    expect(ids(out.below)).toEqual(['l1']);
-  });
-
-  it('an unseen High or Emergency never folds, in any combination', () => {
-    const data = [high('hOld', { ageH: 40 }), emergency('eOld', { ageH: 40 }), low('l1')];
-    for (const mediumStaysAbove of [false, true]) {
-      for (const seenBelowFold of [false, true]) {
-        for (const highSinks of [false, true]) {
-          const out = layout({ data, algo: { mediumStaysAbove, seenBelowFold, highSinks } });
-          expect(ids(out.above).sort()).toEqual(['eOld', 'hOld']);
-          expect(ids(out.below)).toEqual(['l1']);
-        }
-      }
-    }
-  });
-
-  it('all three on together', () => {
-    const data = [high('hOld', { ageH: 30 }), med('mOld', { ageH: 30 }), med('mSeen'), low('l1')];
-    const out = layout({
-      data,
-      cardStates: { mSeen: seen() },
-      algo: { mediumStaysAbove: true, seenBelowFold: true, highSinks: true },
-    });
-    expect(ids(out.above)).toEqual(['hOld', 'mOld']);
-    expect(ids(out.below)).toEqual(['l1', 'mSeen']);
-    expect(out.belowSeen).toBe(1);
   });
 });

@@ -2,9 +2,8 @@
 // 7-day keep of unread High and Emergency rows.
 //
 // Read = OPENED (the opened-stories set: article ids and stable cluster ids)
-// or VIEWED on the Feed (card state 'viewed'). A 'skipped' card, dwelt past
-// without a touch, is still unread unless the caller passes `skippedIsRead`.
-// Nothing here records anything new.
+// or SEEN on the Feed (card state 'viewed', or 'skipped': dwelt on for the
+// dwell time). Nothing here records anything new.
 //
 // STORY level, not row level: card states are keyed by the feed-order row id,
 // which is the representative's article id at first ingest. Checking rows
@@ -60,8 +59,6 @@ type StoryRow = Pick<ForYouSuggestion, 'articleId' | 'clusters' | 'storyKey'>;
  *  `sk:`-prefixed story keys. */
 export interface ReadSnapshot {
   readonly readKeys: ReadonlySet<string>;
-  /** How long an unread High or Emergency stays; absent means IMPORTANT_KEEP_MS. */
-  readonly keepMs?: number;
 }
 
 function topStableClusterId(s: StoryRow): string | null {
@@ -72,22 +69,20 @@ function topStableClusterId(s: StoryRow): string | null {
  * Build the snapshot. `opened` is the opened-stories set (article ids plus
  * stable cluster ids, `getOpenedSeenSet` / `useOpenedStoriesStore.ids`);
  * `rows` are the suggestions the caller is about to judge, used to lift a read
- * article to its story. `skippedIsRead` reads a 'skipped' record (its id and
- * keys) exactly like a 'viewed' one; `keepMs` rides on the snapshot.
+ * article to its story. A 'skipped' record (its id and keys) reads exactly
+ * like a 'viewed' one.
  */
 export function buildReadSnapshot(
   cardStates: Record<string, CardStateRecord>,
   opened: Iterable<string>,
   rows: Iterable<StoryRow>,
-  opts: { skippedIsRead?: boolean; keepMs?: number } = {},
 ): ReadSnapshot {
   const readKeys = new Set<string>(opened);
   for (const id in cardStates) {
-    if (cardStates[id].state !== 'viewed' && !opts.skippedIsRead) continue;
     readKeys.add(id);
     for (const k of cardStates[id].keys ?? []) readKeys.add(k);
   }
-  const snap: ReadSnapshot = opts.keepMs === undefined ? { readKeys } : { readKeys, keepMs: opts.keepMs };
+  const snap: ReadSnapshot = { readKeys };
   // One pass: a row read by any key lends the story its other keys.
   for (const r of rows) {
     if (!isReadStory(r, snap)) continue;
