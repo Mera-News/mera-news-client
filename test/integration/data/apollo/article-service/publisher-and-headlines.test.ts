@@ -377,3 +377,59 @@ describe('getWorldHeadlines: language', () => {
         expect(await opNames(sent)).toEqual(['GetWorldHeadlinesForLanguage']);
     });
 });
+
+// With the reader's countries, World asks the reader document first and falls back to the language one.
+describe('getWorldHeadlines: reader countries', () => {
+    beforeEach(__resetWorldTopicsSupport);
+    const todays = { countryCode: 'NLD', first: 20 };
+
+    it('sends alpha-3 countries, upper case and deduped, with the language', async () => {
+        const sent = recordOps();
+        await ArticleService.getWorldHeadlines('NLD', { language: 'en', countries: ['ind', 'NLD', 'IND', 'IN', 'india'] });
+        const calls = await sentOf(sent);
+        expect(calls.map((c) => c.op)).toEqual(['GetWorldHeadlinesForReader']);
+        expect(calls[0].variables).toEqual({ ...todays, language: 'en', countries: ['IND', 'NLD'] });
+    });
+
+    it('sends at most 10 countries', async () => {
+        const sent = recordOps();
+        const many = Array.from({ length: 12 }, (_, i) => `A${String.fromCharCode(65 + i)}C`);
+        await ArticleService.getWorldHeadlines('NLD', { language: 'en', countries: many });
+        const calls = await sentOf(sent);
+        expect((calls[0].variables as { countries: string[] }).countries).toEqual(many.slice(0, 10));
+    });
+
+    it.each([[undefined], [[]], [['IN']]])('sends the language document for countries %j', async (countries) => {
+        const sent = recordOps();
+        await ArticleService.getWorldHeadlines('NLD', { language: 'en', countries });
+        expect(await opNames(sent)).toEqual(['GetWorldHeadlinesForLanguage']);
+    });
+
+    it('a rejected reader document latches: that call and the next send the language document', async () => {
+        const logs = spyLogger();
+        server.use(validationFailed('GetWorldHeadlinesForReader'));
+        const sent = recordOps();
+        const first = await ArticleService.getWorldHeadlines('NLD', { language: 'en', countries: ['IND'] });
+        await ArticleService.getWorldHeadlines('NLD', { language: 'en', countries: ['IND'] });
+        expect(await opNames(sent)).toEqual([
+            'GetWorldHeadlinesForReader',
+            'GetWorldHeadlinesForLanguage',
+            'GetWorldHeadlinesForLanguage',
+        ]);
+        expect(first.topicsSupported).toBe(true);
+        expectNoServiceCapture(logs.capture);
+    });
+
+    it('any other error rethrows without the countries in the breadcrumb and does not latch', async () => {
+        const logs = spyLogger();
+        server.use(mockGqlError('GetWorldHeadlinesForReader', 'INTERNAL_SERVER_ERROR', { message: 'world failed' }));
+        await expect(
+            ArticleService.getWorldHeadlines('NLD', { language: 'en', countries: ['IND'] }),
+        ).rejects.toThrow('world failed');
+        expect(JSON.stringify(logs.crumb.mock.calls)).not.toContain('IND');
+        server.resetHandlers();
+        const sent = recordOps();
+        await ArticleService.getWorldHeadlines('NLD', { language: 'en', countries: ['IND'] });
+        expect(await opNames(sent)).toEqual(['GetWorldHeadlinesForReader']);
+    });
+});

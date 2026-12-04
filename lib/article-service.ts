@@ -204,15 +204,29 @@ ${TOP_HEADLINES_SELECTION}      facets {
   }
 `;
 
+const GET_WORLD_HEADLINES_FOR_READER = gql`
+  query GetWorldHeadlinesForReader($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String, $countries: [String!]) {
+    worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language, countries: $countries) {
+${TOP_HEADLINES_SELECTION}      facets {
+        topicId
+        count
+      }
+    }
+  }
+`;
+
 /** True once the server rejected worldHeadlines / canonicalTopics as unknown: the old documents serve the list for the session. */
 let worldTopicsUnsupported = false;
 /** True once the server rejected the worldHeadlines language argument: the World document without it serves the session. */
 let worldLanguageUnsupported = false;
+/** True once the server rejected the worldHeadlines countries argument: the language document serves the session. */
+let worldCountriesUnsupported = false;
 let canonicalTopicsCache: Promise<CanonicalTopic[]> | null = null;
 
 /** Test seam. */
 export function __resetWorldTopicsSupport(): void {
     worldTopicsUnsupported = false;
+    worldCountriesUnsupported = false;
     worldLanguageUnsupported = false;
     canonicalTopicsCache = null;
 }
@@ -805,6 +819,17 @@ export function __resetPersonaLanguageSupport(): void {
 }
 
 /** The reader's base language when it is a valid 2 or 3 letter code, else undefined: the server refuses anything else, so it is never sent. */
+/** The most countries the server takes. */
+const MAX_READER_COUNTRIES = 10;
+
+/** Alpha-3 codes only, upper case, deduped, at most MAX_READER_COUNTRIES (first ones kept); undefined when none. */
+function readerCountries(codes: readonly string[] | null | undefined): string[] | undefined {
+    const kept = [
+        ...new Set((codes ?? []).map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{3}$/.test(c))),
+    ].slice(0, MAX_READER_COUNTRIES);
+    return kept.length ? kept : undefined;
+}
+
 function newsLanguage(code: string | null | undefined): string | undefined {
     const base = baseLang(code);
     return base && /^[a-z]{2,3}$/.test(base) ? base : undefined;
@@ -1406,9 +1431,18 @@ export class ArticleService {
      */
     static async getWorldHeadlines(
         countryCode: string | null | undefined,
-        options: { first?: number; after?: string; windowHours?: number; canonicalTopicIds?: string[]; language?: string | null }
+        options: {
+            first?: number;
+            after?: string;
+            windowHours?: number;
+            canonicalTopicIds?: string[];
+            language?: string | null;
+            /** The reader's countries, alpha-3: a story prefers a well-scored copy from one of them. */
+            countries?: readonly string[] | null;
+        }
     ): Promise<WorldHeadlinesPage> {
         const language = newsLanguage(options.language);
+        const countries = readerCountries(options.countries);
         const variables = {
             countryCode: countryCode === 'GLOBAL' ? null : countryCode,
             first: options.first ?? 20,
@@ -1416,6 +1450,24 @@ export class ArticleService {
             windowHours: options.windowHours,
             canonicalTopicIds: options.canonicalTopicIds?.length ? options.canonicalTopicIds : undefined,
         };
+        if (language && countries && !worldCountriesUnsupported && !worldLanguageUnsupported && !worldTopicsUnsupported) {
+            try {
+                const { data } = await client.query<{ worldHeadlines: Omit<WorldHeadlinesPage, 'topicsSupported'> }>({
+                    query: GET_WORLD_HEADLINES_FOR_READER,
+                    variables: { ...variables, language, countries },
+                    fetchPolicy: 'no-cache',
+                    context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
+                });
+                if (data?.worldHeadlines) return { ...data.worldHeadlines, topicsSupported: true };
+            } catch (error) {
+                if (!graphQLErrorCodes(error).includes('GRAPHQL_VALIDATION_FAILED')) {
+                    this.reportQueryError('getWorldHeadlines', error, { countryCode });
+                    throw error;
+                }
+                worldCountriesUnsupported = true;
+                logger.info('[ArticleService] server has no worldHeadlines countries; language document this session');
+            }
+        }
         if (language && !worldLanguageUnsupported && !worldTopicsUnsupported) {
             try {
                 const { data } = await client.query<{ worldHeadlines: Omit<WorldHeadlinesPage, 'topicsSupported'> }>({

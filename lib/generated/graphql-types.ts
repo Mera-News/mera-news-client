@@ -975,6 +975,7 @@ export type QueryUserPersonaByUserIdArgs = {
 export type QueryWorldHeadlinesArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   canonicalTopicIds?: InputMaybe<Array<Scalars['ID']['input']>>;
+  countries?: InputMaybe<Array<Scalars['String']['input']>>;
   countryCode?: InputMaybe<Scalars['String']['input']>;
   first?: InputMaybe<Scalars['Int']['input']>;
   language?: InputMaybe<Scalars['String']['input']>;
