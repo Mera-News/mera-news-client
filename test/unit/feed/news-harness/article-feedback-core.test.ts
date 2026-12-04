@@ -1258,12 +1258,14 @@ describe('decideProposeTrack', () => {
         type: 'track_story',
         label: 'Attacks on Ukraine infrastructure',
         searchText: 'russia ukraine civilian infrastructure attacks',
+        labelLanguage: null,
         subject,
       },
       {
         type: 'track_story',
         label: 'Russia–Ukraine war',
         searchText: 'russia ukraine war',
+        labelLanguage: null,
         subject,
       },
     ]);
@@ -1289,6 +1291,7 @@ describe('decideProposeTrack', () => {
         type: 'track_story',
         label: 'Russia–Ukraine war',
         searchText: 'russia ukraine war',
+        labelLanguage: null,
         subject,
       },
     ]);
@@ -1301,6 +1304,7 @@ describe('decideProposeTrack', () => {
         type: 'track_story',
         label: 'The Sonbhadra exam protest',
         searchText: 'The Sonbhadra exam protest',
+        labelLanguage: null,
         subject,
       },
     ]);
