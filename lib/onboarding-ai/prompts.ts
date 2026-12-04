@@ -91,6 +91,8 @@ function message(input: OnboardingPromptInput, languageName: string): string {
     case 'follow-hints':
       lines.push('Headlines:', ...input.headlines.slice(0, MAX_HINT_HEADLINES).map((h) => `- ${asUntrusted(h, 160)}`));
       if (input.world?.length) lines.push('World headlines:', ...input.world.slice(0, MAX_HINT_HEADLINES).map((h) => `- ${asUntrusted(h, 160)}`));
+      // English headlines pulled their hints into English for a Hindi reader; the last line holds the language.
+      lines.push(`Write every hint in ${languageName}, even for a story best known by an English name.`);
       break;
     case 'follow-complete':
       lines.push(`Today: ${input.today}`);

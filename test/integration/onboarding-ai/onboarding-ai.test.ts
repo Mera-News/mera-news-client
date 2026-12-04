@@ -62,6 +62,30 @@ describe('cloud mode', () => {
     expect(content.indexOf('World headlines:')).toBeLessThan(content.indexOf('Epstein files released'));
   });
 
+  it('ends the hints message with the language line', async () => {
+    server.use(...mockGateway(reply({ hints: ['पंजाब चुनाव'] })));
+    await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'] }, { language: 'hi' }));
+    const content: string = gatewayCalls('chat')[0].messages[1].content;
+    expect(content.trim().split('\n').pop()).toMatch(/^Write every hint in Hindi/);
+  });
+
+  it('drops English hints from a mixed answer for a Hindi reader, with no second ask', async () => {
+    server.use(...mockGateway(reply({ hints: ['IPL 2027 Auction', 'पंजाब चुनाव', 'Russia Ukraine War', 'चीनी जासूस Nvidia'] })));
+    const hints = await run(suggestFollowHints({ country: NL, headlines: ['IPL auction list out'] }, { language: 'hi' }));
+    expect(hints).toEqual(['पंजाब चुनाव', 'चीनी जासूस Nvidia']);
+    expect(gatewayCalls('chat')).toHaveLength(1);
+  });
+
+  it('asks once more when no hint is in the reader script, and keeps a Latin-script reader as is', async () => {
+    let n = 0;
+    server.use(...mockGateway(() => JSON.stringify(n++ === 0 ? { hints: ['IPL 2027 Auction'] } : { hints: ['आईपीएल 2027 नीलामी'] })));
+    expect(await run(suggestFollowHints({ country: NL, headlines: ['IPL auction list out'] }, { language: 'hi' }))).toEqual(['आईपीएल 2027 नीलामी']);
+    expect(gatewayCalls('chat')).toHaveLength(2);
+    n = 0;
+    expect(await run(suggestFollowHints({ country: NL, headlines: ['IPL auction list out'] }, { language: 'nl' }))).toEqual(['IPL 2027 Auction']);
+    expect(gatewayCalls('chat')).toHaveLength(3);
+  });
+
   it('puts the typed row first, before Mera rows, when no Mera row says the same thing', async () => {
     server.use(...mockGateway(reply({ options: [{ label: 'Rent Caps', search: 'rent caps Netherlands' }] })));
     const rows = await run(completeFollow({ typed: 'housing', country: NL, picked: [] }, OPTS));

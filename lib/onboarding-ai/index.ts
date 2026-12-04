@@ -60,12 +60,24 @@ export async function suggestFollowHints(
   input: { country: OnboardingCountry; headlines: readonly string[]; world?: readonly string[] },
   opts: OnboardingCallOptions,
 ): Promise<string[] | null> {
-  const value = await runTask({ task: 'follow-hints', country: input.country.name, headlines: input.headlines, world: input.world }, opts);
-  return value === null ? null : hints(value, MAX_TODAY_TOPICS);
+  const ask = () => runTask({ task: 'follow-hints', country: input.country.name, headlines: input.headlines, world: input.world }, opts);
+  const value = await ask();
+  if (value === null) return null;
+  let out = hints(value, MAX_TODAY_TOPICS);
+  // The same levers as completeFollow: one more ask when nothing came back in the reader's script,
+  // then only the hints in that script (an English hint under a Hindi page reads as a mistake).
+  if (!isNonLatin(opts.language)) return out;
+  if (out.length > 0 && out.every(allLatin)) {
+    const again = await ask();
+    if (again !== null) out = hints(again, MAX_TODAY_TOPICS);
+  }
+  const inScript = out.filter((h) => !allLatin(h));
+  return inScript.length > 0 ? inScript : out;
 }
 
 /** App languages written in a script other than Latin. */
 const NON_LATIN = new Set(['ar', 'zh', 'hi', 'ja', 'ko', 'ru', 'th', 'uk']);
+const isNonLatin = (language: string): boolean => NON_LATIN.has(language.split('-')[0]);
 const allLatin = (s: string): boolean => [...s].every((ch) => !/\p{L}/u.test(ch) || /\p{Script=Latin}/u.test(ch));
 
 // The typed text is not taken: a model row equal to it replaces the reader's own row.
@@ -98,7 +110,7 @@ export async function completeFollow(
   let rows = followRows(value, input.picked);
   // The model fails the language a whole answer at a time (a story known by an English name came back
   // all English on 1 to 3 of 15 Hindi calls even with the rule last), so one more ask is the lever.
-  const nonLatin = NON_LATIN.has(opts.language.split('-')[0]);
+  const nonLatin = isNonLatin(opts.language);
   if (nonLatin && rows.length > 0 && rows.every((r) => allLatin(r.label))) {
     const again = await ask();
     if (again !== null) rows = followRows(again, input.picked);
