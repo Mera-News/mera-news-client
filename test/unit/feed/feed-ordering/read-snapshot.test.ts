@@ -52,12 +52,6 @@ describe('buildReadSnapshot / isReadStory', () => {
     expect(rows.map((r) => isReadStory(r, snap))).toEqual([true, true, false]);
   });
 
-  it("a skipped ('s', dwelt past) card is still unread", () => {
-    const rows = [row('rep', 'S1'), row('sib', 'S1')];
-    const snap = buildReadSnapshot({ rep: { state: 'skipped', at: 1 } }, NONE, rows);
-    expect(rows.map((r) => isReadStory(r, snap))).toEqual([false, false]);
-  });
-
   it('an open by article id or by stable cluster id reads the story', () => {
     const rows = [row('a', 'S1'), row('a-sib', 'S1'), row('b', 'S2'), row('b-sib', 'S2'), row('c')];
     // `opened` is the opened-stories set: article ids and stable cluster ids.
@@ -90,32 +84,23 @@ describe('buildReadSnapshot / isReadStory', () => {
     expect(isReadStory(row('x', 'S9'), snap)).toBe(false);
   });
 
-  it('keys on a skipped record are ignored', () => {
-    const snap = buildReadSnapshot(parseCardState(JSON.stringify({ states: { R: ['s', 1, ['S1']] } })), NONE, []);
-    expect(isReadStory(row('S', 'S1'), snap)).toBe(false);
-  });
 });
 
-describe('buildReadSnapshot options', () => {
+describe('a dwelt-on card reads as read', () => {
   const NONE = new Set<string>();
 
-  it('with skippedIsRead a skipped card reads its story like a viewed one', () => {
+  it('a skipped card reads its story like a viewed one', () => {
     const rows = [row('rep', 'S1'), row('sib', 'S1'), row('other', 'S2')];
-    const snap = buildReadSnapshot({ rep: { state: 'skipped', at: 1 } }, NONE, rows, { skippedIsRead: true });
+    const snap = buildReadSnapshot({ rep: { state: 'skipped', at: 1 } }, NONE, rows);
     expect(rows.map((r) => isReadStory(r, snap))).toEqual([true, true, false]);
   });
 
   it("a skipped record's keys keep a sibling read with no rows left", () => {
     const states = parseCardState(JSON.stringify({ states: { R: ['s', 1, ['S1', 'sk:k1']] } }));
     expect(states.R).toEqual({ state: 'skipped', at: 1, keys: ['S1', 'sk:k1'] });
-    const snap = buildReadSnapshot(states, NONE, [], { skippedIsRead: true });
+    const snap = buildReadSnapshot(states, NONE, []);
     expect(isReadStory(row('S', 'S1'), snap)).toBe(true);
     expect(isReadStory(row('K', undefined, 'k1'), snap)).toBe(true);
     expect(isReadStory(row('x', 'S9'), snap)).toBe(false);
-  });
-
-  it('copies keepMs onto the snapshot, and leaves it absent otherwise', () => {
-    expect(buildReadSnapshot({}, NONE, [], { keepMs: 5 }).keepMs).toBe(5);
-    expect('keepMs' in buildReadSnapshot({}, NONE, [])).toBe(false);
   });
 });

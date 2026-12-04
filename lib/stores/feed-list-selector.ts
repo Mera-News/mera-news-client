@@ -38,7 +38,6 @@ import { isDiscardedVisible, isReasonPendingVisible, isUnscoredVisible } from '@
 import { isMutedPublication } from '@/lib/feed-ordering/publication-tags';
 import { ArticleSuggestionStatus } from '@/lib/database/article-suggestion-status';
 import type { ForYouSuggestion } from './for-you-store';
-import { relevanceBandRank } from '@/lib/feed-ordering/priority-order';
 import type { ReadSnapshot } from '@/lib/feed-ordering/read-snapshot';
 
 /** Exponential-decay half-life (hours) for the recency term of `feedScore`. */
@@ -199,10 +198,6 @@ export interface BuildFeedListOptions {
    *  card or listed here, never both and never neither. Every other option
    *  is ignored. */
   onlyDiscarded?: boolean;
-  /** The Feed only: a story is fronted by its highest relevance
-   *  band first, so a High copy fronts a Medium one and the card is large.
-   *  Inside a band the shared rule decides; representative-compare is untouched. */
-  bandFirst?: boolean;
   /** The Feed's read state: with it, an unread complete High or
    *  Emergency story stays past 48h, up to 7 days after publish
    *  (`isWithinWindow`). Without it every row keeps 48h. */
@@ -246,18 +241,12 @@ export function buildFeedList(
   // fronts the story ahead of one still being written, and either ahead of
   // one Mera has not read (`statusRank`); the shared rule decides the rest.
   // Without them every member is complete and this is the shared rule exactly.
-  const bandFirst = opts.bandFirst === true;
   const repCompareForGroups: (a: GroupItem, b: GroupItem) => number =
-    includePending || includeUnscored || bandFirst
+    includePending || includeUnscored
       ? (a, b) => {
           const pa = statusRank(a.s);
           const pb = statusRank(b.s);
           if (pa !== pb) return pa - pb;
-          if (bandFirst) {
-            const ba = relevanceBandRank(a.s.relevance ?? 0);
-            const bb = relevanceBandRank(b.s.relevance ?? 0);
-            if (ba !== bb) return ba - bb;
-          }
           return baseRepCompare(a, b);
         }
       : baseRepCompare;

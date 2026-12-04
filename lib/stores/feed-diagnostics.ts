@@ -171,8 +171,8 @@ export interface FeedFunnelInput {
   /** Shared-note counts from the DB. Null ⇒ the read failed or was not
    *  requested, which the report distinguishes from "nothing is shared". */
   sharedNotes?: SharedNoteBreakdown | null;
-  /** The reader's Feed algorithm choices. Given, the report carries `layout`: what a
-   *  fresh session of the Continuous Feed puts above and behind the fold. */
+  /** The reader's Feed choices. Given, the report carries `layout`: how many
+   *  picks a fresh session of the Continuous Feed renders. */
   algo?: FeedAlgoPrefs | null;
 
   /** Packed sign-bit sidecars (`ArticleWithClusters.vector_sidecar_packed`,
@@ -199,10 +199,10 @@ export interface FeedFunnelReport {
   generatedAtMs: number;
   /** False ⇒ every number below is meaningless by construction, not broken. */
   hydrated: { order: boolean; opened: boolean };
-  /** The fold as a fresh session lays it out (no pin), from the stored order and card
+  /** The picks a fresh session lays out (no pin), from the stored order and card
    *  states. Null when no algo was passed. The other counts can look healthy while
-   *  `above` is 0, which is exactly an empty Feed. */
-  layout: { above: number; below: number; belowSeen: number; terminal: string } | null;
+   *  `picks` is 0, which is exactly an empty Feed. */
+  layout: { picks: number } | null;
 
   gates: {
     /** The gate NEW scores are stamped at — i.e. the active flag's gate. Since
@@ -751,11 +751,9 @@ export function computeFeedFunnel(input: FeedFunnelInput): FeedFunnelReport {
       pin: EMPTY_PIN,
       tail: [],
       show: 'all',
-      ready: true,
       ctx: input.userCtx as RankingContext | null,
-      algo: input.algo,
     });
-    layout = { above: l.above.length, below: l.below.length, belowSeen: l.belowSeen, terminal: l.terminal };
+    layout = { picks: l.picks };
   }
 
   return {

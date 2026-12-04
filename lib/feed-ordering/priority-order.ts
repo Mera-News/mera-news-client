@@ -69,6 +69,10 @@ export interface PriorityFacts {
    *  whose chip order is a hard guarantee. This module stays the generic
    *  comparator; the policy lives in the caller's projection. */
   band?: number;
+  /** Within a band, higher sorts first; absent counts as equal, so a caller
+   *  that never passes it keeps the incoming order inside each band. The Feed
+   *  passes priority × freshness for unseen rows. */
+  score?: number;
 }
 
 /**
@@ -90,17 +94,6 @@ export interface PriorityFacts {
  */
 export function relevanceBandRank(relevance: number): number {
   return 4 - bandRank(bandOf(relevance));
-}
-
-/**
- * The Feed's fold: Medium and up render above it, Low below, one tap away.
- * A rank on the same LOWER-first scale as `relevanceBandRank`. The Feed applies
- * it to the band a row SORTS in (`effectiveBand`), so a stale Medium folds.
- */
-export const FOLD_BAND = 4 - bandRank('MEDIUM');
-
-export function isAboveFold(band: number): boolean {
-  return band <= FOLD_BAND;
 }
 
 /**
@@ -160,10 +153,10 @@ export function seenTierOf(
 /**
  * Order a list by the shared rule. Returns a NEW array; never mutates `items`.
  *
- * Ties inside a band keep the INCOMING order (an explicit index tie-break rather
- * than leaning on sort stability, because that ordering is load-bearing): on the
- * Feed it preserves the store's insert-only prepend, so a fresh arrival lands at
- * the top of its own band rather than the top of the whole list.
+ * Inside a band a higher `score` sorts first; ties keep the INCOMING order (an
+ * explicit index tie-break rather than leaning on sort stability, because that
+ * ordering is load-bearing): on the Feed it preserves the store's insert-only
+ * prepend, so an arrival with an equal score lands above the older one.
  */
 export function sortByPriority<T>(
   items: readonly T[],
@@ -175,9 +168,9 @@ export function sortByPriority<T>(
       // `tier` when the caller supplies it, else the two-state projection — so a
       // `viewed`-only caller (the Dashboard) gets exactly the previous ordering.
       const tier = f.tier ?? (f.viewed ? 1 : 0);
-      return { item, idx, tier, band: f.band ?? relevanceBandRank(f.relevance) };
+      return { item, idx, tier, band: f.band ?? relevanceBandRank(f.relevance), score: f.score ?? 0 };
     })
-    .sort((a, b) => a.tier - b.tier || a.band - b.band || a.idx - b.idx)
+    .sort((a, b) => a.tier - b.tier || a.band - b.band || b.score - a.score || a.idx - b.idx)
     .map((d) => d.item);
 }
 

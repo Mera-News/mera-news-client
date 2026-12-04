@@ -195,7 +195,7 @@ describe('deleteOldSuggestions keeps unread High for 7 days', () => {
     expect(await idsInDb()).toEqual([]);
   });
 
-  it('deletes a High viewed in the Feed card state, and by default one only skipped past', async () => {
+  it('deletes a High viewed in the Feed card state, and one dwelt on (skipped)', async () => {
     await seedAt(3 * DAY, [clustered('seen', 'S-seen', 3 * DAY), clustered('skipped', 'S-skip', 3 * DAY)]);
     await setSetting('feed_card_state_v1', JSON.stringify({ states: { seen: ['v', T0], skipped: ['s', T0] } }));
 
@@ -204,33 +204,14 @@ describe('deleteOldSuggestions keeps unread High for 7 days', () => {
     expect(await idsInDb()).toEqual([]);
   });
 
-  it('with skippedIsRead off, a High only skipped past is still spared', async () => {
-    await seedAt(3 * DAY, [clustered('seen', 'S-seen', 3 * DAY), clustered('skipped', 'S-skip', 3 * DAY)]);
-    await setSetting('feed_card_state_v1', JSON.stringify({ states: { seen: ['v', T0], skipped: ['s', T0] } }));
-    await setSetting('feed_algo', JSON.stringify({ skippedIsRead: false }));
+  it('an older row with retired Feed options changes nothing: dwelt on is still read, the keep is 7 days', async () => {
+    await seedAt(3 * DAY, [clustered('skipped', 'S-skip', 3 * DAY), clustered('unread', 'S-u', 3 * DAY)]);
+    await setSetting('feed_card_state_v1', JSON.stringify({ states: { skipped: ['s', T0] } }));
+    await setSetting('feed_algo', JSON.stringify({ skippedIsRead: false, keepDays: 2 }));
 
     await deleteOldSuggestions(cutoff);
 
-    expect(await idsInDb()).toEqual(['skipped']);
-  });
-
-  it('keepDays 3 spares an unread High at 60h and deletes one at 4 days', async () => {
-    await seedAt(60 * HOUR, [clustered('high60h', 'S-a', 60 * HOUR)]);
-    await seedAt(4 * DAY, [clustered('high4d', 'S-b', 4 * DAY)]);
-    await setSetting('feed_algo', JSON.stringify({ keepDays: 3 }));
-
-    await deleteOldSuggestions(cutoff);
-
-    expect(await idsInDb()).toEqual(['high60h']);
-  });
-
-  it('keepDays 2 spares nothing past the 48h window', async () => {
-    await seedAt(50 * HOUR, [clustered('high50h', 'S-a', 50 * HOUR)]);
-    await setSetting('feed_algo', JSON.stringify({ keepDays: 2 }));
-
-    await deleteOldSuggestions(cutoff);
-
-    expect(await idsInDb()).toEqual([]);
+    expect(await idsInDb()).toEqual(['unread']);
   });
 
   it('a skipped representative is swept, then its sibling goes on the next sweep by the skipped keys', async () => {

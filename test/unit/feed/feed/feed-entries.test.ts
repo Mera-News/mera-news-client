@@ -16,15 +16,12 @@ import {
   EMPTY_PIN,
   INITIAL_VISIBLE_FLOOR,
   seenTierOfEntry,
-  stalenessBandPenalty,
-  effectiveBand,
-  STALE_ONE_BAND_HOURS,
-  STALE_TWO_BAND_HOURS,
+  freshnessScore,
+  FEED_FRESHNESS_HALF_LIFE_HOURS,
   isAwaitingNote,
   type SortedFeed,
 } from '@/lib/feed-ordering/feed-entries';
 import { ArticleSuggestionStatus } from '@/lib/database/article-suggestion-status';
-import { FEED_HALF_LIFE_HOURS } from '@/lib/stores/feed-list-selector';
 import type { CardStateRecord } from '@/lib/stores/feed-order-store';
 import type { FeedListItem } from '@/lib/stores/feed-list-selector';
 import type { ForYouSuggestion } from '@/lib/stores/for-you-store';
@@ -357,136 +354,76 @@ describe('seenTierOfEntry', () => {
   });
 });
 
-describe('staleness demotion (tier 0 only)', () => {
+describe('freshness × priority (tier 0 only)', () => {
   const NOW = Date.parse('2026-08-04T12:00:00.000Z');
   const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
 
-  /** A FeedListItem with a real `firstPubDate` — the field the card's age label
-   *  is rendered from, and what the demotion keys on. */
+  /** A FeedListItem with a real `firstPubDate`: the field the card's age label
+   *  is rendered from, and what the freshness keys on. */
   function aged(id: string, relevance: number, ageH: number, articleId?: string) {
     const it = item(id, relevance, articleId);
     (it.suggestion as unknown as { firstPubDate: string }).firstPubDate = hoursAgo(ageH);
     return it;
   }
 
-  it('buckets are derived from FEED_HALF_LIFE_HOURS, not hand-picked', () => {
-    expect(STALE_ONE_BAND_HOURS).toBe(FEED_HALF_LIFE_HOURS * 2); // 12h
-    expect(STALE_TWO_BAND_HOURS).toBe(FEED_HALF_LIFE_HOURS * 4); // 24h
+  it('halves the score every FEED_FRESHNESS_HALF_LIFE_HOURS', () => {
+    expect(FEED_FRESHNESS_HALF_LIFE_HOURS).toBe(12);
+    expect(freshnessScore(aged('a', 0.8, 0), NOW)).toBeCloseTo(0.8);
+    expect(freshnessScore(aged('a', 0.8, 12), NOW)).toBeCloseTo(0.4);
+    expect(freshnessScore(aged('a', 0.8, 24), NOW)).toBeCloseTo(0.2);
   });
 
-  it('penalty steps at the two boundaries', () => {
-    expect(stalenessBandPenalty(0)).toBe(0);
-    expect(stalenessBandPenalty(STALE_ONE_BAND_HOURS - 0.1)).toBe(0);
-    expect(stalenessBandPenalty(STALE_ONE_BAND_HOURS)).toBe(1);
-    expect(stalenessBandPenalty(STALE_TWO_BAND_HOURS - 0.1)).toBe(1);
-    expect(stalenessBandPenalty(STALE_TWO_BAND_HOURS)).toBe(2);
-    // Unknown age ⇒ NO penalty: a data defect must not bury a story.
-    expect(stalenessBandPenalty(Number.POSITIVE_INFINITY)).toBe(0);
-    expect(stalenessBandPenalty(Number.NaN)).toBe(0);
-  });
-
-  it('demotes an unseen Medium or Low story by one band at 12h and two at 24h', () => {
-    expect(effectiveBand(aged('a', 0.7, 1), 0, NOW)).toBe(2); // medium, fresh
-    expect(effectiveBand(aged('a', 0.7, 13), 0, NOW)).toBe(3); // → low
-    expect(effectiveBand(aged('a', 0.7, 30), 0, NOW)).toBe(4); // → bottom band
-    expect(effectiveBand(aged('l', 0.45, 13), 0, NOW)).toBe(4);
-  });
-
-  it('an unread High or Emergency is never demoted', () => {
-    expect(effectiveBand(aged('h', 0.9, 13), 0, NOW)).toBe(1);
-    expect(effectiveBand(aged('h', 0.9, 47), 0, NOW)).toBe(1);
-    expect(effectiveBand(aged('e', 1.2, 13), 0, NOW)).toBe(0);
-    expect(effectiveBand(aged('e', 1.2, 47), 0, NOW)).toBe(0);
-  });
-
-  it('with highSinks an unseen High drops one band at 13h and two at 25h; Emergency does not move', () => {
-    expect(effectiveBand(aged('h', 0.9, 1), 0, NOW, null, true)).toBe(1);
-    expect(effectiveBand(aged('h', 0.9, 13), 0, NOW, null, true)).toBe(2);
-    expect(effectiveBand(aged('h', 0.9, 25), 0, NOW, null, true)).toBe(3);
-    expect(effectiveBand(aged('e', 1.2, 25), 0, NOW, null, true)).toBe(0);
-    expect(effectiveBand(aged('h', 0.9, 25), 1, NOW, null, true)).toBe(1); // seen: history keeps its order
-  });
-
-  it('with highSinks the sort puts a stale High below a fresh Medium', () => {
-    const data = [aged('hOld', 0.9, 25), aged('mNew', 0.7, 1)];
-    expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW))).toEqual(['hOld', 'mNew']);
-    expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW, undefined, null, false, true))).toEqual([
-      'mNew',
-      'hOld',
-    ]);
-  });
-
-  it('clamps at the existing bottom band — no new band value is invented', () => {
-    expect(effectiveBand(aged('l', 0.35, 30), 0, NOW)).toBe(4);
-  });
-
-  it('does NOT touch tiers 1 and 2 — history keeps the order it was read in', () => {
-    const old = aged('o', 0.9, 40);
-    expect(effectiveBand(old, 1, NOW)).toBe(1);
-    expect(effectiveBand(old, 2, NOW)).toBe(1);
-  });
-
-  it('does NOT demote a row whose date is missing or unparseable', () => {
+  it('does NOT decay a row whose date is missing or unparseable', () => {
     // Opposite of feedScore's rule, on purpose: there an unknown date must not
-    // win on freshness; here it must not incur a penalty. Degrade toward showing.
-    const noDate = item('x', 0.9);
-    expect(effectiveBand(noDate, 0, NOW)).toBe(1); // unchanged high
-
+    // win on freshness; here it must not bury a story. Degrade toward showing.
     const bad = item('y', 0.9);
     (bad.suggestion as unknown as { firstPubDate: string }).firstPubDate = 'not-a-date';
-    expect(effectiveBand(bad, 0, NOW)).toBe(1);
+    (bad.suggestion as unknown as { createdAt: string }).createdAt = 'not-a-date';
+    expect(freshnessScore(bad, NOW)).toBeCloseTo(0.9);
   });
 
   it('falls back to createdAt when firstPubDate is absent (matches the card label)', () => {
-    const it = item('z', 0.7);
-    (it.suggestion as unknown as { createdAt: string }).createdAt = hoursAgo(30);
-    expect(effectiveBand(it, 0, NOW)).toBe(4);
+    const it = item('z', 0.8);
+    (it.suggestion as unknown as { firstPubDate: string }).firstPubDate = '';
+    (it.suggestion as unknown as { createdAt: string }).createdAt = hoursAgo(12);
+    expect(freshnessScore(it, NOW)).toBeCloseTo(0.4);
   });
 
   // The user-visible complaint, end to end.
-  it("today's medium story outranks yesterday's medium one", () => {
-    const data = [aged('yesterday-med', 0.7, 30), aged('today-low', 0.45, 2), aged('today-med', 0.6, 2)];
-    expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW))).toEqual([
-      'today-med',
-      'today-low',
-      'yesterday-med',
-    ]);
+  it("today's Medium outranks yesterday's High", () => {
+    const data = [aged('yesterday-high', 0.9, 30), aged('today-med', 0.7, 2)];
+    expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW))).toEqual(['today-med', 'yesterday-high']);
   });
 
-  it("yesterday's unread High stays above today's Medium", () => {
-    const data = [aged('today-med', 0.7, 2), aged('yesterday-high', 0.9, 30)];
-    expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW))).toEqual([
-      'yesterday-high',
-      'today-med',
-    ]);
-  });
-
-  it('a fresh HIGH still beats a fresh MEDIUM — relevance still leads', () => {
+  it('a fresh HIGH still beats a fresh MEDIUM: priority still counts', () => {
     const data = [aged('med', 0.6, 1), aged('high', 0.9, 1)];
     expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW))).toEqual(['high', 'med']);
   });
 
   it('an aged EMERGENCY still outranks a fresh medium', () => {
     const data = [aged('med-fresh', 0.6, 1), aged('emergency-old', 1.2, 40)];
-    expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW))).toEqual([
-      'emergency-old',
-      'med-fresh',
-    ]);
+    expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW))).toEqual(['emergency-old', 'med-fresh']);
   });
 
-  it('never reorders across tiers — a stale unseen card still beats a seen one', () => {
+  it('never reorders across tiers: a stale unseen card still beats a seen one', () => {
     const data = [aged('seen-high', 0.9, 1, 'art-seen'), aged('unseen-stale', 0.9, 40)];
     const out = ids(sortFeedEntries(data, { 'seen-high': viewed() }, new Set(), [], NOW));
     expect(out).toEqual(['unseen-stale', 'seen-high']);
   });
 
-  it('the pinned prefix is immune — pinned rows never re-rank by age', () => {
+  it('seen rows keep band order whatever their age', () => {
+    const data = [aged('med-new', 0.7, 1), aged('high-old', 0.9, 40)];
+    const out = ids(sortFeedEntries(data, { 'med-new': skipped(), 'high-old': skipped() }, new Set(), [], NOW));
+    expect(out).toEqual(['high-old', 'med-new']);
+  });
+
+  it('the pinned prefix is immune: pinned rows never re-rank by age', () => {
     const data = [aged('p-stale', 0.7, 40), aged('fresh', 0.7, 1)];
     const out = sortFeedEntries(data, noStates, new Set(), ['p-stale'], NOW);
     expect(ids(out)).toEqual(['p-stale', 'fresh']);
   });
 
-  it('countUnviewed is unaffected — staleness changes the band, never the tier', () => {
+  it('countUnviewed is unaffected: freshness changes the order, never the tier', () => {
     const data = [aged('a', 0.9, 40), aged('b', 0.6, 1)];
     expect(countUnviewed(data, noStates, new Set())).toBe(2);
   });
@@ -594,11 +531,12 @@ describe('publication tags in the sort', () => {
       tagged('plain-mid', 0.65, 'Plain'),
     ];
     const untagged = sortFeedEntries(data, noStates, new Set(), [], 0, () => false);
-    expect(ids(untagged)).toEqual(['plain-high', 'less-high', 'muted-high', 'plain-mid', 'paid-low']);
+    // Undated rows do not decay, so unseen order is the relevance itself.
+    expect(ids(untagged)).toEqual(['muted-high', 'plain-high', 'less-high', 'plain-mid', 'paid-low']);
 
     const out = sortFeedEntries(data, noStates, new Set(), [], 0, () => false, ctx);
-    // paid-low 0.45 x2 = 0.9 (HIGH), less-high 0.85 x0.5 = 0.425 (LOW), muted gone.
-    expect(ids(out)).toEqual(['plain-high', 'paid-low', 'plain-mid', 'less-high']);
+    // paid-low 0.45 x2 = 0.9, less-high 0.85 x0.5 = 0.425, muted gone.
+    expect(ids(out)).toEqual(['paid-low', 'plain-high', 'plain-mid', 'less-high']);
   });
 
   it('a preferred country lifts its publications in the sort', () => {
@@ -636,7 +574,7 @@ describe('arrivalFloor and extendPin (nothing on screen moves)', () => {
   it('closes when an arrival could only land above rows rendered after the picks, and stays closed', () => {
     const sorted = ['p1', 'p2'].map((id) => item(id));
     const closed = extendPin(EMPTY_PIN, sorted, null, 6, 4);
-    expect(closed).toEqual({ ids: ['p1', 'p2'], closed: true, belowIds: [] });
+    expect(closed).toEqual({ ids: ['p1', 'p2'], closed: true });
     expect(extendPin(closed, sorted, null, 0, 0)).toBe(closed);
     const out = sortFeedEntries([...sorted, item('hot', 0.95)], noStates, new Set(), closed.ids, Date.now(), undefined, null, closed.closed);
     expect(ids(out)).toEqual(['p1', 'p2']);
