@@ -1,8 +1,8 @@
 import { normPublicationName } from '@/lib/algorithms/geo-language-priority';
 import { FORBIDDEN_SETTING_KEYS } from '@/lib/backup/allowlist';
 import {
-  BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_KEPT_SITES_KEY, BROWSER_RESUME_KEY,
-  containerFor, parseCookieMode, parseGpc, parseCookieSiteModes, parseKeptSites, parseResume, reconcile, settleProvisional,
+  BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_KEPT_SITES_KEY, BROWSER_RESUME_KEY,
+  containerFor, parseCookieMode, parseGpc, parseProtections, parseCookieSiteModes, parseKeptSites, parseResume, reconcile, settleProvisional,
 } from '@/lib/browser/site-keep';
 
 const star = (...n: string[]) => new Set(n);
@@ -68,7 +68,10 @@ describe('site keep rule', () => {
       for (const raw of [null, undefined, '', 'nope', '[]', '3', '{"a":5}', '{"a":[1,null]}']) {
         expect(parseKeptSites(raw)).toEqual({});
         expect(parseCookieSiteModes(raw)).toEqual({});
-        expect(parseResume(raw)).toBeNull();
+        const allOn = { permissions: true, motionSensors: true, askBeforeOpen: true, dialogLimit: true, httpsUpgrade: true };
+      for (const raw of [null, undefined, '', 'x', '[]', '{"permissions":"no"}']) expect(parseProtections(raw)).toEqual(allOn);
+      expect(parseProtections('{"askBeforeOpen":false,"httpsUpgrade":false,"other":false}')).toEqual({ ...allOn, askBeforeOpen: false, httpsUpgrade: false });
+      expect(parseResume(raw)).toBeNull();
       }
       expect(parseCookieMode('maybe')).toBe('reject');
       expect(parseCookieMode(null)).toBe('reject');
@@ -90,8 +93,8 @@ describe('site keep rule', () => {
     });
   });
 
-  it('keeps all five settings off backups', () => {
-    for (const k of [BROWSER_KEPT_SITES_KEY, BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_RESUME_KEY]) {
+  it('keeps all six settings off backups', () => {
+    for (const k of [BROWSER_KEPT_SITES_KEY, BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_RESUME_KEY]) {
       expect(FORBIDDEN_SETTING_KEYS[k]).toBeTruthy();
     }
   });

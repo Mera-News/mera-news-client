@@ -12,6 +12,7 @@ export type KeepKind = 'kept' | 'provisional' | 'ephemeral';
 export const BROWSER_KEPT_SITES_KEY = 'browser_kept_sites';
 export const BROWSER_COOKIE_MODE_KEY = 'browser_cookie_mode';
 export const BROWSER_GPC_KEY = 'browser_gpc';
+export const BROWSER_PROTECTIONS_KEY = 'browser_protections';
 export const BROWSER_COOKIE_SITE_MODES_KEY = 'browser_cookie_site_modes';
 export const BROWSER_RESUME_KEY = 'browser_resume';
 
@@ -82,6 +83,16 @@ const isMode = (v: unknown): v is CookieMode => typeof v === 'string' && MODES.i
 export const parseCookieMode = (raw: string | null | undefined): CookieMode => (isMode(raw) ? raw : 'reject');
 
 export const parseGpc = (raw: string | null | undefined): boolean => raw === 'true';
+
+export const PROTECTION_NAMES = ['permissions', 'motionSensors', 'askBeforeOpen', 'dialogLimit', 'httpsUpgrade'] as const;
+export type ProtectionName = (typeof PROTECTION_NAMES)[number];
+export type Protections = Record<ProtectionName, boolean>;
+
+/** The stored row lists only the protections turned OFF; a missing or unreadable row leaves every one on. */
+export function parseProtections(raw: string | null | undefined): Protections {
+  const off = parseObject(raw);
+  return Object.fromEntries(PROTECTION_NAMES.map((n) => [n, off[n] !== false])) as Protections;
+}
 
 export function parseCookieSiteModes(raw: string | null | undefined): Record<string, CookieMode> {
   const out: Record<string, CookieMode> = {};
