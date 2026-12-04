@@ -626,6 +626,11 @@ type PublicationProfile {
   publicationType: String
 
   """
+  The reading check score per criterion. Null when the publication has no rated check.
+  """
+  readingCriteria: PublicationReadingCriteria
+
+  """
   The publication's phone reading score, 0 to 100, from the reading check. Null when it has none.
   """
   readingScore: Int
@@ -639,6 +644,17 @@ type PublicationProfile {
   The publisher's subscribe page. Null means it sells no consumer subscription.
   """
   subscriptionUri: String
+}
+
+"""
+The reading check's score per criterion, 0 to 100. A criterion is null when it was not rated.
+"""
+type PublicationReadingCriteria {
+  ads: Int
+  paywall: Int
+  popups: Int
+  structure: Int
+  translation: Int
 }
 
 type PublicationSource {

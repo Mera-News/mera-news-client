@@ -8,6 +8,7 @@ import path from 'node:path';
 import { buildSchema, parse, validate } from 'graphql';
 import {
   ACCOUNT_OPERATION_NAMES,
+  HOST_NEWS_OPERATION_NAMES,
   MERA_SERVICE_OPERATION_NAMES,
   NEWS_OPERATION_NAMES,
   NEWS_OPERATIONS_NOT_PUBLIC,
@@ -71,9 +72,10 @@ it('every news operation the client sends validates against the public schema', 
   expect(failing).toEqual([]);
 });
 
+// A host operation's document lives in the app, whose schema check proves it is still not public.
 it.each(Object.entries(NOT_PUBLIC))('%s is still not public (%s); drop it from the list once it is', (name) => {
-  expect(NEWS_OPERATION_NAMES).toContain(name);
-  expect(errorsOf(name)).not.toEqual([]);
+  expect([...NEWS_OPERATION_NAMES, ...HOST_NEWS_OPERATION_NAMES]).toContain(name);
+  if (NEWS_OPERATION_NAMES.includes(name)) expect(errorsOf(name)).not.toEqual([]);
 });
 
 it('no account or Mera service operation validates against the public schema', () => {

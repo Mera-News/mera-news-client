@@ -43,11 +43,12 @@ export const NEWS_OPERATION_NAMES: readonly string[] = [
  */
 export const NEWS_OPERATIONS_NOT_PUBLIC: Readonly<Record<string, string>> = {
   PublicationDisplayNames: 'private to Mera',
+  PublicationReadingCriteria: 'private to Mera',
 };
 
 /** News operations whose documents live in the app, not here. The app's own test checks them; a
  *  server that passes news through allows them with the list above. */
-export const HOST_NEWS_OPERATION_NAMES: readonly string[] = ['GetNewsPublishers', 'PublicationProfile', 'PublicationProfileLegacy', 'SearchPublishers'];
+export const HOST_NEWS_OPERATION_NAMES: readonly string[] = ['GetNewsPublishers', 'PublicationProfile', 'PublicationProfileLegacy', 'PublicationReadingCriteria', 'SearchPublishers'];
 
 export const ACCOUNT_OPERATION_NAMES: readonly string[] = [
   'ActiveFeedbackRequests',

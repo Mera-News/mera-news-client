@@ -601,12 +601,24 @@ export type PublicationProfile = {
   /** Page through its articles with articlesForPublisher. */
   newsPublisherId: Scalars['ID']['output'];
   publicationType?: Maybe<Scalars['String']['output']>;
+  /** The reading check score per criterion. Null when the publication has no rated check. */
+  readingCriteria?: Maybe<PublicationReadingCriteria>;
   /** The publication's phone reading score, 0 to 100, from the reading check. Null when it has none. */
   readingScore?: Maybe<Scalars['Int']['output']>;
   /** Every source publication_name under this publisher. Key per-publication preferences on these. */
   sourceNames: Array<Scalars['String']['output']>;
   /** The publisher's subscribe page. Null means it sells no consumer subscription. */
   subscriptionUri?: Maybe<Scalars['String']['output']>;
+};
+
+/** The reading check's score per criterion, 0 to 100. A criterion is null when it was not rated. */
+export type PublicationReadingCriteria = {
+  __typename?: 'PublicationReadingCriteria';
+  ads?: Maybe<Scalars['Int']['output']>;
+  paywall?: Maybe<Scalars['Int']['output']>;
+  popups?: Maybe<Scalars['Int']['output']>;
+  structure?: Maybe<Scalars['Int']['output']>;
+  translation?: Maybe<Scalars['Int']['output']>;
 };
 
 export type PublicationSource = {
