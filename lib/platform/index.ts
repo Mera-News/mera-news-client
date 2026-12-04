@@ -163,7 +163,7 @@ export interface OnDeviceModel {
 }
 
 export type KeychainMigrationOutcome = 'migrated' | 'already-done' | 'not-needed' | 'failed';
-export type LateTranslationSink = (text: string, targetLangCode: string, translated: string) => void;
+export type LateTranslationSink = (text: string, targetLangCode: string, translated: string, sourceLangCode?: string | null) => void;
 
 // --- The host ----------------------------------------------------------------------------------
 

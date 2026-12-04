@@ -30,6 +30,41 @@ import database from '../index';
 import type TranslationCache from '../models/TranslationCache';
 import logger from '../../logger';
 import { fnv1a32 } from '@/lib/algorithms/fnv1a';
+import { SUPPORTED_LANGUAGES } from '@/lib/supported-languages';
+
+const SUPPORTED_CODES = new Set<string>(SUPPORTED_LANGUAGES.map((l) => l.code));
+
+// Legacy app_language values → iOS translation codes
+const LEGACY_CODE_MAP: Record<string, string> = {
+    'zh-CN': 'zh-Hans',
+    'zh-TW': 'zh-Hant',
+    'pt-BR': 'pt',
+};
+
+/** A supported app-language code for `raw` (legacy codes mapped, region dropped), else null. */
+export function normalizeCode(raw: string | null | undefined): string | null {
+    if (!raw) return null;
+    const mapped = LEGACY_CODE_MAP[raw] ?? raw;
+    if (SUPPORTED_CODES.has(mapped)) return mapped;
+    const prefix = mapped.split('-')[0];
+    if (SUPPORTED_CODES.has(prefix)) return prefix;
+    return null;
+}
+
+/** A source language as the cache sees it: a supported code, else the lower-cased tag; none is 'auto'. */
+export function normalizeCacheSource(source?: string | null): string {
+    const v = source?.trim();
+    if (!v) return 'auto';
+    return normalizeCode(v) ?? v.toLowerCase();
+}
+
+/**
+ * The in-memory cache key: the source language is part of it, so a text translated under a
+ * wrong or unknown source never answers for a known one. The persisted columns trim, so the
+ * key does too. A source never holds ':', so the first ':' splits the key.
+ */
+export const translationCacheKey = (text: string, source?: string | null): string =>
+    `${normalizeCacheSource(source)}:${text.trim()}`;
 
 /** Rows untouched for this long are swept on the next hydrate. */
 export const TRANSLATION_CACHE_TTL_DAYS = 30;
@@ -70,15 +105,19 @@ export function hashSourceText(text: string): string {
     return `${fnv1a32(text).toString(16)}${text.length.toString(36)}`;
 }
 
-/** The WatermelonDB row id for one (text, language) pair — the primary key. */
-export function translationCacheId(text: string, targetLang: string): string {
-    return `${hashSourceText(text)}:${targetLang}`;
+/**
+ * The WatermelonDB row id for one (text, source, target) triple — the primary key:
+ * `${hash}:${source}:${target}`. The source is read back from it on load.
+ */
+export function translationCacheId(text: string, targetLang: string, source?: string | null): string {
+    return `${hashSourceText(text)}:${normalizeCacheSource(source)}:${targetLang}`;
 }
 
 interface BufferedWrite {
     readonly sourceText: string;
     readonly targetLang: string;
     readonly translatedText: string;
+    readonly source: string;
 }
 
 /** id → pending write. A Map so a re-translation of the same key coalesces. */
@@ -94,12 +133,14 @@ export function rememberTranslation(
     sourceText: string,
     targetLang: string,
     translatedText: string,
+    source?: string | null,
 ): void {
     if (!sourceText || !targetLang || !translatedText) return;
-    writeBuffer.set(translationCacheId(sourceText, targetLang), {
+    writeBuffer.set(translationCacheId(sourceText, targetLang, source), {
         sourceText,
         targetLang,
         translatedText,
+        source: normalizeCacheSource(source),
     });
     if (writeBuffer.size >= TRANSLATION_CACHE_FLUSH_MAX_BUFFER) {
         void flushTranslationCacheWrites();
@@ -158,7 +199,7 @@ export function flushTranslationCacheWrites(): Promise<void> {
                 });
             }
             return collection.prepareCreate((row) => {
-                // The row id IS `${hash}:${lang}` — that is what makes the read
+                // The row id IS `${hash}:${source}:${lang}` — that is what makes the read
                 // path a primary-key hit. Same `_raw.id` seeding the feed uses.
                 const raw = row._raw as { id?: string } | undefined;
                 if (raw) raw.id = id;
@@ -193,7 +234,8 @@ export function flushTranslationCacheWrites(): Promise<void> {
 
 /**
  * Every cached translation for one language, most-recently-used first, as the
- * `sourceText → translatedText` Map the store holds.
+ * `translationCacheKey(sourceText, source) → translatedText` Map the store holds.
+ * A row whose id has no source (the old `${hash}:${lang}` shape) is skipped.
  *
  * Returns an empty Map on any error: a missing cache is a slow app, a throwing
  * hydrate is a broken one.
@@ -214,7 +256,9 @@ export async function loadTranslationCache(
             )
             .fetch();
         for (const row of rows) {
-            if (row.sourceText && row.translatedText) out.set(row.sourceText, row.translatedText);
+            const parts = row.id.split(':');
+            if (parts.length !== 3 || !row.sourceText || !row.translatedText) continue;
+            out.set(translationCacheKey(row.sourceText, parts[1]), row.translatedText);
         }
         logger.debug('[TranslationCache] Hydrated', { targetLang, count: out.size });
     } catch (err) {
@@ -249,6 +293,22 @@ export async function sweepTranslationCache(
             error: err instanceof Error ? err.message : String(err),
         });
         return 0;
+    }
+}
+
+/** Delete every row and drop what is buffered. Returns false (and warns) when the delete fails. */
+export async function wipeTranslationCache(): Promise<boolean> {
+    writeBuffer.clear();
+    try {
+        await database.write(async () => {
+            await database.get<TranslationCache>('translation_cache').query().destroyAllPermanently();
+        });
+        return true;
+    } catch (err) {
+        logger.warn('[TranslationCache] Wipe failed', {
+            error: err instanceof Error ? err.message : String(err),
+        });
+        return false;
     }
 }
 
