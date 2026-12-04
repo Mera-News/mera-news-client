@@ -307,6 +307,8 @@ describe('executeTool: proposeTrack (follow this story)', () => {
         type: 'track_story',
         label: 'Sonbhadra exam protest',
         searchText: 'sonbhadra student exam result protest',
+        // Stamped with the app language when the proposal is staged.
+        labelLanguage: 'en',
         subject: trackSubject,
       },
     ]);
