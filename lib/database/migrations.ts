@@ -1622,5 +1622,17 @@ export default schemaMigrations({
         }),
       ],
     },
+    {
+      // tracked_stories.label_language: the language llm_headline is written in, so the app
+      // translates it from the right source. Optional; old rows read NULL and the app detects.
+      // Roll-forward only, like v56 to v59; addColumns, never a recreate.
+      toVersion: 60,
+      steps: [
+        addColumns({
+          table: 'tracked_stories',
+          columns: [{ name: 'label_language', type: 'string', isOptional: true }],
+        }),
+      ],
+    },
   ],
 });

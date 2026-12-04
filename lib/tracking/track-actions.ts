@@ -37,6 +37,7 @@ import {
 } from '../inference/handlers/tracked-story-migrate-handler';
 import { inferenceQueue } from '../inference/InferenceQueue';
 import { useMeraProtocolStore } from '../stores/mera-protocol-store';
+import { useAppLanguageStore } from '../stores/app-language-store';
 import { ProcessingMode } from '../generated/graphql-types';
 import type { FeedbackSubject } from './feedback-subject';
 import type { ForYouSuggestion } from '../stores/for-you-store';
@@ -161,6 +162,8 @@ async function trackStoryWithProposalLocal(
     topicId,
     topicText: searchText,
     llmHeadline: label || searchText,
+    // The label is written in the reader's language at this moment.
+    labelLanguage: useAppLanguageStore.getState().appLanguage,
     initialSnapshot: {
       ...snapshotFromSubject(subject),
       titleOriginal: row?.title_original || undefined,

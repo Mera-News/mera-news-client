@@ -85,7 +85,7 @@ export async function handleStoryHeadlineJob(
     return { ok: false };
   }
 
-  await setLlmHeadline(trackedStoryId, headline);
+  await setLlmHeadline(trackedStoryId, headline, 'en');
   logger.debug('[story-headline] wrote headline', { trackedStoryId });
   return { ok: true };
 }

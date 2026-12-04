@@ -19,8 +19,8 @@ const sanitizeIds = (raw: unknown): string[] =>
  *
  * Once `stableClusterId` is resolved, the reconcile poll matches new server
  * cluster members against `memberArticleIds` and calls `applyUpdates` to grow
- * the story + bump `unseenCount`. `llmHeadline` is the generated English
- * one-liner (rendered downstream via TranslatableDynamic); `fallbackTitle` is
+ * the story + bump `unseenCount`. `llmHeadline` is the story's display label,
+ * written in `labelLanguage` (rendered downstream via TranslatableDynamic); `fallbackTitle` is
  * captured at track time and always renders until a headline exists.
  * This file is only the table, model, and CRUD service; the follow UI and
  * reconcile poll live elsewhere.
@@ -59,6 +59,8 @@ export default class TrackedStory extends Model {
   // members published strictly after this toward `unseen_count`, so backfilled
   // OLD articles don't inflate the badge. Null ⇒ never opened ⇒ legacy count.
   @field('seen_pub_watermark_ms') seenPubWatermarkMs!: number | null;
+  // The language `llmHeadline` is written in (schema v60). Null on older rows: detect it.
+  @field('label_language') labelLanguage!: string | null;
   @date('created_at') createdAt!: Date;
   @date('updated_at') updatedAt!: Date;
 }

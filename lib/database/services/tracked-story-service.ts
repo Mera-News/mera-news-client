@@ -65,6 +65,8 @@ export interface TrackStoryInput {
   /** When set, the headline is written directly (topic-linked stories skip the
    *  separate story_headline job — the accepted proposal IS the headline). */
   llmHeadline?: string | null;
+  /** The language `llmHeadline` is written in. Null: unknown, the reader detects it. */
+  labelLanguage?: string | null;
   /** Snapshot of the originating article, seeded into member_snapshots_json. */
   initialSnapshot?: TrackedStoryMemberSnapshot | null;
 }
@@ -123,6 +125,7 @@ export async function trackStory(input: TrackStoryInput): Promise<TrackedStoryMo
   const topicId = input.topicId?.trim() || null;
   const topicText = input.topicText?.trim() || null;
   const llmHeadline = input.llmHeadline?.trim() || null;
+  const labelLanguage = llmHeadline ? input.labelLanguage?.trim() || null : null;
   const initialSnapshot =
     input.initialSnapshot && input.initialSnapshot.articleId
       ? [input.initialSnapshot]
@@ -134,6 +137,7 @@ export async function trackStory(input: TrackStoryInput): Promise<TrackedStoryMo
       m.stableClusterId = stableClusterId;
       m.memberArticleIds = articleId ? [articleId] : [];
       m.llmHeadline = llmHeadline;
+      m.labelLanguage = labelLanguage;
       m.fallbackTitle = title;
       m.latestArticleId = articleId || null;
       m.originSurface = originSurface;
@@ -664,8 +668,8 @@ export async function getTrackedStoryById(id: string): Promise<TrackedStoryModel
   }
 }
 
-/** Write the generated English headline for a story. No-op on blank. Never throws. */
-export async function setLlmHeadline(id: string, headline: string): Promise<void> {
+/** Write a generated headline for a story, with the language it is written in. No-op on blank. Never throws. */
+export async function setLlmHeadline(id: string, headline: string, labelLanguage: string | null = null): Promise<void> {
   const h = (headline ?? '').trim();
   if (!h) return;
   try {
@@ -673,6 +677,7 @@ export async function setLlmHeadline(id: string, headline: string): Promise<void
     await database.write(async () => {
       await record.update((m) => {
         m.llmHeadline = h;
+        m.labelLanguage = labelLanguage;
       });
     });
   } catch (err) {

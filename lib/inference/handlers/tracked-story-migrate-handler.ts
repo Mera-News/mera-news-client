@@ -119,7 +119,7 @@ export async function handleTrackedStoryMigrateJob(
     },
   ]);
   await bindTrackedTopic(trackedStoryId, topic?.id ?? null, search);
-  await setLlmHeadline(trackedStoryId, label);
+  await setLlmHeadline(trackedStoryId, label, 'en');
   logger.debug('[tracked-story-migrate] migrated legacy story', { trackedStoryId });
   return { ok: true };
 }
