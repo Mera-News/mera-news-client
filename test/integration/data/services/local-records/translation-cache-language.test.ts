@@ -129,4 +129,22 @@ describe('the memory cap', () => {
     expect(cache.get(translationCacheKey('t5', 'hi'))).toBe('x5');
     expect(cache.get(translationCacheKey(`t${over - 1}`, 'hi'))).toBe(`x${over - 1}`);
   });
+
+  it('keeps the most recently used disk rows when hydrated rows meet new writes', async () => {
+    for (let i = 0; i < 10; i++) {
+      store().cacheTranslation(`d${i}`, `x${i}`, { forLanguage: 'pt', source: 'hi' });
+      await flushTranslationCacheWrites();
+      await jest.advanceTimersByTimeAsync(10);
+    }
+    useAppLanguageStore.setState({ cache: new Map() });
+    await store().hydrateTranslationCache('pt');
+    expect(store().cache.size).toBe(10);
+
+    for (let i = 0; i < TRANSLATION_CACHE_MEMORY_CAP - 5; i++) store().cacheTranslation(`n${i}`, `y${i}`, { forLanguage: 'pt', source: 'hi' });
+
+    const { cache } = store();
+    expect(cache.size).toBe(TRANSLATION_CACHE_MEMORY_CAP);
+    expect(cache.has(translationCacheKey('d9', 'hi'))).toBe(true);
+    expect(cache.has(translationCacheKey('d0', 'hi'))).toBe(false);
+  });
 });

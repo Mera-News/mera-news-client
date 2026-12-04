@@ -1109,6 +1109,7 @@ export function decideProposeChanges(
 export function decideProposeTrack(
   args: Record<string, unknown>,
   subject: TrackFeedbackSubject,
+  labelLanguage: string | null = null,
 ): ToolExecutionResult {
   // Accept the structured `options` (label+search); tolerate a legacy `track`
   // string as a single lone option so an older model output still tracks.
@@ -1127,6 +1128,7 @@ export function decideProposeTrack(
     label: o.label,
     searchText: o.search,
     subject,
+    labelLanguage,
   }));
   const chooseOne = actions.length >= 2;
 
@@ -1147,6 +1149,7 @@ export function decideProposeTrack(
       ...(chooseOne ? { chooseOne: true } : {}),
       options,
       subject,
+      labelLanguage,
     },
     sideEffects: { proposal },
   };

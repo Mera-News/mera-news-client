@@ -19,6 +19,8 @@ export interface MoreTrackOptionsInput {
   shown: { label: string; searchText: string }[];
   room: number;
   subject: TrackFeedbackSubject;
+  /** Language the options are written in. */
+  labelLanguage?: string | null;
   /** The article chat's article, when there is one. */
   articleTitle?: string;
 }
@@ -83,6 +85,6 @@ export async function runMoreTrackOptions(
 ): Promise<{ actions: Extract<ProposalAction, { type: 'track_story' }>[]; reason?: MoreOptionsReason }> {
   const more = await writeMoreTrackOptions(input, ports);
   if (!more) return { actions: [], reason: 'failed' };
-  const actions = more.map((o) => ({ type: 'track_story' as const, label: o.label, searchText: o.search, subject: input.subject }));
+  const actions = more.map((o) => ({ type: 'track_story' as const, label: o.label, searchText: o.search, subject: input.subject, labelLanguage: input.labelLanguage ?? null }));
   return actions.length > 0 ? { actions } : { actions: [], reason: 'none' };
 }

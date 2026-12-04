@@ -205,7 +205,8 @@ export const useAppLanguageStore = create<AppLanguageState>((set, get) => ({
         // append), and carry over anything translated while the load was in
         // flight — those are newer than what came off disk.
         const merged = new Map<string, string>();
-        for (const [key, value] of loaded) setBounded(merged, key, value);
+        // loaded is most recent first; insert it last so the oldest rows are the ones evicted
+        for (const [key, value] of [...loaded].reverse()) setBounded(merged, key, value);
         for (const [key, value] of get().cache) setBounded(merged, key, value);
         set({ cache: merged, cacheVersion: get().cacheVersion + 1 });
     },
