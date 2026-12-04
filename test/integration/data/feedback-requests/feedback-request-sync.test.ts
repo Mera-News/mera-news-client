@@ -15,6 +15,7 @@ import {
     ingestFeedbackRequests,
     syncFeedbackRequests,
 } from '@/lib/feedback-requests/feedback-request-sync';
+import { useAppLanguageStore } from '@/lib/stores/app-language-store';
 import { server } from '@/test/helpers';
 import {
     A,
@@ -106,7 +107,9 @@ describe('syncFeedbackRequests', () => {
         await syncFeedbackRequests('en', NOW);
         await markFeedbackRequestShown(A, NOW + 1);
         server.use(serverList(view(A, { question: 'F?', endsAt: iso(NOW + 20) })));
+        useAppLanguageStore.setState({ appLanguage: 'fr' });
         await syncFeedbackRequests('fr', NOW + 2);
+        useAppLanguageStore.setState({ appLanguage: 'en' });
         expect((await stateRow())[A]).toEqual({ question: 'F?', endsAt: NOW + 20, shownAt: NOW + 1 });
         expect(await drawerRows()).toHaveLength(1);
     });
@@ -143,6 +146,16 @@ describe('syncFeedbackRequests', () => {
         server.use(serverList(view(A)));
         await syncFeedbackRequests('en', NOW);
         expect(listener).toHaveBeenCalled();
+    });
+});
+
+describe('ingestFeedbackRequests after a language switch', () => {
+    it('writes nothing for a list fetched in a language the reader has left', async () => {
+        useAppLanguageStore.setState({ appLanguage: 'pt' });
+        await expect(ingestFeedbackRequests([req(A)], NOW, 'hi')).resolves.toEqual({ newRows: 0, answered: 0 });
+        expect(await getSetting(FEEDBACK_REQUESTS_STATE_KEY)).toBeNull();
+        expect(await drawerRows()).toEqual([]);
+        useAppLanguageStore.setState({ appLanguage: 'en' });
     });
 });
 

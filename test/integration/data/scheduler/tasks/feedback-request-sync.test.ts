@@ -144,6 +144,20 @@ describe('the handler', () => {
     ]);
   });
 
+  it('a language switch after the first run syncs again at once and rewrites the row in the new language', async () => {
+    serve(view(A));
+    await runTask(TASK);
+    await settle(5_000);
+    serve(view(A, { question: 'Pergunta a?' }));
+
+    useAppLanguageStore.setState({ appLanguage: 'pt' });
+    await settle(5_000);
+
+    expect(await drawerRows()).toEqual([
+      { type: 'feedback_request', title: 'feedbackRequest.title', body: 'Pergunta a?', source: `feedback_request:${A}` },
+    ]);
+  });
+
   it('an empty list is a normal run: nothing is written and lastRun IS stamped (no markNoOp)', async () => {
     serve();
 
