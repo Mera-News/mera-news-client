@@ -11,6 +11,7 @@ export type KeepKind = 'kept' | 'provisional' | 'ephemeral';
 
 export const BROWSER_KEPT_SITES_KEY = 'browser_kept_sites';
 export const BROWSER_COOKIE_MODE_KEY = 'browser_cookie_mode';
+export const BROWSER_GPC_KEY = 'browser_gpc';
 export const BROWSER_COOKIE_SITE_MODES_KEY = 'browser_cookie_site_modes';
 export const BROWSER_RESUME_KEY = 'browser_resume';
 
@@ -79,6 +80,8 @@ const MODES: readonly string[] = ['off', 'reject', 'accept'];
 const isMode = (v: unknown): v is CookieMode => typeof v === 'string' && MODES.includes(v);
 
 export const parseCookieMode = (raw: string | null | undefined): CookieMode => (isMode(raw) ? raw : 'reject');
+
+export const parseGpc = (raw: string | null | undefined): boolean => raw === 'true';
 
 export function parseCookieSiteModes(raw: string | null | undefined): Record<string, CookieMode> {
   const out: Record<string, CookieMode> = {};

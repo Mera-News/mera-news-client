@@ -1,8 +1,8 @@
 import { normPublicationName } from '@/lib/algorithms/geo-language-priority';
 import { FORBIDDEN_SETTING_KEYS } from '@/lib/backup/allowlist';
 import {
-  BROWSER_COOKIE_MODE_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_KEPT_SITES_KEY, BROWSER_RESUME_KEY,
-  containerFor, parseCookieMode, parseCookieSiteModes, parseKeptSites, parseResume, reconcile, settleProvisional,
+  BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_KEPT_SITES_KEY, BROWSER_RESUME_KEY,
+  containerFor, parseCookieMode, parseGpc, parseCookieSiteModes, parseKeptSites, parseResume, reconcile, settleProvisional,
 } from '@/lib/browser/site-keep';
 
 const star = (...n: string[]) => new Set(n);
@@ -78,6 +78,8 @@ describe('site keep rule', () => {
       expect(parseKeptSites('{"a.com":["a",3],"b.com":[]}')).toEqual({ 'a.com': ['a'] });
       expect(parseCookieSiteModes('{"a.com":"accept","b.com":"x"}')).toEqual({ 'a.com': 'accept' });
       expect(parseCookieMode('off')).toBe('off');
+      expect(parseGpc('true')).toBe(true);
+      for (const raw of ['false', '1', '', null, undefined]) expect(parseGpc(raw)).toBe(false);
       expect(parseResume('{"url":"u","siteKey":"s","at":1}')).toEqual({ url: 'u', siteKey: 's', publicationName: null, at: 1 });
     });
 
@@ -88,8 +90,8 @@ describe('site keep rule', () => {
     });
   });
 
-  it('keeps all four settings off backups', () => {
-    for (const k of [BROWSER_KEPT_SITES_KEY, BROWSER_COOKIE_MODE_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_RESUME_KEY]) {
+  it('keeps all five settings off backups', () => {
+    for (const k of [BROWSER_KEPT_SITES_KEY, BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_RESUME_KEY]) {
       expect(FORBIDDEN_SETTING_KEYS[k]).toBeTruthy();
     }
   });
