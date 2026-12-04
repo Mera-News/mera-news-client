@@ -130,6 +130,20 @@ describe('the handler', () => {
     expect(Object.keys(await readFeedbackRequestsState())).toEqual([A]);
   });
 
+  it('a question the server now words differently (another app language) rewrites the existing drawer row', async () => {
+    serve(view(A));
+    await runTask(TASK);
+    await settle(5_000);
+    useAppLanguageStore.setState({ appLanguage: 'pt' });
+    serve(view(A, { question: 'Pergunta a?' }));
+
+    await runTask(TASK);
+
+    expect(await drawerRows()).toEqual([
+      { type: 'feedback_request', title: 'feedbackRequest.title', body: 'Pergunta a?', source: `feedback_request:${A}` },
+    ]);
+  });
+
   it('an empty list is a normal run: nothing is written and lastRun IS stamped (no markNoOp)', async () => {
     serve();
 

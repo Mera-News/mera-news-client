@@ -400,7 +400,6 @@ async function fetchPersonaBatches(
   ctx: TaskContext,
   background: boolean,
 ): Promise<PersonaQueryResult> {
-  const language = useAppLanguageStore.getState().appLanguage;
   const startedAt = Date.now();
   const budgetMs = background ? BG_TOPIC_FETCH_BUDGET_MS : TOPIC_FETCH_BUDGET_MS;
   // A lost cursor costs a repeat of the pass, never the sync.
@@ -431,7 +430,7 @@ async function fetchPersonaBatches(
     };
     try {
       const res = await withRetry(
-        () => ArticleService.getArticleIdsForPersona(batch, language),
+        () => ArticleService.getArticleIdsForPersona(batch, useAppLanguageStore.getState().appLanguage),
         ctx.signal,
         RESOLVER_ERROR_RETRIES,
       );

@@ -48,7 +48,6 @@ import {
   proposalRequiresUserChoice,
   userTapOnlyRefusal,
 } from '../../news-harness/core/proposals';
-import i18n from '../../platform/i18n';
 import type {
   ActiveSuppressionView,
   FactCheckSubject,
@@ -418,23 +417,15 @@ export class ArticleFeedbackAgent implements IAgent {
         // always-last whole-article option. No already-checked guard: per-claim
         // identity means one article can legitimately carry several checks.
         //
-        // The article option's label is USER-FACING PROSE, not a search key, so
-        // it is localized HERE — the pure layer never reads i18n — and it is
-        // resolved at stage time so the persisted tool result carries the same
-        // string the resumed card rebuilds from.
+        // The article option's label is USER-FACING PROSE, not a search key. It
+        // is staged as the i18n key, never as resolved text: the proposal and the
+        // persisted tool result outlive a language switch, so the card and the
+        // fact-check entry resolve it with `t` when they render.
         const subject = await this.resolveFactCheckSubject();
         if (!subject) {
           return { result: { error: 'no article to fact-check in this context' } };
         }
-        // `factCheck.optionWholeArticle` lands with the next `en.json` update;
-        // typed `t` is generated from that file, so the key is not in the union
-        // yet. One cast, and deliberately no `defaultValue` — an inline English
-        // default is how English has previously shipped into 19 locale files.
-        return decideProposeFactCheck(
-          args,
-          subject,
-          i18n.t('factCheck.optionWholeArticle' as 'factCheck.chatSeed'),
-        );
+        return decideProposeFactCheck(args, subject, 'factCheck.optionWholeArticle');
       }
 
       case 'applyProposal': {

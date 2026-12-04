@@ -5,7 +5,8 @@
 //   - upsert the local entry, refreshing the question (the app language may
 //     have changed since, and the server localizes);
 //   - NEW to this device and not yet answered: one drawer row, WITHOUT a toast
-//     (the pop-up is the loud path);
+//     (the pop-up is the loud path); an existing row takes the current question
+//     as its body;
 //   - the server says answered (another device, or a reinstall): stamp
 //     answeredAt and mark the drawer row actioned.
 // And for each local entry still open that the list no longer carries: the
@@ -20,7 +21,7 @@
 // re-derives its candidate from the state (level-triggered), so a sync that
 // runs before the host mounts is still picked up when it does.
 
-import { notify, markActionedBySource } from '@/lib/database/services/notification-service';
+import { notify, markActionedBySource, updateBodyBySource } from '@/lib/database/services/notification-service';
 import { updateFeedbackRequestsState } from './feedback-request-state';
 import {
   fetchActiveFeedbackRequests,
@@ -107,6 +108,11 @@ export async function ingestFeedbackRequests(
   }
   for (const id of answeredLanded) {
     await markActionedBySource(feedbackRequestNotificationSource(id));
+  }
+  // The server localizes the question, so a row written in another language takes the current one.
+  const created = new Set(landed.map((r) => r.id));
+  for (const r of requests) {
+    if (!created.has(r.id)) await updateBodyBySource(feedbackRequestNotificationSource(r.id), r.question);
   }
   return { newRows, answered: answeredLanded.length };
 }
