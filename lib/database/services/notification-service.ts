@@ -163,6 +163,26 @@ export async function markActionedBySource(source: string): Promise<number> {
   return pending.length;
 }
 
+/**
+ * Rewrites the body of every row with this exact `source` whose body differs (a feedback request's
+ * question, localized by the server, changes with the app language). Returns the number updated.
+ */
+export async function updateBodyBySource(source: string, body: string): Promise<number> {
+  const rows = await notificationsCollection.query(Q.where('source', source)).fetch();
+  const stale = rows.filter((r) => r.source === source && r.body !== body);
+  if (stale.length === 0) return 0;
+  await database.write(async () => {
+    await database.batch(
+      stale.map((r) =>
+        r.prepareUpdate((n) => {
+          n.body = body;
+        }),
+      ),
+    );
+  });
+  return stale.length;
+}
+
 /** Reactive unread count — drives the bell badge. */
 export function observeUnreadCount() {
   return notificationsCollection
