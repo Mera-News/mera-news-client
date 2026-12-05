@@ -11,6 +11,7 @@ import { holdsLink, meraIdentity, meraRouteIdentity } from './identity';
 import {
   asksForLess,
   claimsChangeHappened,
+  claimsFactChange,
   claimsSaveHappened,
   cleanProse,
   comparableStatement,
@@ -218,7 +219,8 @@ export function replyFormatError(kind: 'save-claim' | 'change-claim' | 'leak' | 
     return (
       'Your reply says the change already happened. Nothing changes until the user taps the card or '
       + 'agrees to it, so that is not true yet. Rewrite the reply: say what the card will do. Do not '
-      + 'say anything is muted, hidden, filtered or followed now.'
+      + 'say anything is muted, hidden, filtered, followed, removed or updated now, and do not promise '
+      + 'to make the change yourself.'
     );
   }
   if (kind === 'process') {
@@ -2357,7 +2359,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       // THE SENTENCE BESIDE A CARD IS THE REPLY, and the card ends the turn
       // before the reply gate, so a false "I've muted it" is caught here: one
       // tool-free leg rewrites it.
-      if (terminatedByCard && replyRetries < MAX_REPLY_RETRIES && claimsChangeHappened(cleanProse(reply))) {
+      const cardReply = cleanProse(reply);
+      if (terminatedByCard && replyRetries < MAX_REPLY_RETRIES && (claimsChangeHappened(cardReply) || claimsFactChange(cardReply))) {
         replyRetries++;
         formatErrorNote = replyFormatError('change-claim');
         closingLegNow = true;
@@ -2514,7 +2517,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         ? null
         : skillLoaded !== 'conversation/about-mera' && claimsSaveHappened(finalReply)
           ? ('save-claim' as const)
-          : (cardThisTurn !== null || stagesCards()) && claimsChangeHappened(finalReply)
+          : ((cardThisTurn !== null || stagesCards()) && claimsChangeHappened(finalReply))
+              || (proposedSomething && claimsFactChange(finalReply))
             ? ('change-claim' as const)
             : null;
     if (gateKind !== null) {
@@ -2846,6 +2850,16 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   if (leaksInternals(acknowledgement) || narratesProcess(acknowledgement)) {
     acknowledgement = '';
   }
+  // Nor may it say the card's change is made ("Amsterdam, noted.", "I'll update
+  // your profile"): beside a card nobody has tapped, that is false. With no card
+  // and no reply it is the turn's only words, so it stays.
+  const ackText = cleanProse(acknowledgement);
+  if (
+    !appliedCleanly && (proposedSomething || cleanProse(reply).trim())
+    && (claimsSaveHappened(ackText) || claimsChangeHappened(ackText) || claimsFactChange(ackText))
+  ) {
+    acknowledgement = '';
+  }
   // A CARD STAGED WITH NO SENTENCE BESIDE IT SHOWS ALONE. The acknowledgement
   // restates the request ("Got it, nothing about Bollywood in your feed."), and
   // beside a card nobody has confirmed it reads as done; the card says what it
@@ -2988,7 +3002,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     legs.push(leg);
     params.onLeg?.(leg);
     const text = called.error ? '' : cleanProse(called.truncated ? endAtLastSentence(called.content) : called.content);
-    closingClaim = claimsSaveHappened(text) || claimsChangeHappened(text);
+    closingClaim = claimsSaveHappened(text) || claimsChangeHappened(text) || claimsFactChange(text);
     if (text.trim() && !closingClaim && !leaksInternals(text) && !narratesProcess(text)) {
       reply = text;
       // The turn answered: running out of legs or offering nothing is no

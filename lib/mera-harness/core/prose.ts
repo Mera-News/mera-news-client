@@ -274,6 +274,28 @@ export function claimsChangeHappened(text: string): boolean {
 }
 
 /**
+ * A fact removal or update that only sits on a card, told as done ("Feyenoord
+ * has been removed", "I have updated your role") or promised ("I'll update your
+ * profile"). Not part of `claimsChangeHappened`: the fact-removed turn must say
+ * "I removed it", which is true there.
+ */
+const FACT_CHANGE_VERB = 'removed|deleted|updated|changed';
+const FACT_CHANGE_CLAIM = new RegExp(
+  '(' +
+    `i(?:'ve|\u2019ve| have)\\s+(?:just\\s+)?(?:${FACT_CHANGE_VERB})\\b` +
+    `|\\b(?:has|have)\\s+been\\s+(?:${FACT_CHANGE_VERB}|confirmed)\\b` +
+    "|\\bi(?:'ll|\u2019ll)\\s+(?:update|add|save|note|record|remove|delete|change)\\b" +
+  ')',
+  'i',
+);
+
+export function claimsFactChange(text: string): boolean {
+  return (text ?? '')
+    .split(/(?<=[.!?])\s+/)
+    .some((sentence) => FACT_CHANGE_CLAIM.test(sentence) && !CHANGE_SAFE.test(sentence));
+}
+
+/**
  * Scaffolding that belongs to the loop and must never appear in a bubble.
  *
  * The state block, the tool names, the skill ids, a thinking marker, and third
