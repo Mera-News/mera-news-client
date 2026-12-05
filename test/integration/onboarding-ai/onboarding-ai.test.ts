@@ -174,6 +174,16 @@ describe('cloud mode', () => {
     expect(gatewayCalls('chat')[0].messages[0].content).toContain('Dutch');
   });
 
+  it('reads a home kind written in capitals or as home or location as residence, so the home key is not lost', async () => {
+    server.use(...mockGateway(reply({ versions: [
+      { display: 'Ik woon in Amsterdam', statement: 'Lives in Amsterdam', kind: 'Residence' },
+      { display: 'Ik woon in Utrecht', statement: 'Lives in Utrecht', kind: ' home ' },
+      { display: 'Ik woon in Delft', statement: 'Lives in Delft', kind: 'location' },
+    ] })));
+    const out = await run(cleanFact({ typed: 'woon in amsterdam', country: NL }, OPTS));
+    expect(out?.map((v) => v.skillId)).toEqual(['topics/residence', 'topics/residence', 'topics/residence']);
+  });
+
   it('keeps up to ten follow hints, and no more than five fact hints', async () => {
     const many = Array.from({ length: 12 }, (_, i) => `Topic ${i}`);
     server.use(...mockGateway(reply({ hints: many })));

@@ -164,6 +164,8 @@ export async function suggestPlaces(
   return out;
 }
 
+const HOME_KIND_WORDS = new Set(['home', 'location', 'residency']);
+
 /** What the reader typed after "I", as up to three readings: shown text, English statement, topic skill. */
 export async function cleanFact(
   input: { typed: string; country: OnboardingCountry; place?: string | null },
@@ -182,7 +184,10 @@ export async function cleanFact(
     const key = norm(statement);
     if (!statement || seen.has(key)) continue;
     seen.add(key);
-    const kind = (FACT_KINDS as readonly string[]).includes(r.kind as string) ? (r.kind as FactKind) : 'generic';
+    // The cloud reply is read loose on the kind; a home written another way must not lose the home key.
+    const said = String(r.kind ?? '').trim().toLowerCase();
+    const named = HOME_KIND_WORDS.has(said) ? 'residence' : said;
+    const kind = (FACT_KINDS as readonly string[]).includes(named) ? (named as FactKind) : 'generic';
     out.push({ display: text(r.display) || statement, statement, skillId: `topics/${kind}` });
     if (out.length === MAX_FACT_VERSIONS) break;
   }

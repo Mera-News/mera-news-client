@@ -627,10 +627,10 @@
       "onboarding:fact-hints/no-place/Hindi": "010fed875a17b0fff3b11b0d84e3455521ff3a98e327d0488e0952aa2f134e70",
       "onboarding:places/English": "fd947f813fa0f32e5d2db0f7f5c972ff03342b776959dff9471ca8942417079d",
       "onboarding:places/Hindi": "d0c88f013c7f1fc536ae260610b506d9ee2add77aad3930af9925be2a66c47ce",
-      "onboarding:clean-fact/English": "4ca093d7f51bb36b6ecd808fe03d8c56139b1ce063c2cee962b272f624fb40fd",
-      "onboarding:clean-fact/Hindi": "f9c8c50f4e49e6b7c2aeabc8c68989f078d6415449c0da4bbb92def6d654c437",
-      "onboarding:clean-fact/no-place/English": "934bc3c1cd75e8e999368bdd37917c0f45054ab3f9a6b5687323b2e80ef0a9fd",
-      "onboarding:clean-fact/no-place/Hindi": "115ffdb70f8ffe2df93a554c6662b68f33ddd325b97aa3c995f8e49db15cc903"
+      "onboarding:clean-fact/English": "2ac373ad39d5bf865ef31fbc4f7aa3ae00c27024393ebb2ecd774cca13a8897c",
+      "onboarding:clean-fact/Hindi": "bcc20573a9480efa57bec83bde26d12b3a5b45c1aa470586e6ab5fb48cc79309",
+      "onboarding:clean-fact/no-place/English": "52d97e7ddab742e0e684a8f731559c96d3e73ba8ed8f7472ace85dd04f6e7f9a",
+      "onboarding:clean-fact/no-place/Hindi": "df559df799bd5aa2f63b47d016d36bd6809e204d3d74573bb30285e0738a3dda"
     },
     "device-base": {
       "const:shared#IDENTITY_LINE": "28325fa59d5d62734e3a12afcd6e62d8e16ef9b1310fdf715e49af4e5cac923a",
@@ -689,10 +689,10 @@
       "onboarding:fact-hints/no-place/Hindi": "501bb1e7e6dd02e551a06f4209bc37b869d182bd67045a865f34691da04d18e7",
       "onboarding:places/English": "c1519a547db2be2725a5c4df32b87901969ab8796f1351bf635ef2039e73f350",
       "onboarding:places/Hindi": "0c9d58dc61a1f3b0f2f1b7ab9de86b6a7bbf920bba550a1cc5efa5209d270a46",
-      "onboarding:clean-fact/English": "8b61171bb84917674ad9affb3d7889fb57a67dc0d0cdf5f0217292ad21982e8a",
-      "onboarding:clean-fact/Hindi": "1c9e835d8a2116c5925388a0cc1dc28147cc114552f3d37fccedc5c9a2a32e79",
-      "onboarding:clean-fact/no-place/English": "c1872da2a4785edb7c65f51bfe61c8c749cb2bb0189c6e040875d0ee90b5ccc0",
-      "onboarding:clean-fact/no-place/Hindi": "c95e4e961e72068efa41faecce839db8d875746001d6aef56ab2e4e3f7e90178"
+      "onboarding:clean-fact/English": "a76a08539cebe61118fb24b37775d705f861ea17c2c0765e8b266e5c45a3f3fd",
+      "onboarding:clean-fact/Hindi": "25f633fd6226e273ff583fae3894bae8770c022983174d01e1bb8f4442b97da2",
+      "onboarding:clean-fact/no-place/English": "964224e352adfab05a8ac26b27396cfe5e2ce1e0219fd1c5984f2e06fb372ca2",
+      "onboarding:clean-fact/no-place/Hindi": "4385157f9e7b57f6f147c28bfa61fbd83c2b13bad95941ec96739e96a9f0bccc"
     }
   },
   "onDevice": {
