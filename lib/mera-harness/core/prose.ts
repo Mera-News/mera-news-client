@@ -716,3 +716,26 @@ export function endAtLastSentence(text: string): string {
   const m = /^[\s\S]*[.!?](?=\s|$)/.exec(text.trim());
   return m ? m[0].trim() : '';
 }
+
+/** Words a follow request or a reply to a follow card is made of, with no story in them. */
+const FOLLOW_FILLER = new Set(
+  ("i i'd id i'm want would like to keep up with me a an the story stories news follow following track "
+    + 'updated updates update on of please some something about new another one ones never mind nevermind '
+    + 'first second third last two three both all them those these and yes yeah yep sure ok okay').split(' '),
+);
+
+/**
+ * The message names no story: "Follow a story", "I want to keep up with a
+ * story", "never mind", "the first two". "Keep me updated on that" names one by
+ * reference, so it is not here.
+ * shortcut: English words only; another language falls through to the model, add its words when a run shows it.
+ */
+export function namesNoStory(text: string): boolean {
+  const words = (text ?? '').toLowerCase().replace(/[’]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.every((w) => FOLLOW_FILLER.has(w));
+}
+
+/** "Schiphol Expansion Expansion Plans" is "Schiphol Expansion Plans". */
+export function dropRepeatedWords(label: string): string {
+  return label.replace(/\b(\p{L}+)(?:\s+\1\b)+/giu, '$1');
+}

@@ -16,11 +16,13 @@ import {
   cleanProse,
   comparableStatement,
   declaresNothingToAdd,
+  dropRepeatedWords,
   endAtLastSentence,
   isAcknowledgement,
   isPlainNo,
   isPlainYes,
   leaksInternals,
+  namesNoStory,
   narratesProcess,
   trailingQuestion,
 } from './prose';
@@ -346,6 +348,16 @@ export function formatKnownFacts(facts: AgentPersonaFact[]): string {
     .slice(0, MAX_FACTS_IN_CONTEXT)
     .map((f) => `- [${f.id}] '${escapeUntrusted(f.attribute ?? 'other', 60)}': ${escapeUntrusted(f.statement, 300)}${f.places ? ` (news from: ${escapeUntrusted(f.places, 120)})` : ''}`)
     .join('\n');
+}
+
+/** A follow card's labels with a word the model wrote twice in a row dropped. */
+function withoutRepeatedWords(card: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(card.options)) return card;
+  const options = (card.options as unknown[]).map((o) => {
+    const row = o as Record<string, unknown> | null;
+    return row && typeof row.label === 'string' ? { ...row, label: dropRepeatedWords(row.label) } : o;
+  });
+  return { ...card, options };
 }
 
 function parseArgs(raw: string): Record<string, unknown> | null {
@@ -790,6 +802,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   let sawNoMatch = false;
   /** A removal card is on screen this turn; it is the question. */
   let deleteCardOffered = false;
+  /** proposeTrack was refused: the message named no story. */
+  let trackRefused = false;
   /** The device offers the card tools (filters and sources). */
   const cardsOffered = typeof deps.tools.proposeChanges === 'function';
   /** A card staged, applied or dropped earlier in THIS turn. The model never
@@ -2190,12 +2204,25 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       if (call.name === 'proposeTrack') {
         // On the handover code writes the first rows, and the port leaves the
         // reader's phrase off: `storySubjects` is what tells it.
-        const card = handover ? subjectsFirst(args, handover.subjects, userMessage) : args;
+        const card = withoutRepeatedWords(handover ? subjectsFirst(args, handover.subjects, userMessage) : args);
+        // A card needs a story the user named. Beside a follow card still
+        // waiting, a yes or "the first two" is about that card's ticks.
+        const followCardWaiting = pendingCard?.multiSelect === true;
+        const noStory = handover === null && !moreOptionsMode
+          && (onlyAcknowledges || namesNoStory(userMessage) || (followCardWaiting && isPlainYes(userMessage)));
         const staged: Record<string, unknown> = !deps.tools.proposeTrack
           ? { error: 'proposeTrack is not available' }
           : terminatedByChoice || deleteCardOffered || cardThisTurn !== null
             ? { error: 'One card or question per turn. Ask nothing more.' }
-            : await deps.tools.proposeTrack(card);
+            : noStory
+              ? {
+                  refused: true,
+                  error: followCardWaiting
+                    ? 'The follow card is already on screen. Stage no other. Tell them to tick the ones they want on it, then tap Follow.'
+                    : 'The message names no story. Stage no card. If they want to follow one, ask which story in one short question.',
+                }
+              : await deps.tools.proposeTrack(card);
+        if (noStory) trackRefused = true;
         const out = handover && typeof staged.error !== 'string'
           ? { ...staged, storySubjects: handover.subjects, profileOffer: noStakeEntries.map(profileOfferEntry) }
           : staged;
@@ -2319,7 +2346,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     // stays the answer: with no story named the skill asks which one.
     if (
       skillLoaded === FOLLOW_STORY_SKILL && handover === null && !moreOptionsMode
-      && followLegsLeft === 0 && !followRetried
+      && followLegsLeft === 0 && !followRetried && !trackRefused
       && result.toolCalls.length === 0
       && cardThisTurn === null && pendingCard === null
       && typeof deps.tools.proposeTrack === 'function'
