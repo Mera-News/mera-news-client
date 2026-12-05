@@ -133,7 +133,7 @@ describe('DEFAULT_HARNESS_CONFIG.articlePipeline', () => {
     for (const p of [a.headlineRelevanceSystemPrompt, a.headlineReasonSystemPrompt]) {
       expect(p).toContain('## Product tiers (hard boundaries');
       expect(p).toContain('**FEED: 0.40 to 1.10.**');
-      expect(p).toContain('## FEED gates (within 0.40–1.10; each band needs its named evidence)');
+      expect(p).toContain('## FEED gates (within 0.40–1.10: the band follows what has HAPPENED)');
     }
     // THE ANCHOR TABLE IS THE ONE EXCEPTION, and only on the reason pass. It is
     // 47 worked examples of which story scores what — calibration for a pass
@@ -159,7 +159,8 @@ describe('DEFAULT_HARNESS_CONFIG.articlePipeline', () => {
   it('pins the retention rubric in every scoring prompt', () => {
     // Each clause is a judged failure on a real feed: interest-only research and
     // foreign lawsuits at 0.8, a tourist tax for a resident, an ended trip still
-    // a stake, routine family-city items above the fold.
+    // a stake, routine family-city items above the fold, a possible change (probe, draft, threat)
+    // scored as if decided.
     for (const p of [
       a.relevanceSystemPrompt,
       a.reasonSystemPrompt,
@@ -170,7 +171,8 @@ describe('DEFAULT_HARNESS_CONFIG.articlePipeline', () => {
       expect(p).toContain('research findings and studies in an interest area; lawsuits, rulings, declarations and seminars in other jurisdictions; academic events');
       expect(p).toContain('- **Whose life changes.** A rule, tax or cost aimed at a group the facts show the user is not in');
       expect(p).toContain('An ended trip is no stake, and its city is foreign news again.');
-      expect(p).toContain('routine items (civic news, prices, a protest, a single crime case, an arrest, a court case, an investigation) are a real but LOW family stake (0.40–0.59)');
+      expect(p).toContain('a routine family-city item (civic news, prices, a protest, a single crime, arrest or court case) with no wider risk to the user\'s loved ones');
+      expect(p).toContain('A POSSIBLE change never scores above 0.59.');
       expect(p).toContain('and `domain` only when its rule binds where the user lives or sells');
       // The Jersey worked example paid for these rules (.7); the island hard rule still names it.
       expect(p).not.toContain('Worked examples: family in Jersey');
