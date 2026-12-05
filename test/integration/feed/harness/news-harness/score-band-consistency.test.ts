@@ -70,6 +70,16 @@ describe('relevance decode stats — counting', () => {
     expect(stats.bandViolationMass).toBeCloseTo(0.47, 10);
   });
 
+  it('holds a "named" match between the render gate and the Low ceiling', () => {
+    // "named" declares 0.40–0.55: a no-stake match on something the reader named
+    // in a fact. Drift either way is clamped back, so it never falls under the gate.
+    const stats = newRelevanceDecodeStats();
+    const scores = decode('[{"k":"named","s":0.31},{"k":"named","s":0.8},{"k":"named","s":0.47}]', 3, stats);
+    expect(scores).toEqual([0.4, 0.55, 0.47]);
+    expect(stats.unknownStakeTags).toBe(0);
+    expect(stats.bandViolations).toBe(2);
+  });
+
   it('counts a score that undershoots its declared band', () => {
     // "home" declares 0.40–1.10; 0.10 is 0.30 below the floor.
     const stats = newRelevanceDecodeStats();

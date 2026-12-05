@@ -56,6 +56,11 @@ describe('the object contract', () => {
     expect(decode('{"k":"home","s":0.12,"reason":"x y z"}').rescore?.score).toBe(0.4);
   });
 
+  it('accepts `named` and clamps it into [0.40, 0.55], so a rescore cannot drop it under the gate', () => {
+    expect(decode('{"k":"named","s":0.33,"reason":"x y z"}').rescore).toEqual({ k: 'named', s: 0.33, score: 0.4 });
+    expect(decode('{"k":"named","s":0.7,"reason":"x y z"}').rescore?.score).toBe(0.55);
+  });
+
   it('accepts an object carrying a score and no reason', () => {
     const { reason, rescore } = decode('{"k":"interest","s":0.31}');
     expect(reason).toBe('');

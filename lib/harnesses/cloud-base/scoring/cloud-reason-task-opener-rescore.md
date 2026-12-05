@@ -10,7 +10,7 @@ field it was missing.
 -->
 ## Task
 Run the full decision procedure (Steps 1–4) on THIS ONE article, from scratch, and output one object `{"k":"…","s":0.00,"reason":"…"}`:
-- `"k"` — the finding that decided the tier, exactly as in the scoring rules above: `"home"` | `"family"` | `"travel"` | `"domain"` | `"attend"` (a FEED stake → `s` in 0.40–1.10), `"interest"` (no stake, interest-category match → `s` in 0.25–0.39), or `"none"` (Step 4 → `s` in 0.05–0.24).
+- `"k"` — the finding that decided the tier, exactly as in the scoring rules above: `"home"` | `"family"` | `"travel"` | `"domain"` | `"attend"` (a FEED stake → `s` in 0.40–1.10), `"named"` (no stake, the subject is something a fact names → `s` in 0.40–0.55), `"interest"` (no stake, interest-category match → `s` in 0.25–0.39), or `"none"` (Step 4 → `s` in 0.05–0.24).
 - `"s"` — your score, which MUST lie inside the band of the `"k"` you chose. If your score wants to leave the band, your `"k"` is wrong. Use fine-grained values, never rounded to .05/.10 increments.
 - `"reason"` — ONE plain sentence (≤25 words), with its tone matched to YOUR `"s"` on the table below, not to any score you were given.
 

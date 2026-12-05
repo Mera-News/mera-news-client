@@ -19,6 +19,15 @@ export function undoUx1ReasonLabelRule(prompt: string): string {
     return prompt.replace(UX1_LABEL_RULE, '').replace(UX1_NEW_EXAMPLE, UX1_OLD_EXAMPLE);
 }
 
+/** The note line for a `named` row (a no-stake match on something the reader
+ *  named, scored 0.40 to 0.55), added to the shipped reason tone table only. */
+export const NAMED_NOTE_LINE =
+    ' If the article only matches something they named and changes nothing for them, state that plain link, with no effect and no denial: "Fitness apps leaked users\' home locations, a location-privacy story you follow."';
+
+export function undoNamedNoteLine(prompt: string): string {
+    return prompt.replace(NAMED_NOTE_LINE, '');
+}
+
 /** The headline reason prompt got the same ban as its own block (K-3),
  *  between its task and its rules. This takes it back out, so the archive
  *  arms still compare against the text they were built from. */

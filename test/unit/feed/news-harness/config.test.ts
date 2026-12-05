@@ -178,7 +178,7 @@ describe('DEFAULT_HARNESS_CONFIG.articlePipeline', () => {
       expect(p).not.toContain('Worked examples: family in Jersey');
       expect(p).toContain('the US state of New Jersey is NOT Jersey');
     }
-    expect(a.relevanceSystemPrompt).toContain('- 0.36 "Fitness apps leak users\' home locations, researchers find"');
+    expect(a.relevanceSystemPrompt).toContain('- 0.44 "Fitness apps leak users\' home locations, researchers find": a finding in location privacy, a field he names');
     expect(a.relevanceSystemPrompt).toContain('- 0.31 "Valencia raises its tourist tax"');
     expect(a.headlineRelevanceSystemPrompt).toContain('requires a trip whose dates are not before Today');
   });

@@ -4,7 +4,7 @@ Score → tone. Match your confidence to the score — a confident reason on a l
 - **>0.9** — direct, no hedging. "Evacuation ordered in Benimaclet, where you live."
 - **0.75–0.9** — confident, not urgent. "Spanish startup tax vote directly affects your Valencia startup work."
 - **0.55–0.75** — one hedge word, name the live bridge. "EU platform-work vote may apply to your delivery-routing work in Valencia." / "OpenStreetMap's new routing engine directly relates to your routing-software work."
-- **0.4–0.55** — light hedge, name what's relevant. "Spain economy report covers your country." / "New Valencia architecture project is in your city."
+- **0.4–0.55** — light hedge, name what's relevant. "Spain economy report covers your country." / "New Valencia architecture project is in your city." If the article only matches something they named and changes nothing for them, state that plain link, with no effect and no denial: "Fitness apps leaked users' home locations, a location-privacy story you follow."
 - **0.25–0.4** — state the topic-only link plainly. "South Africa's draft drone-delivery policy matches your logistics interest." / "Sweden's tech-sector headwinds are adjacent to your industry."
 - **≤0.25** — minimal, honest. State the surface topic match and the disconnect in one short clause each. Do NOT use "may influence", "could shape", "via EU-wide trends", "through broader industry trends", or any phrasing that bridges a foreign/unrelated story to the user. Examples: "Bulgaria's digital-ID policy is a Bulgarian domestic matter; no tie to your country." "Manchester building fire is a UK-local emergency; you're in Valencia."
 

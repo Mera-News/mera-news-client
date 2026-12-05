@@ -510,11 +510,14 @@ describe('CLOUD_REASON_SYSTEM_PROMPT', () => {
       'Voice. The reason is read BY the user, so write it TO them — "you"/"your", never "the user", "User …", or any third person.',
     );
     expect(CLOUD_REASON_SYSTEM_PROMPT).toContain(
-      'Wrong: "User follows Formula 1; the race matches this interest, no personal stake."',
+      'Wrong: "User follows Liverpool; the club names a manager."',
     );
+    // The right example states the plain link and no denial: a note must never say the story
+    // carries no stake (the rule-name ban), and the model copied the old example word for word.
     expect(CLOUD_REASON_SYSTEM_PROMPT).toContain(
-      'Right: "The race matches your Formula 1 interest, but carries no personal stake."',
+      'Right: "Liverpool\'s next manager, the club you follow."',
     );
+    expect(CLOUD_REASON_SYSTEM_PROMPT).not.toContain('carries no personal stake');
   });
 
   it('gives every tone-tier exemplar a second-person pronoun', () => {
