@@ -55,6 +55,7 @@ import {
   isHomeEntry,
   isHomeFact,
   sameHome,
+  speaksOfCommuteNotHome,
   statesHome,
   placeRungs,
   resolveDeleteTargets,
@@ -867,7 +868,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
    *  USER's home. "My girlfriend's parents live in Porto Santo" on an origin
    *  turn was offered back as "Lives in Porto Santo" for the user. */
   const aboutOwnHome =
-    !isRelationalStatement(userMessage)
+    (!isRelationalStatement(userMessage) && !speaksOfCommuteNotHome(userMessage))
     || /\b(?:i|we)(?:['’]m|\s+am|\s+are|['’]re)?\s+(?:(?:have\s+|just\s+|recently\s+)*moved|live|living|based|reside)\b/i.test(userMessage);
   /** A place the user named, up to a typo, by any of its names. */
   const userNamed = (p: Place): boolean =>
@@ -1868,6 +1869,12 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           if (isHomeEntry(entry) && state.persona.facts.some((f) => isHomeFact(f) && sameHome(statement, f.statement))) {
             reProposals++;
             noOfferIsTheAnswer = true;
+            continue;
+          }
+          // "I commute to Haarlem" came back as "Lives in Haarlem" (replaces
+          // home) even with the commute line in the skill: the message said no home.
+          if (isHomeEntry(entry) && statesHome(statement) && speaksOfCommuteNotHome(userMessage)) {
+            refusedReplaces++;
             continue;
           }
           const place = reconcilePlaceChain(

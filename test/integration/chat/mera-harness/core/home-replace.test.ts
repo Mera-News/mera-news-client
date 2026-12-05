@@ -91,3 +91,15 @@ describe('sameHome', () => {
     expect(sameHome('Lives in Springfield, Massachusetts, United States', 'Lives in Springfield, Illinois, United States')).toBe(false);
   });
 });
+
+it('a commute written as "Lives in" is not offered as the home', async () => {
+  const { saved } = await offer('I commute to Haarlem by train', {
+    statement: 'Lives in Haarlem, North Holland, Netherlands', questionnaire_attribute: HOME_KEY, replaces: 'f1',
+  });
+  expect(saved).toHaveLength(0);
+});
+
+it('"my office is still in Haarlem" is not a home either', async () => {
+  const { saved } = await offer('My office is still in Haarlem', { statement: 'Lives in Haarlem, North Holland, Netherlands', questionnaire_attribute: HOME_KEY });
+  expect(saved).toHaveLength(0);
+});

@@ -273,3 +273,14 @@ export function sameHome(a: string, b: string): boolean {
   }
   return true;
 }
+
+/**
+ * The message speaks of getting to or working in a place and says nothing of
+ * living there ("I commute to Haarlem by train", "My office is in Amsterdam").
+ * shortcut: English words only; another language falls through to the statement the model wrote.
+ */
+export function speaksOfCommuteNotHome(message: string): boolean {
+  const t = message ?? '';
+  return /\b(?:commut\w*|office|workplace|work(?:s|ing)?\s+(?:in|at|from))\b/i.test(t)
+    && !/\b(?:live[sd]?|living|mov(?:e|ed|ing)|relocat\w*|based|home)\b/i.test(t);
+}
