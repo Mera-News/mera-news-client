@@ -26,6 +26,7 @@ import { ACTION_NAMES } from '@/lib/news-harness/persona-management/action-names
 import { useFloatingChatStore } from '@/lib/stores/floating-chat-store';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
 import { AppScheduler } from '@/lib/scheduler/AppScheduler';
+import { useSchedulerStore } from '@/lib/scheduler/scheduler-store';
 import { gatewayCalls, mockGateway, server } from '@/test/helpers';
 import { installLlama, llamaCalls } from '@/test/integration/chat/_helpers';
 import { cleanup, driveDone, driveUntil, jobRow, jobRows, prepare, untilJob, watchBodies, setMode } from './kit';
@@ -517,6 +518,25 @@ describe('the first feed follows the topics', () => {
     await run({ factId: fact.id, factStatement: 'Plays chess', useCloud: false });
 
     expect(trigger).toHaveBeenCalledWith(...sync);
+    trigger.mockRestore();
+  });
+
+  it('topics that land during a running feed sync start another one when it ends', async () => {
+    // The running sync built its topic list before these topics existed; dropping the
+    // trigger left the fact's news waiting for the next 5 minute poll.
+    const store = useSchedulerStore.getState();
+    store.reserveTask('feed-sync');
+    const trigger = jest.spyOn(AppScheduler, 'trigger').mockImplementation(async () =>
+      useSchedulerStore.getState().isRunning('feed-sync') ? 'busy' : 'ran');
+    const fact = await pendingFact(JOB, 'profession: job role and industry');
+    reply('["Paediatric nursing pay"]');
+
+    await run({ factId: fact.id, factStatement: JOB, useCloud: true });
+    expect(trigger).toHaveBeenCalledTimes(1);
+
+    store.clearTaskReservation('feed-sync');
+    await driveUntil(() => trigger.mock.calls.length === 2, 'the second feed sync');
+    expect(trigger).toHaveBeenLastCalledWith(...sync);
     trigger.mockRestore();
   });
 
