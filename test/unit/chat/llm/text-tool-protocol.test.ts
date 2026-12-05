@@ -123,6 +123,15 @@ describe('text tool protocol: response', () => {
     expect(parseToolCallBody('not json')).toBeNull();
   });
 
+  it('a no-argument call with no ">" after the name keeps the bare name', () => {
+    // Seen from the model: the opener runs straight into the closing tag.
+    expect(parseToolCallBody('<function=cancelProposal</function>')).toEqual({ name: 'cancelProposal', argumentsRaw: '{}' });
+    expect(parseToolCallBody('<function=cancelProposal></function>')).toEqual({ name: 'cancelProposal', argumentsRaw: '{}' });
+    expect(parseToolCallsFromText('<tool_call>\n<function=cancelProposal</function>\n</tool_call>').calls).toEqual([
+      { name: 'cancelProposal', argumentsRaw: '{}' },
+    ]);
+  });
+
   it('text with a lone < is not swallowed', () => {
     expect(parseToolCallsFromText('a < b and <tool is fine').text).toBe('a < b and <tool is fine');
   });

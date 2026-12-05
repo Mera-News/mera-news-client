@@ -300,7 +300,9 @@ export function parseToolCallBody(body: string, tools?: TextToolDefinition[]): P
   } catch {
     // fall through to the XML form
   }
-  const fn = /<function=([^>\s]+)>([\s\S]*?)(?:<\/function>|$)/.exec(text);
+  // The name is identifier characters only: a no-argument call written as
+  // `<function=name</function>` would otherwise read the closing tag into the name.
+  const fn = /<function=([A-Za-z_][\w.-]*)\s*>?([\s\S]*?)(?:<\/function>|$)/.exec(text);
   if (!fn) return null;
   // A declared string stays a string ("2026" is a year, not a number); every
   // other value is read as JSON when it parses, the way vLLM's parser does.
