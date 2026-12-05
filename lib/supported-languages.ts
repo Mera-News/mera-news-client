@@ -102,3 +102,19 @@ export function findSupportedLanguage(code: string | null | undefined): Supporte
 export function promptLanguageName(code: string | null | undefined): string {
     return findSupportedLanguage(code)?.name ?? 'English';
 }
+
+/**
+ * Outside the in-app browser the reader sees only the app language or English. An article is
+ * readable when its original language is one of those, when it has an English title, or when it
+ * carries no language code (cannot be proven foreign). Mirrors the app's `pickDisplayTitle`.
+ */
+export function isReadableArticle(
+    article: { language_code?: string | null; title_en?: string | null; title_en_internal_only?: string | null },
+    appLanguage: string,
+): boolean {
+    if (article.title_en || article.title_en_internal_only) return true;
+    if (!article.language_code) return true;
+    const base = (c: string | null | undefined) => primarySubtag(canonicalizeLanguageCode(c) ?? c ?? '');
+    const lang = base(article.language_code);
+    return lang === 'en' || lang === base(appLanguage);
+}

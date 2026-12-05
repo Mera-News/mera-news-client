@@ -208,3 +208,27 @@ describe('layoutFeed: insertion (nothing on screen moves)', () => {
     expect(ids(after.rows)).toEqual(ids(before.rows));
   });
 });
+
+describe('layoutFeed: unreadable languages', () => {
+  const lang = (id: string, language_code: string | null, title_en: string | null = null) => {
+    const it = high(id);
+    Object.assign(it.suggestion, { language_code, title_en });
+    return it;
+  };
+  const hindi = { appLanguageBase: 'hi' } as unknown as FeedLayoutInput['ctx'];
+
+  it('drops a foreign story with no English title, keeps the rest, and counts only the kept', () => {
+    const out = layout({
+      ctx: hindi,
+      data: [lang('it', 'it'), lang('it-en', 'it', 'Title'), lang('hi', 'hi-IN'), lang('en', 'en'), lang('none', null)],
+    });
+    expect(ids(out.rows).sort()).toEqual(['en', 'hi', 'it-en', 'none']);
+    expect(out.picks).toBe(4);
+  });
+
+  it('applies to the not-read tail too', () => {
+    const t = notRead('t');
+    Object.assign(t.suggestion, { language_code: 'it', title_en: null });
+    expect(ids(layout({ ctx: hindi, data: [], tail: [t] }).rows)).toEqual([]);
+  });
+});

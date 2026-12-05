@@ -48,6 +48,7 @@ import {
 import { notePendingMode } from './note-pending-mode';
 import { ArticleSuggestionStatus } from '@/lib/database/article-suggestion-status';
 import { isMutedPublication, rankedRelevance, type RankingContext } from '@/lib/feed-ordering/publication-tags';
+import { isReadableArticle } from '@/lib/supported-languages';
 import type { CardStateRecord } from '@/lib/stores/feed-order-store';
 import type { FeedListItem } from '@/lib/stores/feed-list-selector';
 import type { ForYouSuggestion } from '@/lib/stores/for-you-store';
@@ -398,11 +399,16 @@ export interface FeedLayout {
 /** Lay the Feed out: sort (`sortFeedEntries`), apply the closed pin and the
  *  Show filter. Pure. */
 export function layoutFeed(input: FeedLayoutInput): FeedLayout {
-  const { cardStates, openedArticleIds, nowMs, pin, tail, show } = input;
+  const { cardStates, openedArticleIds, nowMs, pin, show } = input;
   const ctx = input.ctx ?? null;
   const awaiting = input.awaitingNote ?? representativeAwaitingNote;
+  // Before the sort, so counts and pins never see a story the reader cannot read.
+  const lang = ctx?.appLanguageBase ?? null;
+  const readable = (it: FeedListItem) => lang === null || isReadableArticle(it.suggestion, lang);
+  const data = input.data.filter(readable);
+  const tail = input.tail.filter(readable);
   // Unclosed so every row comes back: the closed pin is applied here.
-  const { rows: sorted } = sortFeedEntries(input.data, cardStates, openedArticleIds, pin.ids, nowMs, awaiting, ctx);
+  const { rows: sorted } = sortFeedEntries(data, cardStates, openedArticleIds, pin.ids, nowMs, awaiting, ctx);
   const pinned = new Set(pin.ids);
   const above = pin.closed ? sorted.filter((it) => pinned.has(it.id)) : sorted;
   const heldCount = sorted.length - above.length;
