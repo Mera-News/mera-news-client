@@ -312,7 +312,6 @@ function partitionStoryIds(missingIds, articleToTopicTexts, freeTopicTexts, head
  * followed stories first, and a foreground pass is the one that owes the whole list.
  */
 async function fetchPersonaBatches(query, ctx, background) {
-  const language = _appLanguageStore.useAppLanguageStore.getState().appLanguage;
   const startedAt = Date.now();
   const budgetMs = background ? BG_TOPIC_FETCH_BUDGET_MS : TOPIC_FETCH_BUDGET_MS;
   // A lost cursor costs a repeat of the pass, never the sync.
@@ -335,7 +334,7 @@ async function fetchPersonaBatches(query, ctx, background) {
       topHeadlines: at === start ? query.topHeadlines : undefined
     };
     try {
-      const res = await (0, _retry.withRetry)(() => _articleService.ArticleService.getArticleIdsForPersona(batch, language), ctx.signal, RESOLVER_ERROR_RETRIES);
+      const res = await (0, _retry.withRetry)(() => _articleService.ArticleService.getArticleIdsForPersona(batch, _appLanguageStore.useAppLanguageStore.getState().appLanguage), ctx.signal, RESOLVER_ERROR_RETRIES);
       topicResults.push(...res.topicResults);
       headlineResults.push(...res.headlineResults);
     } catch (err) {

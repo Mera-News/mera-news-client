@@ -19,11 +19,11 @@ const MAX_SEARCH_WORDS = exports.MAX_SEARCH_WORDS = 8;
 const MAX_HINTS = exports.MAX_HINTS = 5;
 /** Topics the follow hints task returns: the "big today" chips. */
 const MAX_TODAY_TOPICS = exports.MAX_TODAY_TOPICS = 10;
-const MAX_FOLLOW_OPTIONS = exports.MAX_FOLLOW_OPTIONS = 5;
+const MAX_FOLLOW_OPTIONS = exports.MAX_FOLLOW_OPTIONS = 20;
 const MAX_PLACES = exports.MAX_PLACES = 5;
 const MAX_FACT_VERSIONS = exports.MAX_FACT_VERSIONS = 3;
-/** Headlines given to the follow hints call. */
-const MAX_HINT_HEADLINES = exports.MAX_HINT_HEADLINES = 20;
+/** Headlines given to the follow hints call, per list (the country's, then the world's). */
+const MAX_HINT_HEADLINES = exports.MAX_HINT_HEADLINES = 12;
 const FACT_KINDS = exports.FACT_KINDS = ['residence', 'origin', 'profession', 'family', 'interest', 'generic'];
 const str = description => ({
   type: 'string',
@@ -95,6 +95,9 @@ function message(input, languageName) {
   switch (input.task) {
     case 'follow-hints':
       lines.push('Headlines:', ...input.headlines.slice(0, MAX_HINT_HEADLINES).map(h => `- ${(0, _untrustedText.asUntrusted)(h, 160)}`));
+      if (input.world?.length) lines.push('World headlines:', ...input.world.slice(0, MAX_HINT_HEADLINES).map(h => `- ${(0, _untrustedText.asUntrusted)(h, 160)}`));
+      // English headlines pulled their hints into English for a Hindi reader; the last line holds the language.
+      lines.push(`Write every hint in ${languageName}, even for a story best known by an English name.`);
       break;
     case 'follow-complete':
       lines.push(`Today: ${input.today}`);

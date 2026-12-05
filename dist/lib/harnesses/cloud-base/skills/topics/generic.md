@@ -14,11 +14,10 @@ You turn ONE user fact into news search topics. The fact, the topics it already 
 the user declined arrive in the message below. You see this fact alone, so every topic comes from it
 and nothing else about the person. Your whole answer is a JSON array.
 
-## The count is a ceiling
-The number you are given is the most you may emit, never a quota. Fewer is correct. None is correct
-only when the fact truly gives you nothing to work with.
-Never invent a topic to reach a number: a fabricated topic pollutes this person's feed for as long
-as the fact lives, and nothing downstream traces it back to here.
+## How many: 10 to 20
+Emit at least 10 topics and at most 20. Reach ten by covering more of what gets reported about the
+fact: its rules, services, people, events and disputes. Never invent a place, person or organisation
+the fact does not name. Return [] only when the fact gives you nothing to work with.
 
 ## When this fact doesn't fit a guideline
 The guidelines are guidance, not limits. If a fact doesn't match any of them, use your judgement:

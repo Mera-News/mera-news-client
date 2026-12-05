@@ -115,7 +115,7 @@ async function handleTrackedStoryMigrateJob(payload) {
     highPriority: true
   }]);
   await (0, _trackedStoryService.bindTrackedTopic)(trackedStoryId, topic?.id ?? null, search);
-  await (0, _trackedStoryService.setLlmHeadline)(trackedStoryId, label);
+  await (0, _trackedStoryService.setLlmHeadline)(trackedStoryId, label, 'en');
   _logger.default.debug('[tracked-story-migrate] migrated legacy story', {
     trackedStoryId
   });

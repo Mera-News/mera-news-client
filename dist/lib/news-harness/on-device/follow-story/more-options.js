@@ -66,7 +66,8 @@ async function runMoreTrackOptions(input, ports) {
     type: 'track_story',
     label: o.label,
     searchText: o.search,
-    subject: input.subject
+    subject: input.subject,
+    labelLanguage: input.labelLanguage ?? null
   }));
   return actions.length > 0 ? {
     actions

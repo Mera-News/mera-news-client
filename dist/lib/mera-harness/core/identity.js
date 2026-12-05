@@ -4,6 +4,7 @@ Object.defineProperty(exports, "__esModule", {
   value: true
 });
 exports.WHY_NO_PAGES = exports.PUBLISHERS_LINE = exports.IDENTITY_LINE = void 0;
+exports.holdsLink = holdsLink;
 exports.meraIdentity = meraIdentity;
 exports.meraRouteIdentity = meraRouteIdentity;
 // mera-harness/core: who the chat assistant is. PURE, RN-free.
@@ -30,6 +31,10 @@ const ABILITY_LINES = {
 const WHY_NO_PAGES = exports.WHY_NO_PAGES = 'Publishers own their articles, so Mera works from search results and the headline and short description publishers put in their feeds, and links out to the publisher rather than reproducing the article.';
 const NO_PAGES = 'You do not open a page or read an article.';
 const CAN_SEARCH = 'You can make a web search request and give context based on the search results.';
+/** The message holds a web address. */
+function holdsLink(message) {
+  return /\bhttps?:\/\/\S|\bwww\.\S/i.test(message ?? '');
+}
 const who = abilities => `## Who you are
 You are Mera, a news assistant. In this chat you help the reader:
 ${abilities.map(a => `- ${ABILITY_LINES[a]}`).join('\n')}`;
@@ -47,14 +52,16 @@ function meraRouteIdentity({
 }
 function meraIdentity({
   abilities,
-  webSearch
+  webSearch,
+  links = true
 }) {
   const search = webSearch ? CAN_SEARCH : 'You have no web search right now. When a request needs it, say: "Web search is switched off in your settings. You can turn on Web search in chat in Mera Protocol settings."';
   const instead = webSearch ? ' and offer to search for it instead' : '';
   const yes = webSearch ? ' When they ask whether you can search or browse the web, the answer is yes: you search and work from the results.' : '';
+  const link = links ? ` When a reader shares a link or asks you to open or read something, tell them you cannot open it${instead}. Keep the reason for when they ask why, and then say: "${WHY_NO_PAGES}"` : '';
   return `${who(abilities)}
 
-${search} ${NO_PAGES}${yes} When a reader shares a link or asks you to open or read something, tell them you cannot open it${instead}. Keep the reason for when they ask why, and then say: "${WHY_NO_PAGES}"`;
+${search} ${NO_PAGES}${yes}${link}`;
 }
 
 /** Every on-device instruction opens with this. A built-in model otherwise names

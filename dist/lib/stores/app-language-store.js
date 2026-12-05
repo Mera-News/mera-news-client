@@ -3,35 +3,34 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
+exports.TRANSLATION_CACHE_MEMORY_CAP = void 0;
 exports.phoneLanguage = phoneLanguage;
-exports.useAppLanguageStore = exports.useAppLanguage = exports.translationCacheKey = void 0;
+Object.defineProperty(exports, "translationCacheKey", {
+  enumerable: true,
+  get: function () {
+    return _translationCacheService.translationCacheKey;
+  }
+});
+exports.useAppLanguageStore = exports.useAppLanguage = void 0;
 var _zustand = require("zustand");
 var _localization = require("../platform/localization");
 var _settingService = require("../database/services/setting-service");
 var _translationCacheService = require("../database/services/translation-cache-service");
 var _translation = require("../platform/translation");
-var _supportedLanguages = require("../supported-languages");
 var _i18n = require("../platform/i18n");
 const APP_LANGUAGE_KEY = 'app_language';
+/** Device-local flag: the one-time wipe of the cache rows written before the source joined the key. */
+const TRANSLATION_CACHE_WIPED_KEY = 'translation_cache_wiped_v2';
+/** Most entries the in-memory cache holds; the oldest write is evicted first. */
+const TRANSLATION_CACHE_MEMORY_CAP = exports.TRANSLATION_CACHE_MEMORY_CAP = 3000;
 
-/** The cache key for a source text: the persisted columns trim, so the in-memory key must too. */
-const translationCacheKey = text => text.trim();
-exports.translationCacheKey = translationCacheKey;
-const SUPPORTED_CODES = new Set(_supportedLanguages.SUPPORTED_LANGUAGES.map(l => l.code));
-
-// Legacy app_language values → iOS translation codes
-const LEGACY_CODE_MAP = {
-  'zh-CN': 'zh-Hans',
-  'zh-TW': 'zh-Hant',
-  'pt-BR': 'pt'
-};
-function normalizeCode(raw) {
-  if (!raw) return null;
-  const mapped = LEGACY_CODE_MAP[raw] ?? raw;
-  if (SUPPORTED_CODES.has(mapped)) return mapped;
-  const prefix = mapped.split('-')[0];
-  if (SUPPORTED_CODES.has(prefix)) return prefix;
-  return null;
+/** Write into the cache, newest last, and evict from the front past the cap. */
+function setBounded(cache, key, value) {
+  cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > TRANSLATION_CACHE_MEMORY_CAP) {
+    cache.delete(cache.keys().next().value);
+  }
 }
 
 /** The phone's own language, as an app language code (the first-launch list
@@ -39,7 +38,7 @@ function normalizeCode(raw) {
 function phoneLanguage() {
   const locales = (0, _localization.getLocales)();
   const tag = locales[0]?.languageTag ?? 'en';
-  return normalizeCode(tag) ?? 'en';
+  return (0, _translationCacheService.normalizeCode)(tag) ?? 'en';
 }
 
 /**
@@ -63,7 +62,7 @@ const useAppLanguageStore = exports.useAppLanguageStore = (0, _zustand.create)((
   pending: new Set(),
   cacheVersion: 0,
   setAppLanguage: async lang => {
-    const normalized = normalizeCode(lang) ?? 'en';
+    const normalized = (0, _translationCacheService.normalizeCode)(lang) ?? 'en';
     // Full invalidation: replace the Map/Set references (a language switch
     // means every cached translation is now stale).
     set({
@@ -109,7 +108,7 @@ const useAppLanguageStore = exports.useAppLanguageStore = (0, _zustand.create)((
       // never block the local UI language change on the sync path
     }
   },
-  cacheTranslation: (original, translated) => {
+  cacheTranslation: (original, translated, opts) => {
     // Mutate the existing Map/Set in place — no new references — then bump
     // cacheVersion so zustand notifies. Exactly one bump per call.
     const {
@@ -117,9 +116,16 @@ const useAppLanguageStore = exports.useAppLanguageStore = (0, _zustand.create)((
       pending,
       appLanguage
     } = get();
-    const key = translationCacheKey(original);
-    cache.set(key, translated);
+    if ((0, _translationCacheService.normalizeCode)(opts.forLanguage) !== appLanguage) return;
     pending.delete(original);
+    if (translated.trim() === original.trim()) {
+      set({
+        cacheVersion: get().cacheVersion + 1
+      });
+      return;
+    }
+    const key = (0, _translationCacheService.translationCacheKey)(original, opts.source);
+    setBounded(cache, key, translated);
     set({
       cacheVersion: get().cacheVersion + 1
     });
@@ -128,7 +134,7 @@ const useAppLanguageStore = exports.useAppLanguageStore = (0, _zustand.create)((
     // transaction. This is the single funnel every completed translation
     // passes through, which is why it is the only place that writes.
     try {
-      (0, _translationCacheService.rememberTranslation)(key, appLanguage, translated);
+      (0, _translationCacheService.rememberTranslation)(original.trim(), appLanguage, translated, opts.source);
     } catch {
       // a cache write must never break the render path that produced it
     }
@@ -139,7 +145,8 @@ const useAppLanguageStore = exports.useAppLanguageStore = (0, _zustand.create)((
       cacheVersion: get().cacheVersion + 1
     });
   },
-  removePending: text => {
+  removePending: (text, forLanguage) => {
+    if ((0, _translationCacheService.normalizeCode)(forLanguage) !== get().appLanguage) return;
     get().pending.delete(text);
     set({
       cacheVersion: get().cacheVersion + 1
@@ -163,8 +170,10 @@ const useAppLanguageStore = exports.useAppLanguageStore = (0, _zustand.create)((
     // Replace the reference (a bulk load is a full invalidation, not an
     // append), and carry over anything translated while the load was in
     // flight — those are newer than what came off disk.
-    const merged = new Map(loaded);
-    for (const [key, value] of get().cache) merged.set(key, value);
+    const merged = new Map();
+    // loaded is most recent first; insert it last so the oldest rows are the ones evicted
+    for (const [key, value] of [...loaded].reverse()) setBounded(merged, key, value);
+    for (const [key, value] of get().cache) setBounded(merged, key, value);
     set({
       cache: merged,
       cacheVersion: get().cacheVersion + 1
@@ -172,13 +181,19 @@ const useAppLanguageStore = exports.useAppLanguageStore = (0, _zustand.create)((
   },
   hydrateFromDb: async () => {
     const stored = await (0, _settingService.getSetting)(APP_LANGUAGE_KEY);
-    const normalized = normalizeCode(stored) ?? resolveDeviceLocale();
+    const normalized = (0, _translationCacheService.normalizeCode)(stored) ?? resolveDeviceLocale();
     set({
       appLanguage: normalized
     });
     // Persist normalized value back if we migrated a legacy code
     if (stored && stored !== normalized) {
       await (0, _settingService.setSetting)(APP_LANGUAGE_KEY, normalized);
+    }
+
+    // Rows written before the source joined the key may hold a result the translator echoed
+    // unchanged under a wrong source. Drop them all once; everything re-translates.
+    if (!(await (0, _settingService.getSetting)(TRANSLATION_CACHE_WIPED_KEY)) && (await (0, _translationCacheService.wipeTranslationCache)())) {
+      await (0, _settingService.setSetting)(TRANSLATION_CACHE_WIPED_KEY, '1');
     }
 
     // Load the persisted translations for this language BEFORE returning.
@@ -204,8 +219,11 @@ const useAppLanguageStore = exports.useAppLanguageStore = (0, _zustand.create)((
 }));
 
 // A translation that outlived its timeout still lands in the cache, unless the reader switched language since.
-(0, _translation.setLateTranslationSink)((text, target, translated) => {
-  if (useAppLanguageStore.getState().appLanguage === target) useAppLanguageStore.getState().cacheTranslation(text, translated);
+(0, _translation.setLateTranslationSink)((text, target, translated, source) => {
+  useAppLanguageStore.getState().cacheTranslation(text, translated, {
+    forLanguage: target,
+    source
+  });
 });
 const useAppLanguage = () => useAppLanguageStore(s => s.appLanguage);
 exports.useAppLanguage = useAppLanguage;

@@ -8,6 +8,7 @@ exports.feedbackRequestNotificationSource = feedbackRequestNotificationSource;
 exports.ingestFeedbackRequests = ingestFeedbackRequests;
 exports.syncFeedbackRequests = syncFeedbackRequests;
 var _notificationService = require("../database/services/notification-service");
+var _appLanguageStore = require("../stores/app-language-store");
 var _feedbackRequestState = require("./feedback-request-state");
 var _feedbackRequestService = require("./feedback-request-service");
 // feedback-request-sync: one pass of "what is the server asking right now",
@@ -17,7 +18,8 @@ var _feedbackRequestService = require("./feedback-request-service");
 //   - upsert the local entry, refreshing the question (the app language may
 //     have changed since, and the server localizes);
 //   - NEW to this device and not yet answered: one drawer row, WITHOUT a toast
-//     (the pop-up is the loud path);
+//     (the pop-up is the loud path); an existing row takes the current question
+//     as its body;
 //   - the server says answered (another device, or a reinstall): stamp
 //     answeredAt and mark the drawer row actioned.
 // And for each local entry still open that the list no longer carries: the
@@ -43,14 +45,26 @@ function feedbackRequestNotificationSource(id) {
  * task and by the modal's own fetch (a push tap that beats the first sync),
  * so either path leaves the same local record. "New" is decided inside the
  * serialized write, never from an earlier read.
+ *
+ * `fetchedFor` is the app language the list was fetched in. If the reader has
+ * switched before the state write, the text is stale: nothing is written, and the
+ * sync for the new language owns the write. A switch after it still gets its drawer
+ * rows, which that sync then rewrites.
  */
-async function ingestFeedbackRequests(requests, now = Date.now()) {
+async function ingestFeedbackRequests(requests, now = Date.now(), fetchedFor) {
+  const switched = () => fetchedFor !== undefined && _appLanguageStore.useAppLanguageStore.getState().appLanguage !== fetchedFor;
+  let aborted = false;
   const fresh = [];
   const answeredNow = [];
   const live = new Set(requests.map(r => r.id));
   const state = await (0, _feedbackRequestState.updateFeedbackRequestsState)(s => {
     fresh.length = 0;
     answeredNow.length = 0;
+    // The check lives in the serialized write: once the state commits, its drawer rows must follow.
+    if (switched()) {
+      aborted = true;
+      return false;
+    }
     let clamped = false;
     for (const [id, e] of Object.entries(s)) {
       if (!live.has(id) && e.endsAt > now) {
@@ -80,7 +94,10 @@ async function ingestFeedbackRequests(requests, now = Date.now()) {
       if (!existing && !r.answered) fresh.push(r);
     }
   }, now);
-
+  if (aborted) return {
+    newRows: 0,
+    answered: 0
+  };
   // A failed state write is reported by the state module and resolves with the state as it
   // was, so an entry that never landed is absent from it (a fresh one) or still unanswered
   // (an answered one). Rows are created only for what landed; the retry sees them as new again.
@@ -104,6 +121,11 @@ async function ingestFeedbackRequests(requests, now = Date.now()) {
   for (const id of answeredLanded) {
     await (0, _notificationService.markActionedBySource)(feedbackRequestNotificationSource(id));
   }
+  // The server localizes the question, so a row written in another language takes the current one.
+  const created = new Set(landed.map(r => r.id));
+  for (const r of requests) {
+    if (!created.has(r.id)) await (0, _notificationService.updateBodyBySource)(feedbackRequestNotificationSource(r.id), r.question);
+  }
   return {
     newRows,
     answered: answeredLanded.length
@@ -120,7 +142,7 @@ async function syncFeedbackRequests(appLanguage, now = Date.now()) {
   const {
     newRows,
     answered
-  } = await ingestFeedbackRequests(result.requests, now);
+  } = await ingestFeedbackRequests(result.requests, now, appLanguage);
   return {
     ok: true,
     fetched: result.requests.length,

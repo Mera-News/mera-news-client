@@ -55,7 +55,7 @@ class TutorialHelpAgent {
   }
   async buildSystemPrompt() {
     const appLanguage = _appLanguageStore.useAppLanguageStore.getState().appLanguage;
-    const languageName = _supportedLanguages.SUPPORTED_LANGUAGES.find(l => l.code === appLanguage)?.name ?? 'English';
+    const languageName = (0, _supportedLanguages.promptLanguageName)(appLanguage);
     const webSearch = this.webSearchEnabled();
 
     // webSearch IS PART OF THE CACHE KEY. Without it the cached prompt keeps

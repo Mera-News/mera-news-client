@@ -15,7 +15,7 @@ function _initializerWarningHelper(r, e) { throw Error("Decorating class propert
  * language, produced by the OS translator.
  *
  * DERIVED state — safe to sweep, safe to lose. The row `id` is
- * `${sourceHash}:${targetLang}` (see `translation-cache-service`), so lookups
+ * `${sourceHash}:${source}:${targetLang}` (see `translation-cache-service`), so lookups
  * are primary-key hits. `sourceText` is kept in full and compared on read, so a
  * hash collision degrades to a cache miss rather than a wrong translation.
  */

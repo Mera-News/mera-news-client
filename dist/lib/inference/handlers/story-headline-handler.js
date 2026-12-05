@@ -84,7 +84,7 @@ async function handleStoryHeadlineJob(payload) {
       ok: false
     };
   }
-  await (0, _trackedStoryService.setLlmHeadline)(trackedStoryId, headline);
+  await (0, _trackedStoryService.setLlmHeadline)(trackedStoryId, headline, 'en');
   _logger.default.debug('[story-headline] wrote headline', {
     trackedStoryId
   });

@@ -62,6 +62,8 @@ ask "can you search?". Repeat the request and let the skill answer.
 - **question**: the turn asks something. About the news, or about what Mera holds on them.
 - **about_mera**: the turn asks about Mera itself: how it works, how news is found, privacy, what
   servers keep, encryption, plans, limits, how much Mera reads a day, the licence, fact or follow.
+- **profile_setup**: the turn asks for help to set up, build or finish their profile or persona, or
+  what to tell you next. Never about_mera.
 - **feed_tuning**: the turn asks to see less or none of something, to hide or mute it, for more or
   less from a named outlet or a country's outlets, or to show a hidden thing again.
 - **follow_story**: the message itself says follow, track, keep me updated, updates on or keep an
@@ -124,9 +126,8 @@ Subject tie-breaks:
 ## Step 3: the id
 
 The **Skill index** above lists destinations only: the skills a route may land on. Not this router,
-not the topic guidelines (a background call reaches those, a route never does), and not the two
-`generic` preambles, which are concatenated ahead of a leaf and are never a destination. Every id
-in that index is a legal answer and nothing outside it is. `facts/interest` is the catch-all, so
+the topic guidelines or the two `generic` preambles. Every id in that index is a legal answer and
+nothing outside it is. `facts/interest` is the catch-all, so
 there is always one that fits.
 
 | Intent | Load |
@@ -137,6 +138,7 @@ there is always one that fits.
 | topic_request | `conversation/question` |
 | question | `conversation/question` |
 | about_mera | `conversation/about-mera` |
+| profile_setup | `conversation/profile-setup` |
 | feed_tuning | `conversation/feed-tuning` |
 | follow_story | `conversation/follow-story` |
 | chat | `conversation/question` |

@@ -10,8 +10,12 @@ exports.collapseRepeatedRungs = collapseRepeatedRungs;
 exports.currentHomeFact = currentHomeFact;
 exports.expandCombinedEntry = expandCombinedEntry;
 exports.isHomeEntry = isHomeEntry;
+exports.isHomeFact = isHomeFact;
 exports.placeRungs = placeRungs;
 exports.resolveDeleteTargets = resolveDeleteTargets;
+exports.sameHome = sameHome;
+exports.speaksOfCommuteNotHome = speaksOfCommuteNotHome;
+exports.statesHome = statesHome;
 exports.withExactKey = withExactKey;
 var _prose = require("./prose");
 var _factSubject = require("./fact-subject");
@@ -202,4 +206,54 @@ function currentHomeFact(facts, statement) {
 /** Distinct place rungs in a statement ("Porto, Porto, Portugal" is two). */
 function placeRungs(statement) {
   return new Set(statement.split(',').map(p => p.trim().toLowerCase()).filter(Boolean)).size;
+}
+
+/** The statement says where the user lives ("Lives in ...", "Moved to ..."),
+ *  as opposed to a commute, an office or a tenancy filed under a home key. */
+function statesHome(statement) {
+  return /^(?:lives|living|based|resides?|moved|relocated)\b/i.test((statement ?? '').trim());
+}
+
+/** A home fact on file: the home key, or a residence statement with no key. */
+function isHomeFact(fact) {
+  return !(0, _combinedFact.isCombinedOriginFact)(fact.attribute) && ((0, _factSubject.isLocationKey)(fact.attribute) || !fact.attribute && statesHome(fact.statement)) && !(0, _factSubject.isRelationalStatement)(fact.statement);
+}
+const BLOC_RUNG = /^(?:eu|european union|europe|asia|africa|americas?|north america|south america|oceania|middle east)$/i;
+function homeRungs(statement) {
+  return statement.replace(/^(?:lives|living|based|resides?|moved|relocated)\s+(?:in|to)\s+/i, '').split(',').map(r => r.trim().toLowerCase()).filter(r => r && !BLOC_RUNG.test(r));
+}
+
+/**
+ * The same home written again: "Lives in Amsterdam, North Holland,
+ * Netherlands, EU" beside "Lives in Amsterdam, North Holland, Netherlands",
+ * rungs reordered, or a region spelled another way. Each side's first rung is
+ * on the other side and the country agrees. A finer first rung ("Nieuw-West,
+ * Amsterdam") is a new home, not the same one, and so is a different region
+ * that shares no word ("Springfield, Illinois" against "Springfield, Massachusetts").
+ */
+function sameHome(a, b) {
+  const ra = homeRungs(a);
+  const rb = homeRungs(b);
+  if (ra.length === 0 || rb.length === 0) return false;
+  if (!rb.includes(ra[0]) || !ra.includes(rb[0])) return false;
+  if (ra.length > 1 && rb.length > 1 && ra[ra.length - 1] !== rb[rb.length - 1]) return false;
+  const middle = r => r.slice(1, -1).filter(x => x !== ra[0] && x !== rb[0]);
+  const ma = middle(ra);
+  const mb = middle(rb);
+  if (ma.length === 1 && mb.length === 1 && ma[0] !== mb[0]) {
+    const words = s => new Set(s.split(/[\s-]+/).filter(w => w.length > 2));
+    const wb = words(mb[0]);
+    if (![...words(ma[0])].some(w => wb.has(w))) return false;
+  }
+  return true;
+}
+
+/**
+ * The message speaks of getting to or working in a place and says nothing of
+ * living there ("I commute to Haarlem by train", "My office is in Amsterdam").
+ * shortcut: English words only; another language falls through to the statement the model wrote.
+ */
+function speaksOfCommuteNotHome(message) {
+  const t = message ?? '';
+  return /\b(?:commut\w*|office|workplace|work(?:s|ing)?\s+(?:in|at|from))\b/i.test(t) && !/\b(?:live[sd]?|living|mov(?:e|ed|ing)|relocat\w*|based|home)\b/i.test(t);
 }

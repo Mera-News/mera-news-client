@@ -8,7 +8,7 @@ when:
   - "trigger phrases: originally from / heritage / born in / expat from / diaspora / moved here from"
   - "the fact names BOTH an origin country and a current residence"
 outputs:
-  - "a JSON array of 2-to-5-word topic strings, at most 10, nothing before or after it"
+  - "a JSON array of 2-to-5-word topic strings, 10 to 20 of them, nothing before or after it"
   - "at least one topic from the diaspora shapes"
   - "origin rung, host rung, then the host bloc rung FIRST in the array when the fact carries both"
 examples:
@@ -21,6 +21,9 @@ examples:
   - "Philippines Ireland tax treaty"
   - "Ireland residence permit rules"
   - "Ireland qualification recognition"
+  - "Philippines dual citizenship rules"
+  - "Filipino community Ireland"
+  - "Ireland family reunification rules"
 ---
 
 The user LEFT the origin country. Everything here follows from that one fact.
@@ -40,7 +43,7 @@ entry rule changes, passport and consular services abroad, citizenship and overs
 remittance rules, double-tax treaties, customs and travel rules, property and inheritance rules for
 citizens abroad, diaspora voting rights, diaspora community news.
 
-Emit at most 10, and at least one from this list. Fewer is correct.
+Emit 10 to 20, and at least one from this list.
 
 ## When the fact carries origin AND residence
 Two rungs exist, and both are MANDATORY and come FIRST, in this order: one topic naming the origin
@@ -84,11 +87,11 @@ Fact: "Expat from the Philippines living in Dublin, Leinster, Ireland, Europe"
 Existing topics: none
 
 Origin and residence in one fact. The first three topics are the rungs in order: origin, host,
-then the host's bloc. The remaining six split roughly half and half. Nine here; the ceiling of 10
-is not a target.
+then the host's bloc. The remaining nine split roughly half and half. Twelve here, inside the 10 to 20
+band.
 
 ```json
-["Philippines overseas voting", "Ireland immigration law reform", "EU migration policy", "Philippines passport renewal abroad", "Philippines consular services Europe", "Philippines remittance rules", "Philippines Ireland tax treaty", "Ireland residence permit rules", "Ireland qualification recognition"]
+["Philippines overseas voting", "Ireland immigration law reform", "EU migration policy", "Philippines passport renewal abroad", "Philippines consular services Europe", "Philippines remittance rules", "Philippines Ireland tax treaty", "Ireland residence permit rules", "Ireland qualification recognition", "Philippines dual citizenship rules", "Filipino community Ireland", "Ireland family reunification rules"]
 ```
 
 Read the shapes, never the countries. A fact naming a different origin or a different host must

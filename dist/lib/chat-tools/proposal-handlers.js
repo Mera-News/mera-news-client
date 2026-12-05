@@ -366,7 +366,8 @@ async function executeProposalActions(allActions, options = {}) {
             // One feed sync for the whole call, after the loop.
             const outcome = await (0, _trackActions.trackStoryWithProposal)(action.subject, {
               label,
-              searchText
+              searchText,
+              labelLanguage: action.labelLanguage ?? null
             }, {
               syncFeed: false
             });

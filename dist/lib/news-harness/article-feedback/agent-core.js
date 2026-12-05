@@ -1197,7 +1197,7 @@ function decideProposeChanges(args, factIds, sanitizerContext = {}) {
  * The already-tracked guard lives in the RN adapter (it needs an async DB read);
  * this function assumes the caller decided a proposal is warranted.
  */
-function decideProposeTrack(args, subject) {
+function decideProposeTrack(args, subject, labelLanguage = null) {
   // Accept the structured `options` (label+search); tolerate a legacy `track`
   // string as a single lone option so an older model output still tracks.
   const rawOptions = Array.isArray(args.options) && args.options.length > 0 ? args.options : typeof args.track === 'string' && args.track.trim() ? [args.track] : [];
@@ -1212,7 +1212,8 @@ function decideProposeTrack(args, subject) {
     type: 'track_story',
     label: o.label,
     searchText: o.search,
-    subject
+    subject,
+    labelLanguage
   }));
   const chooseOne = actions.length >= 2;
   const proposal = {
@@ -1235,7 +1236,8 @@ function decideProposeTrack(args, subject) {
         chooseOne: true
       } : {}),
       options,
-      subject
+      subject,
+      labelLanguage
     },
     sideEffects: {
       proposal

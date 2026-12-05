@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.ORIGIN_KEY = exports.EXPAT_KEY = exports.COMBINED_ORIGIN_KEY = exports.CANONICAL_LOCATION_KEY = void 0;
+exports.SECONDARY_LOCATION_KEY = exports.ORIGIN_KEY = exports.GENERAL_INTEREST_KEY = exports.EXPAT_KEY = exports.COMBINED_ORIGIN_KEY = exports.CANONICAL_LOCATION_KEY = void 0;
 exports.countryOf = countryOf;
 exports.expatStatement = expatStatement;
 exports.isCombinedOriginFact = isCombinedOriginFact;
@@ -142,3 +142,9 @@ function threeFactsOf(statement, known = []) {
     residence: halves.residence
   };
 }
+
+/** A place the user goes to without living there (a commute, an office). */
+const SECONDARY_LOCATION_KEY = exports.SECONDARY_LOCATION_KEY = 'secondary_location: second home or frequent location';
+
+/** The questionnaire's fallback key. */
+const GENERAL_INTEREST_KEY = exports.GENERAL_INTEREST_KEY = 'topics: general interests';

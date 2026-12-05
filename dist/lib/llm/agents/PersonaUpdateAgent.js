@@ -59,7 +59,7 @@ class PersonaUpdateAgent {
   }
   async buildSystemPrompt(needsToolFormat) {
     const appLanguage = _appLanguageStore.useAppLanguageStore.getState().appLanguage;
-    const languageName = _supportedLanguages.SUPPORTED_LANGUAGES.find(l => l.code === appLanguage)?.name ?? 'English';
+    const languageName = (0, _supportedLanguages.promptLanguageName)(appLanguage);
     // Read ONCE, non-reactively, at turn-build time — so the whole turn
     // (prompt + tool payload) is built against one consistent snapshot of the
     // user's settings rather than re-reading a store that could change mid-turn.

@@ -109,6 +109,7 @@ async function trackStory(input) {
   const topicId = input.topicId?.trim() || null;
   const topicText = input.topicText?.trim() || null;
   const llmHeadline = input.llmHeadline?.trim() || null;
+  const labelLanguage = llmHeadline ? input.labelLanguage?.trim() || null : null;
   const initialSnapshot = input.initialSnapshot && input.initialSnapshot.articleId ? [input.initialSnapshot] : [];
   let created;
   await _index.default.write(async () => {
@@ -116,6 +117,7 @@ async function trackStory(input) {
       m.stableClusterId = stableClusterId;
       m.memberArticleIds = articleId ? [articleId] : [];
       m.llmHeadline = llmHeadline;
+      m.labelLanguage = labelLanguage;
       m.fallbackTitle = title;
       m.latestArticleId = articleId || null;
       m.originSurface = originSurface;
@@ -616,8 +618,8 @@ async function getTrackedStoryById(id) {
   }
 }
 
-/** Write the generated English headline for a story. No-op on blank. Never throws. */
-async function setLlmHeadline(id, headline) {
+/** Write a generated headline for a story, with the language it is written in. No-op on blank. Never throws. */
+async function setLlmHeadline(id, headline, labelLanguage = null) {
   const h = (headline ?? '').trim();
   if (!h) return;
   try {
@@ -625,6 +627,7 @@ async function setLlmHeadline(id, headline) {
     await _index.default.write(async () => {
       await record.update(m => {
         m.llmHeadline = h;
+        m.labelLanguage = labelLanguage;
       });
     });
   } catch (err) {

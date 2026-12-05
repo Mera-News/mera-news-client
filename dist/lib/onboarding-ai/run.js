@@ -22,11 +22,7 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 const OVERALL_TIMEOUT_MS = exports.OVERALL_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = exports.REQUEST_TIMEOUT_MS = 6_000;
 const HINT_TOKENS = 160;
-const REPLY_TOKENS = 400;
-function languageName(code) {
-  const find = c => _supportedLanguages.SUPPORTED_LANGUAGES.find(l => l.code === c)?.name;
-  return find(code) ?? find(code.split('-')[0]) ?? 'English';
-}
+const REPLY_TOKENS = 1000;
 
 /** The cloud reply is read loosely on the kind, which the caller maps to generic. */
 function cloudSchema(task) {
@@ -81,7 +77,7 @@ async function runTask(input, opts) {
       system,
       prompt,
       schema
-    } = (0, _prompts.buildOnboardingPrompt)(input, device ? 'device' : 'cloud', languageName(opts.language));
+    } = (0, _prompts.buildOnboardingPrompt)(input, device ? 'device' : 'cloud', (0, _supportedLanguages.promptLanguageName)(opts.language));
     const maxTokens = input.task === 'follow-hints' || input.task === 'fact-hints' ? HINT_TOKENS : REPLY_TOKENS;
     let value;
     if (device) {

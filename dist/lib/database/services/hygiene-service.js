@@ -590,7 +590,8 @@ async function applyFollowInsteadProposal(proposal) {
   const moving = (await activeTopicsOf(proposal)).filter(t => proposal.targetTopicIds.includes(t.id));
   const outcome = await (0, _trackActions.trackStoryWithProposal)(follow.subject, {
     label: follow.label,
-    searchText: follow.searchText
+    searchText: follow.searchText,
+    labelLanguage: 'en'
   }, {
     syncFeed: false,
     requireTopic: true

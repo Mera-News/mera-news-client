@@ -333,15 +333,10 @@ function computeFeedFunnel(input) {
       pin: _feedEntries.EMPTY_PIN,
       tail: [],
       show: 'all',
-      ready: true,
-      ctx: input.userCtx,
-      algo: input.algo
+      ctx: input.userCtx
     });
     layout = {
-      above: l.above.length,
-      below: l.below.length,
-      belowSeen: l.belowSeen,
-      terminal: l.terminal
+      picks: l.picks
     };
   }
   return {

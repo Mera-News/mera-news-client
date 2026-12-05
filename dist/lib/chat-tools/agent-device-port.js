@@ -648,9 +648,7 @@ const appIsEnglish = () => ((0, _languageCodes.canonicalizeLanguageCode)(_appLan
  * Hindi app who types English, or whose question loads a skill, gets English.
  */
 function appLanguageName() {
-  const code = (0, _languageCodes.canonicalizeLanguageCode)(_appLanguageStore.useAppLanguageStore.getState().appLanguage) ?? 'en';
-  const match = _supportedLanguages.SUPPORTED_LANGUAGES.find(l => l.code === code) ?? _supportedLanguages.SUPPORTED_LANGUAGES.find(l => l.code === code.split('-')[0]);
-  return match?.name ?? 'English';
+  return (0, _supportedLanguages.promptLanguageName)(_appLanguageStore.useAppLanguageStore.getState().appLanguage);
 }
 
 /**

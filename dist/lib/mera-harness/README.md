@@ -123,5 +123,5 @@ and with no chain the set is empty, which inflates similarity — measured, the 
 score 0.25 and 0.667, both safely under 0.75. **At 0.6 the second pair dies and it is a legitimate
 ladder rung**, so lowering the threshold means re-deriving those numbers first. A test pins both.
 
-**`MAX_TOPICS_PER_FACT = 12`** is a safety valve, not a target. The count per fact kind lives in the
+**`MAX_TOPICS_PER_FACT = 20`** is the cap and `MIN_TOPICS_PER_FACT = 10` the floor the prompt asks for (owner). The count per fact kind lives in the
 skill body, and there is **no per-persona ceiling**.

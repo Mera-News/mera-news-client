@@ -337,7 +337,8 @@ function deriveTrackProposal(toolCall) {
     type: 'track_story',
     label: o.label,
     searchText: o.search,
-    subject
+    subject,
+    labelLanguage: typeof result?.labelLanguage === 'string' ? result.labelLanguage : null
   }));
   return {
     id: echoedId ?? toolCall.id,

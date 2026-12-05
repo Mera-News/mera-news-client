@@ -31,8 +31,7 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 // flows read it, and one structured call sized to the engine's window.
 
 function appLanguageName() {
-  const code = _appLanguageStore.useAppLanguageStore.getState().appLanguage;
-  return _supportedLanguages.SUPPORTED_LANGUAGES.find(l => l.code === code)?.name ?? 'English';
+  return (0, _supportedLanguages.promptLanguageName)(_appLanguageStore.useAppLanguageStore.getState().appLanguage);
 }
 
 /** The thread as plain turns. Hidden turns stay: the model must read them. */
@@ -104,6 +103,7 @@ function moreTrackOptions(req, opts, articleTitle) {
     shown: req.shown,
     room: req.room,
     subject: req.subject,
+    labelLanguage: _appLanguageStore.useAppLanguageStore.getState().appLanguage,
     articleTitle
   }, kevPorts(opts));
 }

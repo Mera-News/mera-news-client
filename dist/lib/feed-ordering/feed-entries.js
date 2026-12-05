@@ -3,14 +3,14 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.STALE_TWO_BAND_HOURS = exports.STALE_ONE_BAND_HOURS = exports.PIN_SLACK = exports.INITIAL_VISIBLE_FLOOR = exports.EMPTY_PIN = void 0;
+exports.PIN_SLACK = exports.INITIAL_VISIBLE_FLOOR = exports.FEED_FRESHNESS_HALF_LIFE_HOURS = exports.EMPTY_PIN = void 0;
 exports.arrivalFloor = arrivalFloor;
 exports.arrivedAtOf = arrivedAtOf;
 exports.countUnviewed = countUnviewed;
 exports.deriveLastLeftAt = deriveLastLeftAt;
-exports.effectiveBand = effectiveBand;
 exports.extendPin = extendPin;
 exports.extendPinnedIds = extendPinnedIds;
+exports.freshnessScore = freshnessScore;
 exports.isAwaitingNote = isAwaitingNote;
 exports.isNewCard = isNewCard;
 exports.isViewedEntry = isViewedEntry;
@@ -23,12 +23,10 @@ Object.defineProperty(exports, "relevanceBandRank", {
 });
 exports.seenTierOfEntry = seenTierOfEntry;
 exports.sortFeedEntries = sortFeedEntries;
-exports.stalenessBandPenalty = stalenessBandPenalty;
 var _priorityOrder = require("./priority-order");
 var _notePendingMode = require("./note-pending-mode");
 var _articleSuggestionStatus = require("../database/article-suggestion-status");
 var _publicationTags = require("./publication-tags");
-var _feedListSelector = require("../stores/feed-list-selector");
 var _notReadTail = require("./not-read-tail");
 // feed-entries — pure display-ORDER for the Feed tab (RN-free, unit-tested).
 //
@@ -37,7 +35,7 @@ var _notReadTail = require("./not-read-tail");
 // into a static prefix plus a re-ranking remainder:
 //
 //   [ PINNED PREFIX — what the user has already read past, in reading order ]
-//   [ tier 0 unseen — high → med → low; new arrivals land here ]
+//   [ tier 0 unseen — priority × freshness; new arrivals land here ]
 //   [ tier 1 seen but not opened ]
 //   [ tier 2 opened ]
 //
@@ -56,13 +54,13 @@ var _notReadTail = require("./not-read-tail");
 // article would be pre-sunk merely because the user read a DIFFERENT article in
 // the same story up to 30 days ago.
 //
-// Within tier 0 a stale story is DEMOTED a band or two by age, and a story whose
-// card is still waiting for its note sinks below every band — see the staleness
-// and pending-note blocks below, the two places this module knowingly departs
-// from the shared banding rule.
+// Within tier 0 a story sorts by priority × freshness, and a story whose card
+// is still waiting for its note sinks below the rest; see the freshness and
+// pending-note blocks below, the two places this module knowingly departs from
+// the shared banding rule.
 //
 // STABILITY: the screen feeds this a SNAPSHOT of card state (and the clock the
-// staleness reads) refreshed at exactly two moments — pull-to-refresh and a
+// freshness reads) refreshed at exactly two moments — pull-to-refresh and a
 // session resume — so nothing re-ranks under the reader mid-session. Within a
 // band the incoming order wins (`idx` is the final tie-break), which is what
 // keeps the store's insert-only prepend meaningful: a new arrival lands at the
@@ -141,25 +139,20 @@ function arrivalFloor(renderedIds, onScreen) {
 /** `resetSession` sets this. */
 const EMPTY_PIN = exports.EMPTY_PIN = {
   ids: [],
-  closed: false,
-  belowIds: []
+  closed: false
 };
 
-/** `extendPinnedIds` plus the close rule. `sorted` is the rendered ABOVE-fold
- *  picks (`FeedLayout.above`); `renderedAfterPicks` is how many rows render
- *  after them (`FeedLayout.renderedAfterPicks`: 1 for the fold card, else the
- *  rows after the picks). `belowIds` (`FeedLayout.below`) freezes as the folded
- *  set at the moment the pin closes. Monotonic: a closed pin stays closed; an
- *  unchanged pin returns `prev` by identity. */
-function extendPin(prev, sorted, deepestSeenId, floor, renderedAfterPicks, belowIds = []) {
+/** `extendPinnedIds` plus the close rule. `sorted` is the rendered picks
+ *  (`FeedLayout.above`); `renderedAfterPicks` is how many rows render after
+ *  them (`FeedLayout.renderedAfterPicks`). Monotonic: a closed pin stays
+ *  closed; an unchanged pin returns `prev` by identity. */
+function extendPin(prev, sorted, deepestSeenId, floor, renderedAfterPicks) {
   const ids = extendPinnedIds(prev.ids, sorted, deepestSeenId, floor);
   const closed = prev.closed || renderedAfterPicks > 0 && floor > sorted.length;
   if (ids === prev.ids && closed === prev.closed) return prev;
   return {
-    ...prev,
     ids,
-    closed,
-    belowIds: prev.closed ? prev.belowIds : closed ? [...belowIds] : []
+    closed
   };
 }
 
@@ -195,67 +188,33 @@ function seenTierOfEntry(item, cardStates, openedArticleIds) {
   return (0, _priorityOrder.seenTierOf)(item.id, item.suggestion.articleId, cardStates, openedArticleIds);
 }
 
-// ── Staleness demotion (Feed only) ─────────────────────────────────────────
+// ── Freshness × priority (Feed only) ───────────────────────────────────────
 //
-// THE PROBLEM: the display sort has no recency term at all. Its keys are
-// tier → band → incoming index, and `band` comes from the SCORED relevance, not
-// from the composite `feedScore` that carries the recency decay. So a 30-hour-old
-// high-band story outranks a 2-hour-old medium-band one indefinitely, until it is
-// seen — which is exactly "articles from a day ago keep popping up above today's
-// news".
+// Inside the UNSEEN tier a row sorts by its priority times its freshness:
+// `rankedRelevance × 2^(−ageHours / FEED_FRESHNESS_HALF_LIFE_HOURS)`. A fresh
+// Medium outranks a day-old High, and a story kept past 48h (an unread High,
+// up to IMPORTANT_KEEP_MS) sinks to the bottom of the unseen stories instead
+// of leading them. An Emergency leads at any age. Seen and opened rows keep
+// the band-then-incoming order: they are the reader's own history.
 //
-// THE RULE: a stale UNSEEN story drops a band (12h+) or two (24h+). It is a
-// demotion, never a filter — nothing is hidden, and a big enough story still
-// outranks small fresh ones because it starts several bands higher.
-//
-// THE NUMBERS are derived, not picked: `FEED_HALF_LIFE_HOURS` is 6, so 12h is two
-// half-lives (the recency term has decayed ~75%) and 24h is four (~94%). Those
-// are the same decay the composite score already encodes, quantised into the band
-// space the display sort actually uses. `FEED_WINDOW_MS` (48h) is the outer bound,
-// so two steps is the most that can ever be useful.
-//
-// TIER 0 ONLY. Tiers 1 and 2 are history — the user's own reading order — and
-// re-ranking them by age would scramble the timeline they just built.
-//
-// MEDIUM AND LOW ONLY. An unread High or Emergency is never demoted: it is
-// what the reader must not miss, and the data area keeps it up to 7 days.
-//
-// TRADE-OFF, accepted deliberately: this breaks the band-monotonicity that
-// `relevanceBandRank`'s docstring protects, so a "High" chip can now render below
-// a "Medium" one. That invariant exists so the user never sees a contradiction;
-// the mitigation is that every card already prints its age (ArticleMetaRow →
-// formatTimeAgo, off the same `firstPubDate` used here), so "High · 1d ago" under
-// "Med · 2h ago" reads as intentional. This lives in the FEED's projection and is
-// deliberately NOT in the shared `relevanceBandRank` — the Dashboard's chip-order
-// guarantee is untouched.
+// The band no longer decides unseen order, so a "High" chip can render below
+// a "Medium" one; every card prints its age (`formatTimeAgo`, off the same
+// `firstPubDate` used here), so "High · 1d ago" under "Med · 2h ago" reads as
+// intended. This lives in the Feed's projection only: the Dashboard's
+// chip-order guarantee is untouched.
 
-/** Age (h) at which an unseen story drops one band — two `FEED_HALF_LIFE_HOURS`. */
-const STALE_ONE_BAND_HOURS = exports.STALE_ONE_BAND_HOURS = _feedListSelector.FEED_HALF_LIFE_HOURS * 2;
-/** Age (h) at which it drops two — four half-lives. */
-const STALE_TWO_BAND_HOURS = exports.STALE_TWO_BAND_HOURS = _feedListSelector.FEED_HALF_LIFE_HOURS * 4;
-
-/** Bands of demotion for an unseen story of this age. 0, 1, or 2. */
-function stalenessBandPenalty(ageHours) {
-  // NaN/Infinity ⇒ no penalty. See `ageHoursOf` for why this direction.
-  if (!Number.isFinite(ageHours)) return 0;
-  if (ageHours >= STALE_TWO_BAND_HOURS) return 2;
-  if (ageHours >= STALE_ONE_BAND_HOURS) return 1;
-  return 0;
-}
+/** Hours for an unseen story's sort score to halve. */
+const FEED_FRESHNESS_HALF_LIFE_HOURS = exports.FEED_FRESHNESS_HALF_LIFE_HOURS = 12;
 
 /**
  * Hours between the story's publication and `nowMs`. Reads `firstPubDate` then
- * `createdAt` — the same fallback chain the CARD uses for its age label
- * (ArticleSuggestionCard → ArticleMetaRow), so the demotion can never disagree
- * with the age the user is looking at.
+ * `createdAt`, the same fallback chain the card's age label uses, so the sort
+ * can never disagree with the age the reader sees.
  *
- * If neither parses, returns NaN and the row is NOT demoted. This is the
+ * If neither parses, returns NaN and the row does NOT decay. This is the
  * opposite of `feedScore`'s `ageHoursOf`, which treats an unparseable date as
- * infinitely old — deliberately, because the two are opposite mechanics. There,
- * an unknown date must not earn a freshness BONUS; here it must not incur a
- * PENALTY. A missing timestamp is a data defect, and a data defect must not
- * quietly bury a story the user would otherwise have seen. Same "degrade toward
- * showing more, never toward hiding" rule as `parseCardState`.
+ * infinitely old: there an unknown date must not earn a freshness bonus; here
+ * a data defect must not bury a story the reader would otherwise have seen.
  */
 function ageHoursOf(item, nowMs) {
   const raw = item.suggestion.firstPubDate || item.suggestion.createdAt;
@@ -264,40 +223,32 @@ function ageHoursOf(item, nowMs) {
   return Math.max(0, nowMs - t) / 3_600_000;
 }
 
-/** A row's relevance band with the publication tags, before any staleness. */
+/** A row's relevance band with the publication tags. */
 function baseBand(item, ctx) {
-  // The publication tags weigh the SORT band only (publication-tags.ts).
+  // The publication tags weigh the SORT only (publication-tags.ts).
   return (0, _priorityOrder.relevanceBandRank)((0, _publicationTags.rankedRelevance)(item.suggestion.relevance ?? 0, item.suggestion, ctx));
 }
 
-/**
- * The band a Feed row actually sorts in: its relevance band, plus the staleness
- * demotion when the row is unseen.
- *
- * An unread High or Emergency keeps its band whatever its age, unless
- * `highSinks`, which demotes an unseen High like Medium and Low; Emergency
- * never moves. Every band clamps at 4, the existing bottom band, so no new
- * band value is introduced.
- */
-function effectiveBand(item, tier, nowMs, ctx = null, highSinks = false) {
-  const base = baseBand(item, ctx);
-  if (tier !== 0 || base <= (highSinks ? 0 : 1)) return base;
-  return Math.min(4, base + stalenessBandPenalty(ageHoursOf(item, nowMs)));
+/** Priority × freshness: the score an unseen row sorts by, higher first. */
+function freshnessScore(item, nowMs, ctx = null) {
+  const priority = (0, _publicationTags.rankedRelevance)(item.suggestion.relevance ?? 0, item.suggestion, ctx);
+  const age = ageHoursOf(item, nowMs);
+  return Number.isFinite(age) ? priority * Math.pow(2, -age / FEED_FRESHNESS_HALF_LIFE_HOURS) : priority;
 }
 
 // ── Pending-note sink (Feed only) ──────────────────────────────────────────
 //
 // The Feed shows scored rows whose note is still being written. An UNSEEN card
-// with no note sorts below every band (owner): its band plus
-// `PENDING_BAND_OFFSET`, so it lands after the Low cards but above the seen
-// tiers, and pending cards keep relevance order among themselves. The fold
-// (`layoutFeed`) splits on the band WITHOUT this offset, so a pending card ends
-// up at the end of the unseen cards on its own side of the fold. Once the note
-// lands the list re-sorts and the card rises to its own band, below the pinned
-// prefix like any other move. Tier 0 only, same reason as staleness.
+// with no note sorts below every unseen card that has one (owner): it lands
+// after them but above the seen tiers, and pending cards keep freshness order
+// among themselves. Once the note lands the list re-sorts and the card rises,
+// below the pinned prefix like any other move. Tier 0 only.
 
-/** Added to an unseen pending row's band; one past the bottom band (4). */
-const PENDING_BAND_OFFSET = 5;
+/** Unseen sort groups: an Emergency first, then every other row with a note,
+ *  then the rows still waiting for one. */
+const EMERGENCY_GROUP = 0;
+const SCORED_GROUP = 1;
+const PENDING_GROUP = 5;
 
 /**
  * True when a row's note is pending (`reason_pending` with no note), whether
@@ -310,15 +261,31 @@ function isAwaitingNote(s) {
 }
 
 /** Project a Feed row onto the shared ordering facts. */
-function feedPriorityFacts(item, cardStates, openedArticleIds, nowMs, awaitingNote, ctx = null, highSinks = false) {
+function feedPriorityFacts(item, cardStates, openedArticleIds, nowMs, awaitingNote, ctx = null) {
   const tier = seenTierOfEntry(item, cardStates, openedArticleIds);
-  const band = effectiveBand(item, tier, nowMs, ctx, highSinks);
-  return {
+  const band = baseBand(item, ctx);
+  const facts = {
     relevance: item.suggestion.relevance ?? 0,
-    // Both are supplied and cannot disagree — `isViewedEntry` IS `tier > 0`.
     viewed: tier > 0,
-    tier,
-    band: tier === 0 && awaitingNote(item) ? PENDING_BAND_OFFSET + band : band
+    tier
+  };
+  if (tier !== 0) return {
+    ...facts,
+    band
+  };
+  if (awaitingNote(item)) return {
+    ...facts,
+    band: PENDING_GROUP,
+    score: freshnessScore(item, nowMs, ctx)
+  };
+  if (band === 0) return {
+    ...facts,
+    band: EMERGENCY_GROUP
+  };
+  return {
+    ...facts,
+    band: SCORED_GROUP,
+    score: freshnessScore(item, nowMs, ctx)
   };
 }
 
@@ -328,17 +295,16 @@ const representativeAwaitingNote = it => isAwaitingNote(it.suggestion);
 
 /**
  * Order the feed: a STATIC PINNED PREFIX (everything the user has already read
- * past this session, in the exact order they read it), then the DYNAMIC region —
- * unviewed first by relevance band high → low, then viewed. Ties inside a band
- * keep the incoming `data` order, i.e. the store's insert-only order, so
- * newly-prepended arrivals sit at the top of their band and nothing shuffles
- * between refreshes.
+ * past this session, in the exact order they read it), then the DYNAMIC region:
+ * unseen by priority × freshness, then seen, then opened. Ties keep the
+ * incoming `data` order, i.e. the store's insert-only order, so nothing
+ * shuffles between refreshes.
  *
  * The pinned prefix is what makes the store's `unshift` safe: a brand-new item
  * is never in `pinnedIds`, so it lands in the dynamic region and can only render
  * at an index >= `pinnedCount`. Nothing is ever inserted above the reader.
  *
- * `pinnedIds` ORDER drives the output — the rows are looked up by id rather than
+ * `pinnedIds` ORDER drives the output: the rows are looked up by id rather than
  * filtered out of `data`, because filtering would silently re-derive the order
  * from `data` and lose the reading order, which is the entire point.
  *
@@ -351,11 +317,10 @@ const representativeAwaitingNote = it => isAwaitingNote(it.suggestion);
  * `pinnedIds` reproduces the pre-pin ordering exactly.
  */
 function sortFeedEntries(data, cardStates, openedArticleIds, pinnedIds = [], nowMs = Date.now(), awaitingNote = representativeAwaitingNote,
-/** The session's ranking context: publication tags weigh the band, and a
+/** The session's ranking context: publication tags weigh the sort, and a
  *  muted publication's rows leave the list (pinned ones included). */
 ctx = null, /** `FeedPin.closed`: render the pinned rows only; arrivals wait for the next session. */
-closed = false, /** An unseen High sinks with age too (`effectiveBand`). */
-highSinks = false) {
+closed = false) {
   if (ctx?.publicationMultipliers) {
     data = data.filter(it => !(0, _publicationTags.isMutedPublication)(it.suggestion.publication_name, ctx));
   }
@@ -363,7 +328,7 @@ highSinks = false) {
     rows: [],
     pinnedCount: 0
   };
-  const facts = it => feedPriorityFacts(it, cardStates, openedArticleIds, nowMs, awaitingNote, ctx, highSinks);
+  const facts = it => feedPriorityFacts(it, cardStates, openedArticleIds, nowMs, awaitingNote, ctx);
   if (pinnedIds.length === 0) {
     return closed ? {
       rows: [],
@@ -393,28 +358,13 @@ highSinks = false) {
   };
 }
 
-// ── The fold ──────────────────────────────────────────────────────
+// ── Layout ──────────────────────────────────────────────────────────────────
 //
-// Medium and up render above the fold, Low below it, one tap ("Show them")
-// away. The fold is a STABLE PARTITION of the sorted list by the band a row
-// sorts in (`effectiveBand`, so a stale unseen Medium folds), across all tiers:
-// seen High and Medium stay above it. A pinned row stays above whatever its band
-// does later, because the reader has seen it there. A High or Emergency never
-// folds for its band. `FeedAlgo` changes two of these: `mediumStaysAbove` folds
-// on the band before staleness (an old Medium stays above while it still sorts
-// below fresher ones), and `seenBelowFold` sends every unpinned seen row behind
-// the fold, where it trails the unseen Low by the sort's tier order.
-//
-// No row is ever a non-story: the rows below the fold render after the picks,
-// always open (owner: no "Show them" card), and the "Good to know" label rides
-// the divider slot of the first one (`foldIndex`). They wait for the session's
-// first run, then the not-read tail follows them (`below` holds scored stories
-// only). 'unread' and 'discarded' never fold.
+// One list: every pick in sort order, Low included, then the not-read tail.
+// A closed pin renders the pinned picks only and counts the rest as held.
 
-/** The footer: Mera still reading the session's first run, or the end card. */
-
-/** Lay the Feed out: sort (`sortFeedEntries`), split at the fold, apply the
- *  closed pin and the Show filter. Pure. */
+/** Lay the Feed out: sort (`sortFeedEntries`), apply the closed pin and the
+ *  Show filter. Pure. */
 function layoutFeed(input) {
   const {
     cardStates,
@@ -422,87 +372,44 @@ function layoutFeed(input) {
     nowMs,
     pin,
     tail,
-    show,
-    ready
+    show
   } = input;
   const ctx = input.ctx ?? null;
   const awaiting = input.awaitingNote ?? representativeAwaitingNote;
-  const algo = input.algo ?? {};
-  const highSinks = algo.highSinks ?? false;
-  const tierOf = it => seenTierOfEntry(it, cardStates, openedArticleIds);
-  // The fold's "seen" is opened or tapped (owner). A card only scrolled past keeps its place:
-  // dwell marks most of a feed `skipped`, and folding those emptied the Feed.
-  const seenForFold = it => tierOf(it) === 2 || cardStates[it.id]?.state === 'viewed';
-  // Unclosed so every row comes back: the closed pin is applied here, with the
-  // frozen folded set beside it.
+  // Unclosed so every row comes back: the closed pin is applied here.
   const {
     rows: sorted
-  } = sortFeedEntries(input.data, cardStates, openedArticleIds, pin.ids, nowMs, awaiting, ctx, false, highSinks);
+  } = sortFeedEntries(input.data, cardStates, openedArticleIds, pin.ids, nowMs, awaiting, ctx);
   const pinned = new Set(pin.ids);
-  const frozenBelow = new Set(pin.belowIds);
-  const above = [];
-  const below = [];
-  let heldCount = 0;
-  for (const it of sorted) {
-    if (pin.closed) {
-      if (frozenBelow.has(it.id)) below.push(it);else if (pinned.has(it.id)) above.push(it);else heldCount += 1;
-      continue;
-    }
-    const tier = tierOf(it);
-    const b = baseBand(it, ctx);
-    const foldBand = algo.mediumStaysAbove || b <= 1 ? b : effectiveBand(it, tier, nowMs, ctx, highSinks);
-    if (pinned.has(it.id) || !(algo.seenBelowFold && seenForFold(it)) && (0, _priorityOrder.isAboveFold)(foldBand)) above.push(it);else below.push(it);
-  }
-  // Seen rows trail the unseen ones in `below`: the sort orders tier first.
-  const firstSeen = below.findIndex(seenForFold);
-  const belowSeen = below.filter(seenForFold).length;
-  const base = {
-    above,
-    below,
-    heldCount,
-    foldIndex: null,
-    belowSeen,
-    seenIndex: null
-  };
+  const above = pin.closed ? sorted.filter(it => pinned.has(it.id)) : sorted;
+  const heldCount = sorted.length - above.length;
   if (show !== 'all' && show !== 'picks') {
     const {
       rows
     } = (0, _notReadTail.applyFeedShow)(above, tail, show, input.discarded);
     return {
-      ...base,
       rows,
       picks: 0,
-      terminal: 'end',
+      above,
+      heldCount,
       renderedAfterPicks: 0
     };
   }
   const tailShown = show === 'all' ? tail : [];
-  // The reading line never closes the pin: picks keep arriving in the first run.
-  if (!ready) return {
-    ...base,
-    rows: above,
-    picks: above.length,
-    terminal: 'reading',
-    renderedAfterPicks: 0
-  };
-  const picks = [...above, ...below];
   return {
-    ...base,
-    rows: [...picks, ...tailShown],
-    picks: picks.length,
-    foldIndex: below.length > 0 ? above.length : null,
-    seenIndex: firstSeen < 0 ? null : above.length + firstSeen,
-    terminal: 'end',
-    // `extendPin`'s `sorted` is `above`: the folded rows and the tail render after it.
-    renderedAfterPicks: below.length + tailShown.length
+    rows: [...above, ...tailShown],
+    picks: above.length,
+    above,
+    heldCount,
+    renderedAfterPicks: tailShown.length
   };
 }
 
 /** How many rows at the head of a sorted list are unviewed. The boundary is no
  *  longer rendered, but the funnel diagnostic still reports the split. */
 function countUnviewed(data, cardStates, openedArticleIds) {
-  // Staleness never changes the TIER, only the band, so the clock is irrelevant
-  // to this count — pass a fixed value rather than letting it drift.
+  // Freshness never changes the TIER, so the clock is irrelevant to this
+  // count: pass a fixed value rather than letting it drift.
   return (0, _priorityOrder.countUnviewedBy)(data, it => feedPriorityFacts(it, cardStates, openedArticleIds, 0, representativeAwaitingNote));
 }
 

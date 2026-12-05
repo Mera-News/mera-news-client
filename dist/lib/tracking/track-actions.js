@@ -141,6 +141,9 @@ async function trackStoryWithProposalLocal(subject, scope, opts = {}) {
     topicId,
     topicText: searchText,
     llmHeadline: label || searchText,
+    // The caller says what language the label is in (captured when it was staged); the searchText
+    // fallback is always English.
+    labelLanguage: label ? scope.labelLanguage ?? null : 'en',
     initialSnapshot: {
       ...snapshotFromSubject(subject),
       titleOriginal: row?.title_original || undefined,

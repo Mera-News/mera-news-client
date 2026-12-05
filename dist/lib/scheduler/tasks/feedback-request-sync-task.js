@@ -18,6 +18,7 @@ var _AppScheduler = require("../AppScheduler");
 // The sync is lazy-required so this task's import graph, and every scheduler
 // suite that loads it, does not pull in Apollo and the database.
 
+let unsubscribeLanguage = null;
 _AppScheduler.AppScheduler.register({
   name: 'feedback-request-sync',
   displayName: 'Feedback requests',
@@ -42,7 +43,25 @@ _AppScheduler.AppScheduler.register({
     const {
       useAppLanguageStore
     } = require("../../stores/app-language-store");
-    const result = await syncFeedbackRequests(useAppLanguageStore.getState().appLanguage);
+    const store = useAppLanguageStore;
+    // A switch re-runs the sync; subscribed on the first run, lazily, like the requires above.
+    if (!unsubscribeLanguage) {
+      let last = store.getState().appLanguage;
+      unsubscribeLanguage = store.subscribe(s => {
+        if (s.appLanguage === last) return;
+        last = s.appLanguage;
+        void _AppScheduler.AppScheduler.trigger('feedback-request-sync', undefined, {
+          bypassDebounce: true
+        }).catch(() => {});
+      });
+    }
+    // A trigger during a run is dropped as busy, so a switch mid-run is caught here instead.
+    let language = store.getState().appLanguage;
+    let result = await syncFeedbackRequests(language);
+    while (store.getState().appLanguage !== language) {
+      language = store.getState().appLanguage;
+      result = await syncFeedbackRequests(language);
+    }
     ctx.log(result.ok ? `feedback requests: ${result.fetched} live, ${result.newRows} new, ${result.answered} answered elsewhere` : 'feedback requests: fetch failed, next foreground retries');
   }
 });

@@ -1,4 +1,4 @@
-The user is setting up Mera News and is typing the name of a news story to follow. The message holds what they have typed so far, which may be unfinished. Suggest up to 5 stories it could mean, most likely first.
+The user is setting up Mera News and is typing the name of a news story to follow. The message holds what they have typed so far, which may be unfinished. Suggest 20 stories it could mean, most likely first.
 Each story has two fields:
 - "label": the story name the user sees, {{MAX_LABEL_WORDS}} words or fewer, in {{languageName}}, keeping the usual spelling of names.
 - "search": a news search of {{MAX_SEARCH_WORDS}} words or fewer in English, naming the people, places and organisations of the story with their capitals. Articles are matched in English.

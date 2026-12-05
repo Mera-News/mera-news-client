@@ -3,9 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.FOLD_BAND = void 0;
 exports.countUnviewedBy = countUnviewedBy;
-exports.isAboveFold = isAboveFold;
 exports.isViewedArticle = isViewedArticle;
 exports.relevanceBandRank = relevanceBandRank;
 exports.seenTierOf = seenTierOf;
@@ -86,16 +84,6 @@ function relevanceBandRank(relevance) {
 }
 
 /**
- * The Feed's fold: Medium and up render above it, Low below, one tap away.
- * A rank on the same LOWER-first scale as `relevanceBandRank`. The Feed applies
- * it to the band a row SORTS in (`effectiveBand`), so a stale Medium folds.
- */
-const FOLD_BAND = exports.FOLD_BAND = 4 - (0, _ownership.bandRank)('MEDIUM');
-function isAboveFold(band) {
-  return band <= FOLD_BAND;
-}
-
-/**
  * The single "has the user seen this?" predicate.
  *
  * Two signals, deliberately equivalent for display: an explicit OPEN (tap,
@@ -142,10 +130,10 @@ function seenTierOf(cardStateKey, articleId, cardStates, openedArticleIds) {
 /**
  * Order a list by the shared rule. Returns a NEW array; never mutates `items`.
  *
- * Ties inside a band keep the INCOMING order (an explicit index tie-break rather
- * than leaning on sort stability, because that ordering is load-bearing): on the
- * Feed it preserves the store's insert-only prepend, so a fresh arrival lands at
- * the top of its own band rather than the top of the whole list.
+ * Inside a band a higher `score` sorts first; ties keep the INCOMING order (an
+ * explicit index tie-break rather than leaning on sort stability, because that
+ * ordering is load-bearing): on the Feed it preserves the store's insert-only
+ * prepend, so an arrival with an equal score lands above the older one.
  */
 function sortByPriority(items, project) {
   return items.map((item, idx) => {
@@ -157,9 +145,10 @@ function sortByPriority(items, project) {
       item,
       idx,
       tier,
-      band: f.band ?? relevanceBandRank(f.relevance)
+      band: f.band ?? relevanceBandRank(f.relevance),
+      score: f.score ?? 0
     };
-  }).sort((a, b) => a.tier - b.tier || a.band - b.band || a.idx - b.idx).map(d => d.item);
+  }).sort((a, b) => a.tier - b.tier || a.band - b.band || b.score - a.score || a.idx - b.idx).map(d => d.item);
 }
 
 /** How many rows at the head of a priority-sorted list are unviewed. */

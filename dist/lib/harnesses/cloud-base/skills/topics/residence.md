@@ -8,7 +8,7 @@ when:
   - "signal: the statement opens with Lives in / Moved to / Based in / Studies in"
   - "the fact's attribute key is location: neighborhood/area, city, and country"
 outputs:
-  - "a JSON array of 2-to-5-word topic strings, at most 20, nothing before or after it"
+  - "a JSON array of 2-to-5-word topic strings, 10 to 20 of them, nothing before or after it"
   - "one topic per rung the fact names, FIRST in the array, in rung order, before anything else"
   - "one SAFETY topic at the place the user actually lives, always"
   - "[] when the fact names no place to ladder"
@@ -24,17 +24,16 @@ examples:
   - "Spain rail strikes"
   - "Spain energy prices"
   - "Schengen entry rules"
+  - "Catalonia housing law"
 ---
 
 The fact is the user's own residence. Its place chain is the spine of the output.
 
 ## How many
 Count the rungs the fact statement **actually carries**, not the rungs it could have had: a
-statement is built only from what the place lookup returned. Emit at most four topics per rung and
-never more than 20 in total, so a two-rung fact earns at most eight and a five-rung chain up to 20.
-
-Residence ladders further than any other fact, so its ceiling is the highest here. It is still a
-ceiling: a two-rung fact does not reach twenty by padding.
+statement is built only from what the place lookup returned. Emit 10 to 20 topics in total. A fact
+with few rungs reaches ten with more facets of the places it does name: housing, schools,
+healthcare, local politics, events, weather.
 
 Never invent a rung to widen the budget: a topic aimed at a rung the fact does not name retrieves
 news about a place the user never mentioned.
@@ -91,15 +90,15 @@ A country other than the fact's own country and its bloc. Every prohibition abov
 Fact: "Lives in Gràcia, Barcelona, Catalonia, Spain, Europe"
 Existing topics: "Spain healthcare reform"
 
-Five rungs, so up to 20, at most four per rung. The first five are the chain, in order, bloc
+Five rungs. The first five are the chain, in order, bloc
 included. Then the mandatory safety topic, the daily round and further rung topics. "Spain
 healthcare reform" is excluded, so no healthcare topic repeats it.
 
 ```json
-["Gràcia neighbourhood news", "Barcelona news", "Catalonia regional politics", "Spain immigration policy", "EU housing regulation", "Gràcia street safety", "Gràcia housing pressure", "Barcelona metro disruptions", "Spain rail strikes", "Spain energy prices", "Schengen entry rules"]
+["Gràcia neighbourhood news", "Barcelona news", "Catalonia regional politics", "Spain immigration policy", "EU housing regulation", "Gràcia street safety", "Gràcia housing pressure", "Barcelona metro disruptions", "Spain rail strikes", "Spain energy prices", "Schengen entry rules", "Catalonia housing law"]
 ```
 
-Eleven, not twenty: the ceiling is what the chain can carry, never a quota to fill.
+Twelve: the chain, safety and the daily round, with room under twenty for more.
 
 Read the shapes, not the places. A fact naming a different country must produce none of these
 strings.

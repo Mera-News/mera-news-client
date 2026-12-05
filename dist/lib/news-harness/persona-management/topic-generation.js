@@ -16,6 +16,7 @@ exports.splitCount = splitCount;
 var _prompts = require("../prompts/prompts");
 var _normalizeKey = require("../../algorithms/normalize-key");
 var _questionnaireData = require("../prompts/questionnaire-data");
+var _factPlaces = require("./fact-places");
 var _config = require("../core/config");
 var _ports = require("../core/ports");
 // news-harness — pure topic-generation builders + a port-based batch flow.
@@ -94,12 +95,11 @@ function buildCloudBatchCallsForFact(inputs, idPrefix, systemPrompts = {
   // at 8-10s each. Thinking off is 0.8-1.0s with a valid answer every time.
   //
   // Do NOT re-enable this without a fresh A/B. The contamination it was meant to fix
-  // ("Amsterdam cricket festival music tech") is handled elsewhere: the ceiling
-  // wording below plus the entity cap and negative examples in the system
+  // ("Amsterdam cricket festival music tech") is handled elsewhere: the entity cap and negative examples in the system
   // prompt — which is independent of thinking and stays. There is also no
   // cheaper middle setting: `reasoning_effort: 'low'` yields the same trace with
   // worse variance, and `thinking_budget` is silently ignored by the template.
-  const maxTokens = Math.max(TOPIC_CFG.cloudMaxTokens, total * 30);
+  const maxTokens = Math.max(TOPIC_CFG.cloudMaxTokens, total * 80);
   const calls = [];
   if (factOnlyCount > 0) {
     calls.push({
@@ -114,12 +114,10 @@ function buildCloudBatchCallsForFact(inputs, idPrefix, systemPrompts = {
     calls.push({
       id: `${idPrefix}:combo`,
       system: systemPrompts.combo,
-      // "at most" — a CEILING, not a quota. The combo prompt used to be told an
-      // exact count while ALSO being offered `[]` as an escape, and the exact
-      // count won: with 4 slots and no genuine cricket/AI/music overlap the
-      // model padded with "Amsterdam cricket festival music tech". The system
-      // prompt now says ceiling everywhere; this is the other half of that fix.
-      prompt: `${buildBaseUserPrompt(inputs, true)}\nGenerate at most ${comboCount} topics — fewer is correct.`,
+      // The full count, for coverage. A ceiling ("at most N, fewer is correct")
+      // once kept the model from padding with blends like "Amsterdam cricket
+      // festival music tech"; the system prompt's entity cap still guards that.
+      prompt: `${buildBaseUserPrompt(inputs, true)}\nGenerate ${comboCount} topics.`,
       temperature: 0.3,
       maxTokens
     });
@@ -305,11 +303,15 @@ async function generateTopicsForFactsBatch(ports, factEntries, config = TOPIC_CF
   const userLocation = resolveUserLocationFact(allFacts);
   const realCalls = [];
   for (const entry of factEntries) {
+    const fact = allFacts.find(f => f.id === entry.id);
     const otherFacts = allFacts.filter(f => f.id !== entry.id && f.id !== userLocation?.id).map(f => f.statement);
     realCalls.push(...buildCalls({
       factStatement: entry.statement,
       userLocation: userLocation?.statement ?? null,
-      otherFacts
+      otherFacts,
+      // Inject the fact's place (its country, city) so the model mints
+      // geographically-aware topics from it, not only from the words typed.
+      factPlace: fact ? (0, _factPlaces.describeFactPlaces)(fact) : null
     }, entry.id));
   }
   logger.debug('[topic-gen-batch] calling batch-infer', {

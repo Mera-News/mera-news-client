@@ -8,7 +8,7 @@ when:
   - "the fact says where a relative lives or is staying"
   - "the fact names a life event: a birth, a marriage, moving in together, a bereavement, a retirement, a diagnosis"
 outputs:
-  - "a JSON array of 2-to-5-word topic strings, at most 8, nothing before or after it"
+  - "a JSON array of 2-to-5-word topic strings, 10 to 20 of them, nothing before or after it"
   - "the exact place FIRST in the array, and every place-bearing topic names it and no larger one"
   - "[] when the fact supports nothing honest"
 examples:
@@ -18,9 +18,16 @@ examples:
   - "Chhindwara hospital capacity"
   - "Chhindwara civic issues"
   - "Chhindwara power supply"
+  - "Chhindwara road accidents"
+  - "Chhindwara disease outbreaks"
+  - "Chhindwara municipal elections"
+  - "Chhindwara festival events"
+  - "Chhindwara crop prices"
+  - "Chhindwara school news"
 ---
 
-Someone other than the user is somewhere, or something has changed in the household. Emit at most 8.
+Someone other than the user is somewhere, or something has changed in the household. Emit 10 to 20:
+cover the place's safety, health, weather, civic life, roads, prices and events.
 
 ## Stay exactly where the fact put you
 When the fact names a place it has exactly ONE rung, and that rung is mandatory: the FIRST topic in
@@ -43,8 +50,7 @@ because the word "travelling" appeared. That is logistics for the trip, not news
 
 ## The daily round
 At most two daily-life topics, using the service-disruption sense: transport, water, power, waste.
-No floor here. A small place may honestly have no disruption coverage at all, and a short output is
-the right answer.
+A small place may honestly have no disruption coverage; the other facets carry the count.
 
 ## Life events
 A birth, a marriage, moving in together, a bereavement, a retirement, a diagnosis. These yield
@@ -68,11 +74,10 @@ Fact: "Parents are currently travelling in Chhindwara, India"
 Existing topics: none
 
 Relational and temporary, so the same set as living there, and no ladder. One rung, so the array
-opens on it. No Madhya Pradesh, no India, no Asia. Two daily-life topics, weather and power. Six is the honest length; the ceiling of 8 is
-not a target.
+opens on it. No Madhya Pradesh, no India, no Asia. Two daily-life topics, weather and power. Twelve, inside the 10 to 20 band.
 
 ```json
-["Chhindwara news", "Chhindwara safety", "Chhindwara weather", "Chhindwara hospital capacity", "Chhindwara civic issues", "Chhindwara power supply"]
+["Chhindwara news", "Chhindwara safety", "Chhindwara weather", "Chhindwara hospital capacity", "Chhindwara civic issues", "Chhindwara power supply", "Chhindwara road accidents", "Chhindwara disease outbreaks", "Chhindwara municipal elections", "Chhindwara festival events", "Chhindwara crop prices", "Chhindwara school news"]
 ```
 
 Read the shape, not the place.

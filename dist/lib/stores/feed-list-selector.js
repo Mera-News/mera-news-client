@@ -15,7 +15,6 @@ var _representativeCompare = require("../algorithms/representative-compare");
 var _pendingVisibility = require("../feed-ordering/pending-visibility");
 var _publicationTags = require("../feed-ordering/publication-tags");
 var _articleSuggestionStatus = require("../database/article-suggestion-status");
-var _priorityOrder = require("../feed-ordering/priority-order");
 // feed-list-selector — a pure composite-score selector over the same
 // render-gated suggestion pool the swipe deck and fact-rows feed consume.
 // Produces a single flat, ordered list (one card per collapsed story) ranked
@@ -168,16 +167,10 @@ function buildFeedList(suggestions, excludedIds, nowMs = Date.now(), userCtx = n
   // fronts the story ahead of one still being written, and either ahead of
   // one Mera has not read (`statusRank`); the shared rule decides the rest.
   // Without them every member is complete and this is the shared rule exactly.
-  const bandFirst = opts.bandFirst === true;
-  const repCompareForGroups = includePending || includeUnscored || bandFirst ? (a, b) => {
+  const repCompareForGroups = includePending || includeUnscored ? (a, b) => {
     const pa = statusRank(a.s);
     const pb = statusRank(b.s);
     if (pa !== pb) return pa - pb;
-    if (bandFirst) {
-      const ba = (0, _priorityOrder.relevanceBandRank)(a.s.relevance ?? 0);
-      const bb = (0, _priorityOrder.relevanceBandRank)(b.s.relevance ?? 0);
-      if (ba !== bb) return ba - bb;
-    }
     return baseRepCompare(a, b);
   } : baseRepCompare;
 

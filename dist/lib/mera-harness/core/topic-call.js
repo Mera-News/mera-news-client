@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.TOPIC_CALL_TEMPERATURE = exports.TOPIC_CALL_MAX_TOKENS = exports.MAX_TOPICS_PER_FACT = exports.JUDGEMENT_NUDGE = exports.EMPTY_RETRY_NUDGE = exports.APPEND_BRIEF = void 0;
+exports.TOPIC_CALL_TEMPERATURE = exports.TOPIC_CALL_MAX_TOKENS = exports.MIN_TOPICS_PER_FACT = exports.MAX_TOPICS_PER_FACT = exports.JUDGEMENT_NUDGE = exports.EMPTY_RETRY_NUDGE = exports.APPEND_BRIEF = void 0;
 exports.buildTopicUserMessage = buildTopicUserMessage;
 exports.capitalizePlaceNames = capitalizePlaceNames;
 exports.generateTopicsForFact = generateTopicsForFact;
@@ -29,14 +29,16 @@ var _topicSimilarity = require("./topic-similarity");
 // deferred combination pass (lib/inference/handlers/topic-combo-handler.ts),
 // cloud only.
 
-/** The only cap. There is NO per-persona ceiling. */
-const MAX_TOPICS_PER_FACT = exports.MAX_TOPICS_PER_FACT = 12;
+/** The cap. There is NO per-persona ceiling. */
+const MAX_TOPICS_PER_FACT = exports.MAX_TOPICS_PER_FACT = 20;
+/** The floor the prompt asks for (owner: more than 10 per fact, at most 20). */
+const MIN_TOPICS_PER_FACT = exports.MIN_TOPICS_PER_FACT = 10;
 
 /** Output budget. Thinking is OFF, so no reasoning headroom is added: measured,
  *  thinking ON returned EMPTY content on 8 of 10 probes at 8-10s because a
  *  ~2000-token trace ate the budget for a ~55-token answer, against 0.8-1.0s
- *  and a valid answer every time with it off. 12 topics plus JSON is ~140
- *  tokens, so 400 is comfortable. Do not re-enable thinking without a fresh
+ *  and a valid answer every time with it off. 20 topics plus JSON is ~240
+ *  tokens, so 600 is comfortable. Do not re-enable thinking without a fresh
  *  A/B. */
 const TOPIC_CALL_MAX_TOKENS = exports.TOPIC_CALL_MAX_TOKENS = 600;
 const TOPIC_CALL_TEMPERATURE = exports.TOPIC_CALL_TEMPERATURE = 0.3;
@@ -108,7 +110,8 @@ function buildTopicUserMessage(p) {
     lines.push(`Already covered, do not repeat these (a dedupe list, not a hint about the person):\n${exclusions.map(s => `- ${(0, _stateLine.escapeUntrusted)(s, 200)}`).join('\n')}`);
   }
   if (showAll) lines.push(APPEND_BRIEF);
-  lines.push(`Generate at most ${p.ceiling ?? MAX_TOPICS_PER_FACT} topics — fewer is correct.`);
+  const ceiling = p.ceiling ?? MAX_TOPICS_PER_FACT;
+  lines.push(ceiling > MIN_TOPICS_PER_FACT ? `Generate between ${MIN_TOPICS_PER_FACT} and ${ceiling} topics.` : `Generate at most ${ceiling} topics.`);
   return lines.join('\n');
 }
 

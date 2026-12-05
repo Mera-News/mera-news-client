@@ -9,13 +9,23 @@ exports.__translationCacheBufferSizeForTests = __translationCacheBufferSizeForTe
 exports.flushTranslationCacheWrites = flushTranslationCacheWrites;
 exports.hashSourceText = hashSourceText;
 exports.loadTranslationCache = loadTranslationCache;
+exports.normalizeCacheSource = normalizeCacheSource;
+Object.defineProperty(exports, "normalizeCode", {
+  enumerable: true,
+  get: function () {
+    return _supportedLanguages.normalizeCode;
+  }
+});
 exports.rememberTranslation = rememberTranslation;
 exports.sweepTranslationCache = sweepTranslationCache;
 exports.translationCacheId = translationCacheId;
+exports.translationCacheKey = void 0;
+exports.wipeTranslationCache = wipeTranslationCache;
 var _watermelondb = require("@nozbe/watermelondb");
 var _index = _interopRequireDefault(require("../index"));
 var _logger = _interopRequireDefault(require("../../logger"));
 var _fnv1a = require("../../algorithms/fnv1a");
+var _supportedLanguages = require("../../supported-languages");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Persistence for the on-device translation cache.
 //
@@ -44,7 +54,22 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 //     is a leak. One TTL sweep per hydrate, plus a cap on how much is held in
 //     memory.
 
+/** A source language as the cache sees it: a supported code, else the lower-cased tag; none is 'auto'. */
+function normalizeCacheSource(source) {
+  const v = source?.trim();
+  if (!v) return 'auto';
+  return (0, _supportedLanguages.normalizeCode)(v) ?? v.toLowerCase();
+}
+
+/**
+ * The in-memory cache key: the source language is part of it, so a text translated under a
+ * wrong or unknown source never answers for a known one. The persisted columns trim, so the
+ * key does too. A source never holds ':', so the first ':' splits the key.
+ */
+const translationCacheKey = (text, source) => `${normalizeCacheSource(source)}:${text.trim()}`;
+
 /** Rows untouched for this long are swept on the next hydrate. */
+exports.translationCacheKey = translationCacheKey;
 const TRANSLATION_CACHE_TTL_DAYS = exports.TRANSLATION_CACHE_TTL_DAYS = 30;
 
 /**
@@ -82,9 +107,12 @@ function hashSourceText(text) {
   return `${(0, _fnv1a.fnv1a32)(text).toString(16)}${text.length.toString(36)}`;
 }
 
-/** The WatermelonDB row id for one (text, language) pair — the primary key. */
-function translationCacheId(text, targetLang) {
-  return `${hashSourceText(text)}:${targetLang}`;
+/**
+ * The WatermelonDB row id for one (text, source, target) triple — the primary key:
+ * `${hash}:${source}:${target}`. The source is read back from it on load.
+ */
+function translationCacheId(text, targetLang, source) {
+  return `${hashSourceText(text)}:${normalizeCacheSource(source)}:${targetLang}`;
 }
 /** id → pending write. A Map so a re-translation of the same key coalesces. */
 const writeBuffer = new Map();
@@ -95,12 +123,13 @@ let flushInFlight = null;
  * Record one completed translation. Buffered — returns immediately, never
  * throws, and never blocks the render path that produced it.
  */
-function rememberTranslation(sourceText, targetLang, translatedText) {
+function rememberTranslation(sourceText, targetLang, translatedText, source) {
   if (!sourceText || !targetLang || !translatedText) return;
-  writeBuffer.set(translationCacheId(sourceText, targetLang), {
+  writeBuffer.set(translationCacheId(sourceText, targetLang, source), {
     sourceText,
     targetLang,
-    translatedText
+    translatedText,
+    source: normalizeCacheSource(source)
   });
   if (writeBuffer.size >= TRANSLATION_CACHE_FLUSH_MAX_BUFFER) {
     void flushTranslationCacheWrites();
@@ -154,7 +183,7 @@ function flushTranslationCacheWrites() {
         });
       }
       return collection.prepareCreate(row => {
-        // The row id IS `${hash}:${lang}` — that is what makes the read
+        // The row id IS `${hash}:${source}:${lang}` — that is what makes the read
         // path a primary-key hit. Same `_raw.id` seeding the feed uses.
         const raw = row._raw;
         if (raw) raw.id = id;
@@ -187,7 +216,8 @@ function flushTranslationCacheWrites() {
 
 /**
  * Every cached translation for one language, most-recently-used first, as the
- * `sourceText → translatedText` Map the store holds.
+ * `translationCacheKey(sourceText, source) → translatedText` Map the store holds.
+ * A row whose id has no source (the old `${hash}:${lang}` shape) is skipped.
  *
  * Returns an empty Map on any error: a missing cache is a slow app, a throwing
  * hydrate is a broken one.
@@ -198,7 +228,9 @@ async function loadTranslationCache(targetLang, limit = TRANSLATION_CACHE_HYDRAT
   try {
     const rows = await _index.default.get('translation_cache').query(_watermelondb.Q.where('target_lang', targetLang), _watermelondb.Q.sortBy('last_used_at', _watermelondb.Q.desc), _watermelondb.Q.take(limit)).fetch();
     for (const row of rows) {
-      if (row.sourceText && row.translatedText) out.set(row.sourceText, row.translatedText);
+      const parts = row.id.split(':');
+      if (parts.length !== 3 || !row.sourceText || !row.translatedText) continue;
+      out.set(translationCacheKey(row.sourceText, parts[1]), row.translatedText);
     }
     _logger.default.debug('[TranslationCache] Hydrated', {
       targetLang,
@@ -235,6 +267,22 @@ async function sweepTranslationCache(ttlDays = TRANSLATION_CACHE_TTL_DAYS, now =
       error: err instanceof Error ? err.message : String(err)
     });
     return 0;
+  }
+}
+
+/** Delete every row and drop what is buffered. Returns false (and warns) when the delete fails. */
+async function wipeTranslationCache() {
+  writeBuffer.clear();
+  try {
+    await _index.default.write(async () => {
+      await _index.default.get('translation_cache').query().destroyAllPermanently();
+    });
+    return true;
+  } catch (err) {
+    _logger.default.warn('[TranslationCache] Wipe failed', {
+      error: err instanceof Error ? err.message : String(err)
+    });
+    return false;
   }
 }
 

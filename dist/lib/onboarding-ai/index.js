@@ -44,21 +44,36 @@ function hints(value, max) {
   return out.slice(0, max);
 }
 
-/** Topics worth following, from the headlines the reader is looking at. */
+/** The hottest stories to follow, from today's headlines: the country's, then the world's. */
 async function suggestFollowHints(input, opts) {
-  const value = await (0, _run.runTask)({
+  const ask = () => (0, _run.runTask)({
     task: 'follow-hints',
     country: input.country.name,
-    headlines: input.headlines
+    headlines: input.headlines,
+    world: input.world
   }, opts);
-  return value === null ? null : hints(value, _prompts.MAX_TODAY_TOPICS);
+  const value = await ask();
+  if (value === null) return null;
+  let out = hints(value, _prompts.MAX_TODAY_TOPICS);
+  // The same levers as completeFollow: one more ask when nothing came back in the reader's script,
+  // then only the hints in that script (an English hint under a Hindi page reads as a mistake).
+  if (!isNonLatin(opts.language)) return out;
+  if (out.length > 0 && out.every(allLatin)) {
+    const again = await ask();
+    if (again !== null) out = hints(again, _prompts.MAX_TODAY_TOPICS);
+  }
+  const inScript = out.filter(h => !allLatin(h));
+  return inScript.length > 0 ? inScript : out;
 }
 
 /** App languages written in a script other than Latin. */
 const NON_LATIN = new Set(['ar', 'zh', 'hi', 'ja', 'ko', 'ru', 'th', 'uk']);
+const isNonLatin = language => NON_LATIN.has(language.split('-')[0]);
 const allLatin = s => [...s].every(ch => !/\p{L}/u.test(ch) || /\p{Script=Latin}/u.test(ch));
-function followRows(value, typed, picked) {
-  const taken = new Set([typed, ...picked].map(norm));
+
+// The typed text is not taken: a model row equal to it replaces the reader's own row.
+function followRows(value, picked) {
+  const taken = new Set(picked.map(norm));
   const rows = [];
   for (const r of records(value, 'options')) {
     const label = text(r.label);
@@ -75,7 +90,7 @@ function followRows(value, typed, picked) {
   return rows;
 }
 
-/** Story options for what the reader has typed. The typed text is always the first row. */
+/** Story options for what the reader has typed: the typed text first, unless Mera has a row for the same words. */
 async function completeFollow(input, opts) {
   const typed = input.typed.trim();
   if (!typed) return null;
@@ -89,21 +104,24 @@ async function completeFollow(input, opts) {
   }, opts);
   const value = await ask();
   if (value === null) return null;
-  let rows = followRows(value, typed, input.picked);
+  let rows = followRows(value, input.picked);
   // The model fails the language a whole answer at a time (a story known by an English name came back
   // all English on 1 to 3 of 15 Hindi calls even with the rule last), so one more ask is the lever.
-  const nonLatin = NON_LATIN.has(opts.language.split('-')[0]);
+  const nonLatin = isNonLatin(opts.language);
   if (nonLatin && rows.length > 0 && rows.every(r => allLatin(r.label))) {
     const again = await ask();
-    if (again !== null) rows = followRows(again, typed, input.picked);
+    if (again !== null) rows = followRows(again, input.picked);
   }
   // A mixed answer (seen on device, through the router) keeps only its rows in the reader's script.
   const inScript = nonLatin ? rows.filter(r => !allLatin(r.label)) : rows;
+  const mera = inScript.length > 0 ? inScript : rows;
+  // Mera's row for the same words wins; otherwise the reader's own words lead.
+  if (mera.some(r => norm(r.label) === norm(typed))) return mera;
   return [{
     label: typed,
     search: typed,
     own: true
-  }, ...(inScript.length > 0 ? inScript : rows)];
+  }, ...mera];
 }
 
 /** Endings for "I ...", in the reader's language. */
@@ -149,6 +167,7 @@ async function suggestPlaces(input, opts) {
   }
   return out;
 }
+const HOME_KIND_WORDS = new Set(['home', 'location', 'residency']);
 
 /** What the reader typed after "I", as up to three readings: shown text, English statement, topic skill. */
 async function cleanFact(input, opts) {
@@ -170,7 +189,10 @@ async function cleanFact(input, opts) {
     const key = norm(statement);
     if (!statement || seen.has(key)) continue;
     seen.add(key);
-    const kind = _prompts.FACT_KINDS.includes(r.kind) ? r.kind : 'generic';
+    // The cloud reply is read loose on the kind; a home written another way must not lose the home key.
+    const said = String(r.kind ?? '').trim().toLowerCase();
+    const named = HOME_KIND_WORDS.has(said) ? 'residence' : said;
+    const kind = _prompts.FACT_KINDS.includes(named) ? named : 'generic';
     out.push({
       display: text(r.display) || statement,
       statement,

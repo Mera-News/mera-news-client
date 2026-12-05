@@ -113,8 +113,8 @@ const DEFAULT_HARNESS_CONFIG = exports.DEFAULT_HARNESS_CONFIG = {
     // worst 55 topics consumed 23.8% of the daily article quota for zero
     // feed-worthy yield). Fewer, better-targeted topics per fact → less quota
     // waste. Deliberate product change (config.test.ts pins updated to match).
-    totalCloud: 10,
-    totalLocal: 10,
+    totalCloud: 20,
+    totalLocal: 20,
     temperature: 0.3,
     maxFactLength: 200,
     llmTopicWeight: 0.75,

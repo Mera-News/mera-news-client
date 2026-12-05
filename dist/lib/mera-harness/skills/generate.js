@@ -46,7 +46,7 @@ const outFileFor = root => path.join(root, 'index.generated.ts');
  * its own call site, which names the caller instead of naming this file.
  */
 exports.outFileFor = outFileFor;
-const SKILL_IDS = ['router', 'facts/generic', 'facts/residence', 'facts/origin', 'facts/profession', 'facts/family', 'facts/interest', 'topics/generic', 'topics/residence', 'topics/origin', 'topics/profession', 'topics/family', 'topics/interest', 'conversation/question', 'conversation/correction', 'conversation/about-mera', 'conversation/feed-tuning', 'conversation/follow-story'];
+const SKILL_IDS = ['router', 'facts/generic', 'facts/residence', 'facts/origin', 'facts/profession', 'facts/family', 'facts/interest', 'topics/generic', 'topics/residence', 'topics/origin', 'topics/profession', 'topics/family', 'topics/interest', 'conversation/question', 'conversation/correction', 'conversation/about-mera', 'conversation/feed-tuning', 'conversation/follow-story', 'conversation/profile-setup'];
 // The router's budget was raised 1,800 -> 2,000 by the standing ruling that the
 // next router change buys tokens rather than trimming the tie-break ladder,
 // which is the part doing the work with thinking off. It rose because the body

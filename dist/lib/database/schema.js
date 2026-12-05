@@ -6,7 +6,7 @@ Object.defineProperty(exports, "__esModule", {
 exports.default = void 0;
 var _watermelondb = require("@nozbe/watermelondb");
 var _default = exports.default = (0, _watermelondb.appSchema)({
-  version: 59,
+  version: 60,
   tables: [
   // ── On-Device Domain ──────────────────────────────────────────
 
@@ -1008,10 +1008,12 @@ var _default = exports.default = (0, _watermelondb.appSchema)({
   // (once resolved) to a server stable_cluster_id so the reconcile poll can
   // find new member articles for it. Long-lived — migrate, NEVER wipe.
   // `member_article_ids_json` is a JSON string[] of the article ids in the
-  // story, newest-first, capped at 2000. `llm_headline` is the generated
-  // English one-liner (rendered via TranslatableDynamic); `fallback_title`
-  // is the title captured at track time and always renders until a headline
-  // exists. `unseen_count`/`last_update_at` drive the "new updates" badge and
+  // story, newest-first, capped at 2000. `llm_headline` is the story's
+  // display label, written in the reader's language at track time (the
+  // follow agent) or in English (the legacy headline and migrate jobs);
+  // `label_language` (v60) names which, null on rows from before it
+  // (the app then detects). `fallback_title` is the title captured at track
+  // time and always renders until a headline exists. `unseen_count`/`last_update_at` drive the "new updates" badge and
   // ordering; `miss_count`/`last_checked_at` drive auto-end after a run of
   // reconcile polls find nothing new. `status` is 'active' | 'ended'.
   (0, _watermelondb.tableSchema)({
@@ -1091,6 +1093,13 @@ var _default = exports.default = (0, _watermelondb.appSchema)({
     {
       name: 'seen_pub_watermark_ms',
       type: 'number',
+      isOptional: true
+    },
+    // ── Label language (schema v60) ────────────────────────────────
+    // The language `llm_headline` is written in. Null on older rows.
+    {
+      name: 'label_language',
+      type: 'string',
       isOptional: true
     }, {
       name: 'created_at',

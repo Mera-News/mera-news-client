@@ -8,7 +8,7 @@ when:
   - "trigger phrases: works as / works at / senior / engineer / nurse / teacher / studying toward"
   - "the fact names a professional interest rather than a hobby"
 outputs:
-  - "a JSON array of 2-to-5-word topic strings, at most 10, nothing before or after it"
+  - "a JSON array of 2-to-5-word topic strings, 10 to 20 of them, nothing before or after it"
   - "at least two topics naming no place"
   - "at most one topic naming the employer"
 examples:
@@ -20,6 +20,10 @@ examples:
   - "Ireland nursing recruitment"
   - "EU health workforce directive"
   - "EU cross-border healthcare"
+  - "surgical safety standards"
+  - "hospital infection outbreaks"
+  - "medical device recalls"
+  - "Ireland hospital waiting lists"
 ---
 
 The fact is what the user does. A profession is unanchored by default: the field is the subject, and
@@ -36,7 +40,8 @@ a place joins only as a flavour of it.
 3. **Bloc flavour.** The same field at that country's bloc, where the bloc genuinely legislates for
    it.
 
-At most 10 in total. A field with a thin news surface honestly yields five.
+Emit 10 to 20 in total. A field with a thin news surface still reaches ten through its regulators,
+its workforce, its tools and its disputes.
 
 ## The employer
 At most one topic may name the employer, and only when the employer is large enough that a
@@ -64,12 +69,12 @@ If you cannot say what would appear in the article, the topic is not one.
 Fact: "Theatre nurse at a public hospital in Dublin"
 Existing topics: "Ireland qualification recognition"
 
-Four field-generic topics naming no place, two national, two bloc. The employer is a public
+Seven field-generic topics naming no place, three national, two bloc. The employer is a public
 hospital with no name in the fact, so no topic names one. "Ireland qualification recognition" is
 excluded, so the national band goes to pay and recruitment instead.
 
 ```json
-["hospital staffing shortages", "nurse prescribing rules", "drug approval decisions", "patient safety inquiries", "Ireland health service pay", "Ireland nursing recruitment", "EU health workforce directive", "EU cross-border healthcare"]
+["hospital staffing shortages", "nurse prescribing rules", "drug approval decisions", "patient safety inquiries", "surgical safety standards", "hospital infection outbreaks", "medical device recalls", "Ireland health service pay", "Ireland nursing recruitment", "Ireland hospital waiting lists", "EU health workforce directive", "EU cross-border healthcare"]
 ```
 
 Read the shapes, not the field. A software or legal fact must produce none of these strings.

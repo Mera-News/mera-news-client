@@ -28,6 +28,7 @@ var _topicSimilarity = require("./topic-similarity");
 var _stateLine = require("./state-line");
 var _skillLoader = require("./skill-loader");
 var _toolContracts = require("./tool-contracts");
+var _profileGap = require("./profile-gap");
 var _stakeHandover = require("./stake-handover");
 var _types = require("./types");
 // mera-harness/core — the bounded agent loop. PURE, RN-free.
@@ -155,7 +156,7 @@ const MAX_REPLY_RETRIES = exports.MAX_REPLY_RETRIES = 1;
  */
 function replyFormatError(kind) {
   if (kind === 'change-claim') {
-    return 'Your reply says the change already happened. Nothing changes until the user taps the card or ' + 'agrees to it, so that is not true yet. Rewrite the reply: say what the card will do. Do not ' + 'say anything is muted, hidden, filtered or followed now.';
+    return 'Your reply says the change already happened. Nothing changes until the user taps the card or ' + 'agrees to it, so that is not true yet. Rewrite the reply: say what the card will do. Do not ' + 'say anything is muted, hidden, filtered, followed, removed or updated now, and do not promise ' + 'to make the change yourself.';
   }
   if (kind === 'process') {
     return 'Your reply describes what you are about to do instead of answering. The user sees it as ' + 'your whole answer. Do not say you will check, look up or load anything, and do not ' + 'promise an offer: answer their message now in one or two plain sentences, or ask one ' + 'short question.';
@@ -221,6 +222,47 @@ const MAX_FACTS_IN_CONTEXT = exports.MAX_FACTS_IN_CONTEXT = 22;
 function formatKnownFacts(facts) {
   if (facts.length === 0) return 'Nothing yet.';
   return facts.slice(0, MAX_FACTS_IN_CONTEXT).map(f => `- [${f.id}] '${(0, _stateLine.escapeUntrusted)(f.attribute ?? 'other', 60)}': ${(0, _stateLine.escapeUntrusted)(f.statement, 300)}${f.places ? ` (news from: ${(0, _stateLine.escapeUntrusted)(f.places, 120)})` : ''}`).join('\n');
+}
+const FAMILY_WORDS = /\b(?:kids?|children|child|son|daughter|partner|wife|husband|parents?|mother|father|mum|mom|dad|family|grandmother|grandfather)\b/i;
+const ALL_WORDS = /\b(?:all|every(?:thing)?|alles|alle|tout|todo|todos|tutto|semua|sab)\b|सब|سب|كل|\bmy (?:facts|profile|data)\b/i;
+
+/**
+ * The removal card holds only facts the message (or the surface it was
+ * opened from) names. "Remove the cricket one" with no cricket
+ * fact gave a card for the profession; "Remove a fact" gave one for every fact.
+ * Asking for all of them ("delete all my facts") keeps what the model resolved.
+ * shortcut: the family and "all" words are a short list; a fact named only by a synonym is not grounded.
+ */
+function groundedDeleteTargets(targets, said) {
+  const named = f => (0, _topicSimilarity.namesFact)(said, `${f.statement} ${f.attribute ?? ''}`) || FAMILY_WORDS.test(said) && ((0, _factSubject.isRelationalStatement)(f.statement) || /^(?:children|family|partner)/i.test(f.attribute ?? ''));
+  if (ALL_WORDS.test(said)) return targets;
+  return targets.filter(named);
+}
+
+/** "more" in the app's languages. shortcut: one word per language; add a phrase when a run shows one missed. */
+const ASKS_FOR_MORE = /\b(?:more|meer|mehr|plus|más|mais|lebih)\b|di più|ज़्यादा|अधिक|أكثر/i;
+function hidesWhatTheyWantMoreOf(args, message) {
+  const actions = Array.isArray(args.actions) ? args.actions : [];
+  return actions.some(a => a?.type === 'add_suppression') && ASKS_FOR_MORE.test(message) && !(0, _prose.asksForLess)(message);
+}
+
+/** The calls that put a change on screen for the user to confirm. */
+const STAGING_TOOLS = new Set(['saveExtractedFacts', 'deleteUserFacts', 'proposeChanges', 'proposeTrack']);
+
+/** A follow card's labels with a word the model wrote twice in a row dropped. */
+function withoutRepeatedWords(card) {
+  if (!Array.isArray(card.options)) return card;
+  const options = card.options.map(o => {
+    const row = o;
+    return row && typeof row.label === 'string' ? {
+      ...row,
+      label: (0, _prose.dropRepeatedWords)(row.label)
+    } : o;
+  });
+  return {
+    ...card,
+    options
+  };
 }
 function parseArgs(raw) {
   try {
@@ -383,6 +425,8 @@ async function runAgentTurn(params) {
   const turn = state.turn;
   let saveAllOptions = null;
   if (params.forcedSkill) turn.pendingChoice = null;
+  /** A chip question was on screen when this message came, answered or not. */
+  const choiceWasWaiting = turn.pendingChoice !== null;
   if (turn.pendingChoice) {
     // EXACT match only, and the chips are the only thing that can consume a
     // pending choice. Anything else is a new turn, and the stale choice is
@@ -408,8 +452,10 @@ async function runAgentTurn(params) {
       const texts = turn.pendingChoice.options.map(o => o.text);
       if ((0, _factPick.isFactPickChoice)(texts) && userMessage.trim() === (0, _factPick.joinFactPick)(texts)) {
         saveAllOptions = texts;
-        turn.pendingChoice = null;
       }
+      // No chip answered: the choice is stale, as said above. Kept, its
+      // question went back as `lastQuestion` on every later turn.
+      turn.pendingChoice = null;
     }
   }
   // A PLAIN YES to the last question continues that question's subject, the
@@ -431,7 +477,7 @@ async function runAgentTurn(params) {
   turn.impactAsked = false;
   const scriptedAsked = turn.scriptedAsked === true;
   turn.scriptedAsked = false;
-  const cardIsNewest = pendingCard !== null && !impactAsked && !scriptedAsked && (turn.pendingChoice === null || cardTurn > (turn.choiceTurn ?? 0));
+  const cardIsNewest = pendingCard !== null && !impactAsked && !scriptedAsked && (!choiceWasWaiting || cardTurn > (turn.choiceTurn ?? 0));
   /** The skill a route-leg answer to the card resumes. */
   const cardSkill = pendingCard && turn.lastCard && turn.lastCard.proposalId === pendingCard.id ? turn.lastCard.skill : 'conversation/feed-tuning';
   const typedYesResume = !cardIsNewest && turn.resolvedChoice === null && turn.lastQuestion !== null && turn.lastSkill !== null && turn.lastSkill.startsWith('facts/') && plainAnswer !== null;
@@ -461,11 +507,25 @@ async function runAgentTurn(params) {
   // Last in the PROMPT, not on the wire: text-xml appends the English tools
   // block after it, and tool results follow (see `aboutMeraAnswerNote`).
   const brandLine = (0, _routerPrompt.brandRule)(state.persona.languageName);
-  const identity = (0, _identity.meraIdentity)({
+  // WHAT A SKILL LEG IS TOLD ABOUT PAGES AND SEARCH follows its tools. A leg
+  // with no search learns who it is and nothing more: told it could search
+  // and open no page, fact and card legs answered "I can't open links" and
+  // quoted the publishers sentence to messages that named no link. The link
+  // rule and its reason reach a question leg only when the message holds a
+  // link; about-mera keeps all of it (its reference text says the same).
+  const webSearchOn = typeof deps.tools.webSearch === 'function';
+  const identityFor = skill => skill === 'conversation/about-mera' ? (0, _identity.meraIdentity)({
     abilities: _routerPrompt.HARNESS_ABILITIES,
-    webSearch: typeof deps.tools.webSearch === 'function'
+    webSearch: webSearchOn
+  }) : skill === 'conversation/question' ? (0, _identity.meraIdentity)({
+    abilities: _routerPrompt.HARNESS_ABILITIES,
+    webSearch: webSearchOn,
+    links: (0, _identity.holdsLink)(userMessage)
+  }) : (0, _identity.meraRouteIdentity)({
+    abilities: _routerPrompt.HARNESS_ABILITIES,
+    webSearch: false
   });
-  const skillPrompt = body => `${identity}\n\n${body}\n\n${(0, _routerPrompt.voiceRules)(state.persona.languageName)}${brandLine ? `\n${brandLine}` : ''}`;
+  const skillPrompt = (body, skill) => `${identityFor(skill)}\n\n${body}\n\n${(0, _routerPrompt.voiceRules)(state.persona.languageName)}${brandLine ? `\n${brandLine}` : ''}`;
   let routeKind = null;
   let skillLoaded = null;
   /** Every skill this turn ran, in order. One entry unless the multi-subject
@@ -504,7 +564,7 @@ async function runAgentTurn(params) {
     // Like a resume, so the first leg is a skill leg and never a route.
     skillLoaded = params.forcedSkill;
     routeKind = routeKindFromSkill(skillLoaded);
-    systemPrompt = skillPrompt(forcedBody);
+    systemPrompt = skillPrompt(forcedBody, skillLoaded ?? '');
     resumedSkill = true;
     skillsLoaded.push(skillLoaded);
   } else if ((turn.resolvedChoice !== null || typedYesResume || saveAllOptions !== null) && turn.lastSkill !== null) {
@@ -512,7 +572,7 @@ async function runAgentTurn(params) {
     if (body !== null) {
       skillLoaded = turn.lastSkill;
       routeKind = routeKindFromSkill(turn.lastSkill);
-      systemPrompt = skillPrompt(body);
+      systemPrompt = skillPrompt(body, skillLoaded ?? '');
       resumedSkill = true;
       skillsLoaded.push(turn.lastSkill);
     }
@@ -525,7 +585,7 @@ async function runAgentTurn(params) {
     if (body !== null) {
       skillLoaded = FOLLOW_STORY_SKILL;
       routeKind = routeKindFromSkill(FOLLOW_STORY_SKILL);
-      systemPrompt = skillPrompt(body);
+      systemPrompt = skillPrompt(body, skillLoaded ?? '');
       resumedSkill = true;
       skillsLoaded.push(FOLLOW_STORY_SKILL);
     }
@@ -589,6 +649,8 @@ async function runAgentTurn(params) {
   let sawNoMatch = false;
   /** A removal card is on screen this turn; it is the question. */
   let deleteCardOffered = false;
+  /** proposeTrack was refused: the message named no story. */
+  let trackRefused = false;
   /** The device offers the card tools (filters and sources). */
   const cardsOffered = typeof deps.tools.proposeChanges === 'function';
   /** A card staged, applied or dropped earlier in THIS turn. The model never
@@ -648,7 +710,7 @@ async function runAgentTurn(params) {
   /** The loop may offer a home of its own only when the message is about the
    *  USER's home. "My girlfriend's parents live in Porto Santo" on an origin
    *  turn was offered back as "Lives in Porto Santo" for the user. */
-  const aboutOwnHome = !(0, _factSubject.isRelationalStatement)(userMessage) || /\b(?:i|we)(?:['’]m|\s+am|\s+are|['’]re)?\s+(?:(?:have\s+|just\s+|recently\s+)*moved|live|living|based|reside)\b/i.test(userMessage);
+  const aboutOwnHome = !(0, _factSubject.isRelationalStatement)(userMessage) && !(0, _factNormalise.speaksOfCommuteNotHome)(userMessage) || /\b(?:i|we)(?:['’]m|\s+am|\s+are|['’]re)?\s+(?:(?:have\s+|just\s+|recently\s+)*moved|live|living|based|reside)\b/i.test(userMessage);
   /** A place the user named, up to a typo, by any of its names. */
   const userNamed = p => (0, _fuzzyPlace.userSaidPlace)(p.locality, userMessage) || p.neighbourhood !== undefined && (0, _fuzzyPlace.userSaidPlace)(p.neighbourhood, userMessage) || p.userTerm !== undefined && (0, _fuzzyPlace.userSaidPlace)(p.userTerm, userMessage);
   /** Every lookup this turn that resolved to exactly ONE place. A later
@@ -923,6 +985,11 @@ async function runAgentTurn(params) {
         role: 'user',
         content: aboutMeraAnswerNote(userMessage, state.persona.languageName)
       });
+      // The subject to ask about is the loop's, from Known Facts, never the model's pick.
+      if (skillLoaded === 'conversation/profile-setup') messages.push({
+        role: 'user',
+        content: (0, _profileGap.profileSetupNote)(state.persona.facts)
+      });
       if (moreOptionsNote !== null) messages.push({
         role: 'user',
         content: moreOptionsNote
@@ -1106,6 +1173,34 @@ async function runAgentTurn(params) {
           }
           continue;
         }
+
+        // THE ROUTE LEG ONLY ROUTES. A call it was not offered (an ask_choice
+        // re-asking the last question was seen) ran and ended the turn as
+        // malformed-choice with nothing on screen; refused, the leg is re-asked
+        // for a route like any other leg that produced none.
+        if (index === 0 && !resumedSkill && enforceRoute && call.name !== 'load_skill' && !declared.has(call.name)) {
+          leg.toolResults.push({
+            name: call.name,
+            result: {
+              error: 'Not on this step. Call load_skill.',
+              refused: true
+            }
+          });
+          continue;
+        }
+        // A PLAIN NO STAGES NOTHING: "no" to "replace your role?" came back as a
+        // card adding the new role beside the old one.
+        if (plainAnswer === 'no' && !turn.resolvedChoice && STAGING_TOOLS.has(call.name)) {
+          leg.toolResults.push({
+            name: call.name,
+            result: {
+              error: 'They said no. Offer nothing; say in one short line that nothing changes.',
+              refused: true
+            }
+          });
+          noOfferIsTheAnswer = true;
+          continue;
+        }
         if (call.name === 'load_skill') {
           const id = typeof args.id === 'string' ? args.id : '';
           // ALREADY ACTIVE: answer, but do not buy a leg. Re-loading the skill
@@ -1166,7 +1261,7 @@ async function runAgentTurn(params) {
             // The loaded body becomes the NEXT leg's system prompt. It is not a
             // tool result the model reads back: each leg is assembled from
             // scratch, so "which skill is loaded" is simply which prompt we build.
-            systemPrompt = skillPrompt(body);
+            systemPrompt = skillPrompt(body, skillLoaded ?? '');
             const out = {
               id,
               loaded: true
@@ -1430,6 +1525,9 @@ async function runAgentTurn(params) {
             sawContinuationTool = true;
             continue;
           }
+          // Four or more chips: the first three, rather than a turn that ends
+          // malformed with no question on screen (staging: "I like to read about").
+          if (Array.isArray(args.options) && args.options.length > _toolContracts.MAX_CHOICE_OPTIONS) args.options = args.options.slice(0, _toolContracts.MAX_CHOICE_OPTIONS);
           if (!(0, _toolContracts.validateChoiceOptions)(args.options) || !question) {
             // A COUNTED terminal state, never a settled prose question: letting
             // this fall through to the settled branch ends the turn as a question
@@ -1598,6 +1696,15 @@ async function runAgentTurn(params) {
             // elsewhere.
             const statement = (0, _factNormalise.isHomeEntry)(entry) ? guarded.replace(/^(lives in )([^,(]+)/i, (_m, lead, rung) => `${lead}${(0, _fuzzyPlace.hyphenatedSpelling)(rung.trim(), modelTexts)}`) : guarded;
             if (!statement) continue;
+            // A HOME KEY ON WHAT IS NOT A HOME. "Commutes to Haarlem" and "Rents an
+            // apartment" came back under the home key, and the key alone made
+            // them a move that replaced the home on file. A place they go to
+            // stays a place (secondary location); anything else is general.
+            if ((0, _factNormalise.isHomeEntry)(entry) && !(0, _factNormalise.statesHome)(statement) && !(0, _factSubject.isRelationalStatement)(statement)) {
+              const lower = statement.toLowerCase();
+              const namesPlace = [...placeCandidates, ...resolvedPlacesThisTurn].some(p => !!p.locality && lower.includes(p.locality.toLowerCase()));
+              entry.questionnaire_attribute = namesPlace ? _combinedFact.SECONDARY_LOCATION_KEY : _combinedFact.GENERAL_INTEREST_KEY;
+            }
             // A FORCED OFFER NAMES SOMETHING THAT WAS SAID. `tool_choice:
             // 'required'` makes the model produce a fact even when it has none,
             // and with no subject in view it invents one: after "Which one are
@@ -1632,6 +1739,20 @@ async function runAgentTurn(params) {
             // fact the user had already replaced.
             if (existingStatements.has((0, _prose.comparableStatement)(statement))) {
               reProposals++;
+              continue;
+            }
+            // THE HOME ON FILE, WRITTEN AGAIN: "Add where I live" beside the same
+            // city offered a replace card of it with ", EU" added or a region
+            // respelled. Already on file is the answer.
+            if ((0, _factNormalise.isHomeEntry)(entry) && state.persona.facts.some(f => (0, _factNormalise.isHomeFact)(f) && (0, _factNormalise.sameHome)(statement, f.statement))) {
+              reProposals++;
+              noOfferIsTheAnswer = true;
+              continue;
+            }
+            // "I commute to Haarlem" came back as "Lives in Haarlem" (replaces
+            // home) even with the commute line in the skill: the message said no home.
+            if ((0, _factNormalise.isHomeEntry)(entry) && (0, _factNormalise.statesHome)(statement) && (0, _factNormalise.speaksOfCommuteNotHome)(userMessage)) {
+              refusedReplaces++;
               continue;
             }
             const place = (0, _choiceBinding.reconcilePlaceChain)(entry.placeChain ?? null, placeCandidates, userMessage);
@@ -1710,7 +1831,16 @@ async function runAgentTurn(params) {
             // with no target takes the one home on file: under any home key,
             // short or canonical, or a residence statement with no key at all,
             // and never a relative's.
-            if (replaces === null && (0, _factNormalise.isHomeEntry)(entry)) {
+            // ONLY A HOME REPLACES A HOME: a commute or a tenancy the model
+            // aimed at the home on file is offered beside it instead.
+            if (replaces !== null && !(0, _factNormalise.statesHome)(statement)) {
+              const target = state.persona.facts.find(f => f.id === replaces);
+              if (target && (0, _factNormalise.isHomeFact)(target)) {
+                refusedReplaces++;
+                replaces = null;
+              }
+            }
+            if (replaces === null && (0, _factNormalise.isHomeEntry)(entry) && (0, _factNormalise.statesHome)(statement)) {
               const home = (0, _factNormalise.currentHomeFact)(state.persona.facts, statement);
               if (home) replaces = home.id;
             }
@@ -1910,11 +2040,14 @@ async function runAgentTurn(params) {
             // persona and hands the card that list, with Remove and Keep. The
             // count comes from the data (the model said "all 18" of 20), and the
             // text, never ids, is what the user reads.
-            const pending = (0, _factNormalise.resolveDeleteTargets)(args, state.persona.facts);
+            const resolved = (0, _factNormalise.resolveDeleteTargets)(args, state.persona.facts);
+            const pending = groundedDeleteTargets(resolved, [userMessage, state.surfaceContext?.context ?? '', state.surfaceContext?.hint ?? ''].join('\n'));
             const out = pending.length > 0 ? {
               error: 'The card asks the user to confirm this removal. Do not ask again.',
               pendingFactIds: pending.map(f => f.id),
               pendingStatements: pending.map(f => f.statement)
+            } : resolved.length > 0 ? {
+              error: 'Their message does not say which fact. Remove nothing; ask which one, in one short question.'
             } : {
               error: 'No fact on file matches. Say you cannot find it and quote what you hold on that subject.'
             };
@@ -1957,6 +2090,12 @@ async function runAgentTurn(params) {
             error: 'proposeChanges is not available'
           } : terminatedByChoice || deleteCardOffered || cardThisTurn !== null ? {
             error: 'One card or question per turn. Ask nothing more.'
+          }
+          // "More news about X" staged a filter that hides X under a card
+          // that said it boosts.
+          : hidesWhatTheyWantMoreOf(args, userMessage) ? {
+            error: 'They asked for more of it. A filter hides it, so stage none. Offer to follow it as a story instead.',
+            refused: true
           } : await deps.tools.proposeChanges(args);
           leg.toolResults.push({
             name: call.name,
@@ -1990,12 +2129,20 @@ async function runAgentTurn(params) {
         if (call.name === 'proposeTrack') {
           // On the handover code writes the first rows, and the port leaves the
           // reader's phrase off: `storySubjects` is what tells it.
-          const card = handover ? (0, _stakeHandover.subjectsFirst)(args, handover.subjects, userMessage) : args;
+          const card = withoutRepeatedWords(handover ? (0, _stakeHandover.subjectsFirst)(args, handover.subjects, userMessage) : args);
+          // A card needs a story the user named. Beside a follow card still
+          // waiting, a yes or "the first two" is about that card's ticks.
+          const followCardWaiting = pendingCard?.multiSelect === true;
+          const noStory = handover === null && !moreOptionsMode && (onlyAcknowledges || (0, _prose.namesNoStory)(userMessage) || followCardWaiting && (0, _prose.isPlainYes)(userMessage));
           const staged = !deps.tools.proposeTrack ? {
             error: 'proposeTrack is not available'
           } : terminatedByChoice || deleteCardOffered || cardThisTurn !== null ? {
             error: 'One card or question per turn. Ask nothing more.'
+          } : noStory ? {
+            refused: true,
+            error: followCardWaiting ? 'The follow card is already on screen. Stage no other. Tell them to tick the ones they want on it, then tap Follow.' : 'The message names no story. Stage no card. If they want to follow one, ask which story in one short question.'
           } : await deps.tools.proposeTrack(card);
+          if (noStory) trackRefused = true;
           const out = handover && typeof staged.error !== 'string' ? {
             ...staged,
             storySubjects: handover.subjects,
@@ -2030,6 +2177,12 @@ async function runAgentTurn(params) {
           const run = applying ? deps.tools.applyProposal : deps.tools.cancelProposal;
           const out = !run || !pendingCard || cardThisTurn !== null ? {
             error: 'No card is waiting.'
+          }
+          // Agreement or thanks never drops a card: "yes" and "Thanks" dropped the
+          // waiting follow card, where cancel was its one card tool.
+          : !applying && ((0, _prose.isPlainYes)(userMessage) || (0, _prose.isAcknowledgement)(userMessage)) ? {
+            error: 'They did not decline. Leave the card; it stays on screen for them to tap.',
+            refused: true
           } : applying && !pendingCard.appliable ? {
             error: 'Only a tap on the card applies it. Tell them to tap the one they want on the card above.'
           } : await run();
@@ -2054,7 +2207,7 @@ async function runAgentTurn(params) {
                 skillLoaded = cardSkill;
                 skillsLoaded.push(cardSkill);
                 routeKind = routeKindFromSkill(cardSkill);
-                systemPrompt = skillPrompt(body);
+                systemPrompt = skillPrompt(body, skillLoaded ?? '');
                 sawContinuationTool = true;
               }
             }
@@ -2136,7 +2289,7 @@ async function runAgentTurn(params) {
           skillLoaded = FOLLOW_STORY_SKILL;
           skillsLoaded.push(FOLLOW_STORY_SKILL);
           routeKind = routeKindFromSkill(FOLLOW_STORY_SKILL);
-          systemPrompt = skillPrompt(body);
+          systemPrompt = skillPrompt(body, skillLoaded ?? '');
           followLegsLeft = 2;
           forcingProposalNow = false;
           reply = '';
@@ -2150,7 +2303,7 @@ async function runAgentTurn(params) {
       // A FOLLOW LEG THAT CALLED NOTHING AND ASKED NOTHING wrote words where the
       // card belongs ("Now you can pick."). It gets the one forced leg. A question
       // stays the answer: with no story named the skill asks which one.
-      if (skillLoaded === FOLLOW_STORY_SKILL && handover === null && !moreOptionsMode && followLegsLeft === 0 && !followRetried && result.toolCalls.length === 0 && cardThisTurn === null && pendingCard === null && typeof deps.tools.proposeTrack === 'function' && !/[?\uFF1F\u061F]/.test(reply)) {
+      if (skillLoaded === FOLLOW_STORY_SKILL && handover === null && !moreOptionsMode && followLegsLeft === 0 && !followRetried && !trackRefused && result.toolCalls.length === 0 && cardThisTurn === null && pendingCard === null && typeof deps.tools.proposeTrack === 'function' && !/[?\uFF1F\u061F]/.test(reply)) {
         followRetried = true;
         followLegsLeft = 1;
         reply = '';
@@ -2184,7 +2337,8 @@ async function runAgentTurn(params) {
         // THE SENTENCE BESIDE A CARD IS THE REPLY, and the card ends the turn
         // before the reply gate, so a false "I've muted it" is caught here: one
         // tool-free leg rewrites it.
-        if (terminatedByCard && replyRetries < MAX_REPLY_RETRIES && (0, _prose.claimsChangeHappened)((0, _prose.cleanProse)(reply))) {
+        const cardReply = (0, _prose.cleanProse)(reply);
+        if (terminatedByCard && replyRetries < MAX_REPLY_RETRIES && ((0, _prose.claimsChangeHappened)(cardReply) || (0, _prose.claimsFactChange)(cardReply))) {
           replyRetries++;
           formatErrorNote = replyFormatError('change-claim');
           closingLegNow = true;
@@ -2318,7 +2472,7 @@ async function runAgentTurn(params) {
       // Mera stores in the very words a save claim uses ("saved on your phone").
       // A change claim is checked wherever a card could be on screen; both claims
       // are TRUE after an apply that went through and staged nothing new.
-      const gateKind = (0, _prose.leaksInternals)(finalReply) ? 'leak' : appliedCleanly ? null : skillLoaded !== 'conversation/about-mera' && (0, _prose.claimsSaveHappened)(finalReply) ? 'save-claim' : (cardThisTurn !== null || stagesCards()) && (0, _prose.claimsChangeHappened)(finalReply) ? 'change-claim' : null;
+      const gateKind = (0, _prose.leaksInternals)(finalReply) ? 'leak' : appliedCleanly ? null : skillLoaded !== 'conversation/about-mera' && (0, _prose.claimsSaveHappened)(finalReply) ? 'save-claim' : (cardThisTurn !== null || stagesCards()) && (0, _prose.claimsChangeHappened)(finalReply) || (proposedSomething || isFactSkill(skillLoaded)) && (0, _prose.claimsFactChange)(finalReply) ? 'change-claim' : null;
       if (gateKind !== null) {
         if (replyRetries < MAX_REPLY_RETRIES) {
           replyRetries++;
@@ -2364,7 +2518,7 @@ async function runAgentTurn(params) {
         skillLoaded = next;
         skillsLoaded.push(next);
         routeKind = routeKindFromSkill(next);
-        systemPrompt = skillPrompt(body);
+        systemPrompt = skillPrompt(body, skillLoaded ?? '');
         placeCandidates = [];
         similarFactCount = null;
         existingFacts = [];
@@ -2663,6 +2817,12 @@ async function runAgentTurn(params) {
     // break. A card on screen needs no words; otherwise one plain line.
     reply = proposedSomething ? '' : processFallback;
     replyProcessUnfixed = true;
+  } else if (['leg-cap', 'no-proposal', 'unknown-tool', 'malformed-choice'].includes(terminalReason) && !appliedCleanly && skillLoaded !== 'conversation/about-mera' && ((0, _prose.claimsSaveHappened)((0, _prose.cleanProse)(reply)) || (0, _prose.claimsFactChange)((0, _prose.cleanProse)(reply)))) {
+    // These exits skip the reply gate, and the thread renders their own
+    // sentence: "I'll update your residence" on a turn that offered nothing
+    // is dropped, and the closing leg below may still answer.
+    reply = '';
+    replyClaimUnfixed = true;
   }
   // The acknowledgement is rendered too, so it gets the same two checks. It is
   // dropped rather than replaced: the reply below it carries the turn.
@@ -2839,7 +2999,7 @@ async function runAgentTurn(params) {
     legs.push(leg);
     params.onLeg?.(leg);
     const text = called.error ? '' : (0, _prose.cleanProse)(called.truncated ? (0, _prose.endAtLastSentence)(called.content) : called.content);
-    closingClaim = (0, _prose.claimsSaveHappened)(text) || (0, _prose.claimsChangeHappened)(text);
+    closingClaim = (0, _prose.claimsSaveHappened)(text) || (0, _prose.claimsChangeHappened)(text) || (0, _prose.claimsFactChange)(text);
     if (text.trim() && !closingClaim && !(0, _prose.leaksInternals)(text) && !(0, _prose.narratesProcess)(text)) {
       reply = text;
       // The turn answered: running out of legs or offering nothing is no
@@ -2850,6 +3010,15 @@ async function runAgentTurn(params) {
       noAnswerFallbackUsed = true;
     }
     // else: the box already says why the turn ended; a second line repeats it.
+  }
+
+  // The acknowledgement may not say the card's change is made ("Amsterdam,
+  // noted.", "I'll update your profile"): beside a card nobody has tapped, that
+  // is false. With no card and no reply it is the turn's only words, so it
+  // stays. Here, after the fact card handed back from a follow turn.
+  const ackText = (0, _prose.cleanProse)(acknowledgement);
+  if (!appliedCleanly && (proposedSomething || (0, _prose.cleanProse)(reply).trim()) && ((0, _prose.claimsSaveHappened)(ackText) || (0, _prose.claimsChangeHappened)(ackText) || (0, _prose.claimsFactChange)(ackText))) {
+    acknowledgement = '';
   }
   turn.turnActive = false;
   turn.offeredStatements = resumedSkill ? [...new Set([...turn.offeredStatements, ...offeredThisTurn])] : offeredThisTurn;

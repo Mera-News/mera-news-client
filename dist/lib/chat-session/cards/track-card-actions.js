@@ -106,7 +106,8 @@ function growTrackCard(source, proposal, incoming, replace = false) {
       type: 'track_story',
       label: o.label,
       searchText: o.search,
-      subject
+      subject,
+      labelLanguage: shown[0].labelLanguage ?? null
     }));
     store.setProposal({
       ...store.proposal,

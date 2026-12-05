@@ -72,6 +72,7 @@ let ProcessingMode = exports.ProcessingMode = /*#__PURE__*/function (ProcessingM
   return ProcessingMode;
 }({});
 /** A publication (a publisher, not a feed) as shown on the publication page. */
+/** The reading check's score per criterion, 0 to 100. A criterion is null when it was not rated. */
 /** Ordering for articlesForPublisher. */
 let PublisherArticleOrder = exports.PublisherArticleOrder = /*#__PURE__*/function (PublisherArticleOrder) {
   /** Newest first across all feeds over 48h, deduped by canonical URL, at most 50 per page. */

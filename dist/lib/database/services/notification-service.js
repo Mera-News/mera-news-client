@@ -17,6 +17,7 @@ exports.notify = notify;
 exports.observeAll = observeAll;
 exports.observeUnreadCount = observeUnreadCount;
 exports.prepareNotification = prepareNotification;
+exports.updateBodyBySource = updateBodyBySource;
 var _watermelondb = require("@nozbe/watermelondb");
 var _rxjs = require("rxjs");
 var _index = _interopRequireDefault(require("../index"));
@@ -126,6 +127,22 @@ async function markActionedBySource(source) {
     })));
   });
   return pending.length;
+}
+
+/**
+ * Rewrites the body of every row with this exact `source` whose body differs (a feedback request's
+ * question, localized by the server, changes with the app language). Returns the number updated.
+ */
+async function updateBodyBySource(source, body) {
+  const rows = await notificationsCollection.query(_watermelondb.Q.where('source', source)).fetch();
+  const stale = rows.filter(r => r.source === source && r.body !== body);
+  if (stale.length === 0) return 0;
+  await _index.default.write(async () => {
+    await _index.default.batch(stale.map(r => r.prepareUpdate(n => {
+      n.body = body;
+    })));
+  });
+  return stale.length;
 }
 
 /** Reactive unread count — drives the bell badge. */

@@ -10,9 +10,8 @@ exports.parseCardState = parseCardState;
 // 7-day keep of unread High and Emergency rows.
 //
 // Read = OPENED (the opened-stories set: article ids and stable cluster ids)
-// or VIEWED on the Feed (card state 'viewed'). A 'skipped' card, dwelt past
-// without a touch, is still unread unless the caller passes `skippedIsRead`.
-// Nothing here records anything new.
+// or SEEN on the Feed (card state 'viewed', or 'skipped': dwelt on for the
+// dwell time). Nothing here records anything new.
 //
 // STORY level, not row level: card states are keyed by the feed-order row id,
 // which is the representative's article id at first ingest. Checking rows
@@ -74,21 +73,17 @@ function topStableClusterId(s) {
  * Build the snapshot. `opened` is the opened-stories set (article ids plus
  * stable cluster ids, `getOpenedSeenSet` / `useOpenedStoriesStore.ids`);
  * `rows` are the suggestions the caller is about to judge, used to lift a read
- * article to its story. `skippedIsRead` reads a 'skipped' record (its id and
- * keys) exactly like a 'viewed' one; `keepMs` rides on the snapshot.
+ * article to its story. A 'skipped' record (its id and keys) reads exactly
+ * like a 'viewed' one.
  */
-function buildReadSnapshot(cardStates, opened, rows, opts = {}) {
+function buildReadSnapshot(cardStates, opened, rows) {
   const readKeys = new Set(opened);
   for (const id in cardStates) {
-    if (cardStates[id].state !== 'viewed' && !opts.skippedIsRead) continue;
     readKeys.add(id);
     for (const k of cardStates[id].keys ?? []) readKeys.add(k);
   }
-  const snap = opts.keepMs === undefined ? {
+  const snap = {
     readKeys
-  } : {
-    readKeys,
-    keepMs: opts.keepMs
   };
   // One pass: a row read by any key lends the story its other keys.
   for (const r of rows) {

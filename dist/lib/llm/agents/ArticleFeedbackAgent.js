@@ -25,7 +25,6 @@ var _agentCore = require("../../news-harness/article-feedback/agent-core");
 var _factCheck = require("../../news-harness/fact-check");
 var _untrustedText = require("../../news-harness/prompts/untrusted-text");
 var _proposals = require("../../news-harness/core/proposals");
-var _i18n = _interopRequireDefault(require("../../platform/i18n"));
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // ArticleFeedbackAgent — implements IAgent for the article-suggestion feedback
 // chat surface. Explains WHY an article was suggested and handles "more/less of
@@ -214,7 +213,7 @@ class ArticleFeedbackAgent {
   }
   async buildSystemPrompt(needsToolFormat) {
     const appLanguage = _appLanguageStore.useAppLanguageStore.getState().appLanguage;
-    const languageName = _supportedLanguages.SUPPORTED_LANGUAGES.find(l => l.code === appLanguage)?.name ?? 'English';
+    const languageName = (0, _supportedLanguages.promptLanguageName)(appLanguage);
     // Read ONCE, non-reactively, at turn-build time (same seam as
     // PersonaUpdateAgent.buildSystemPrompt) so the prompt and the tool payload
     // this turn agree with each other.
@@ -375,7 +374,7 @@ class ArticleFeedbackAgent {
           } catch {
             /* non-fatal — proceed to propose */
           }
-          return (0, _agentCore.decideProposeTrack)(args, subject);
+          return (0, _agentCore.decideProposeTrack)(args, subject, _appLanguageStore.useAppLanguageStore.getState().appLanguage);
         }
       case 'proposeFactCheck':
         {
@@ -383,10 +382,10 @@ class ArticleFeedbackAgent {
           // always-last whole-article option. No already-checked guard: per-claim
           // identity means one article can legitimately carry several checks.
           //
-          // The article option's label is USER-FACING PROSE, not a search key, so
-          // it is localized HERE — the pure layer never reads i18n — and it is
-          // resolved at stage time so the persisted tool result carries the same
-          // string the resumed card rebuilds from.
+          // The article option's label is USER-FACING PROSE, not a search key. It
+          // is staged as the i18n key, never as resolved text: the proposal and the
+          // persisted tool result outlive a language switch, so the card and the
+          // fact-check entry resolve it with `t` when they render.
           const subject = await this.resolveFactCheckSubject();
           if (!subject) {
             return {
@@ -395,11 +394,7 @@ class ArticleFeedbackAgent {
               }
             };
           }
-          // `factCheck.optionWholeArticle` lands with the next `en.json` update;
-          // typed `t` is generated from that file, so the key is not in the union
-          // yet. One cast, and deliberately no `defaultValue` — an inline English
-          // default is how English has previously shipped into 19 locale files.
-          return (0, _factCheck.decideProposeFactCheck)(args, subject, _i18n.default.t('factCheck.optionWholeArticle'));
+          return (0, _factCheck.decideProposeFactCheck)(args, subject, 'factCheck.optionWholeArticle');
         }
       case 'applyProposal':
         {

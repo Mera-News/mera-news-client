@@ -64,7 +64,7 @@ class FollowStoryAgent {
   }
   async buildSystemPrompt(needsToolFormat) {
     const appLanguage = _appLanguageStore.useAppLanguageStore.getState().appLanguage;
-    const languageName = _supportedLanguages.SUPPORTED_LANGUAGES.find(l => l.code === appLanguage)?.name ?? 'English';
+    const languageName = (0, _supportedLanguages.promptLanguageName)(appLanguage);
     const {
       canSearch,
       webSearch
@@ -123,7 +123,7 @@ class FollowStoryAgent {
         // already-following guard: a free-text follow has no article identity to
         // collide on, so there is nothing deterministic to check (see
         // makeFollowStorySubject).
-        return (0, _agentCore.decideProposeTrack)(args, (0, _followStory.makeFollowStorySubject)());
+        return (0, _agentCore.decideProposeTrack)(args, (0, _followStory.makeFollowStorySubject)(), _appLanguageStore.useAppLanguageStore.getState().appLanguage);
       case 'cancelProposal':
         return {
           result: {

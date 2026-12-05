@@ -24,6 +24,20 @@ var _th = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/th.
 var _uk = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/uk.json"));
 var _vi = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/vi.json"));
 var _zh = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/zh.json"));
+var _bg = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/bg.json"));
+var _cs = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/cs.json"));
+var _da = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/da.json"));
+var _fi = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/fi.json"));
+var _he = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/he.json"));
+var _hu = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/hu.json"));
+var _is = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/is.json"));
+var _lt = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/lt.json"));
+var _lv = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/lv.json"));
+var _ms = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/ms.json"));
+var _no = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/no.json"));
+var _ro = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/ro.json"));
+var _sk = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/sk.json"));
+var _sv = _interopRequireDefault(require("@cospired/i18n-iso-languages/langs/sv.json"));
 var _languageCodes = require("./language-codes");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Language display names, resolved in the reader's own UI language.
@@ -34,16 +48,16 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 // a Hindi sentence is unreadable, and so is the endonym ("Deutsch") for a
 // reader who doesn't know the script.
 //
-// @cospired/i18n-iso-languages ships name packs for 17 of the app's 20 UI
-// locales (~108 KB for all of them). The three it has no pack for — Hindi,
-// Turkish, Traditional Chinese — are covered by EXTRA_LANGUAGE_NAMES below.
+// @cospired/i18n-iso-languages ships name packs for 31 of the app's UI
+// locales. Hindi, Turkish and Traditional Chinese are covered by
+// EXTRA_LANGUAGE_NAMES below; every other app language gets English names.
 
-for (const pack of [_ar.default, _de.default, _en.default, _es.default, _fr.default, _id.default, _it.default, _ja.default, _ko.default, _nl.default, _pl.default, _pt.default, _ru.default, _th.default, _uk.default, _vi.default, _zh.default]) {
+for (const pack of [_ar.default, _de.default, _en.default, _es.default, _fr.default, _id.default, _it.default, _ja.default, _ko.default, _nl.default, _pl.default, _pt.default, _ru.default, _th.default, _uk.default, _vi.default, _zh.default, _bg.default, _cs.default, _da.default, _fi.default, _he.default, _hu.default, _is.default, _lt.default, _lv.default, _ms.default, _no.default, _ro.default, _sk.default, _sv.default]) {
   _i18nIsoLanguages.default.registerLocale(pack);
 }
 
 /** The pack locales registered above, for resolving an app language to one. */
-const PACK_LOCALES = new Set(['ar', 'de', 'en', 'es', 'fr', 'id', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'th', 'uk', 'vi', 'zh']);
+const PACK_LOCALES = new Set(['ar', 'de', 'en', 'es', 'fr', 'id', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'th', 'uk', 'vi', 'zh', 'bg', 'cs', 'da', 'fi', 'he', 'hu', 'is', 'lt', 'lv', 'ms', 'no', 'ro', 'sk', 'sv']);
 
 /**
  * The source languages that actually appear in the feed, ordered by volume.

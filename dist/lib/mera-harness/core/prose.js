@@ -5,17 +5,20 @@ Object.defineProperty(exports, "__esModule", {
 });
 exports.asksForLess = asksForLess;
 exports.claimsChangeHappened = claimsChangeHappened;
+exports.claimsFactChange = claimsFactChange;
 exports.claimsSaveHappened = claimsSaveHappened;
 exports.cleanProse = cleanProse;
 exports.collapseRepetitionLoop = collapseRepetitionLoop;
 exports.comparableStatement = comparableStatement;
 exports.declaresNothingToAdd = declaresNothingToAdd;
+exports.dropRepeatedWords = dropRepeatedWords;
 exports.endAtLastSentence = endAtLastSentence;
 exports.isAcknowledgement = isAcknowledgement;
 exports.isPlainNo = isPlainNo;
 exports.isPlainYes = isPlainYes;
 exports.leaksInternals = leaksInternals;
 exports.looksLikeSerialisedPayload = looksLikeSerialisedPayload;
+exports.namesNoStory = namesNoStory;
 exports.narratesProcess = narratesProcess;
 exports.replaceClauseDashes = replaceClauseDashes;
 exports.trailingQuestion = trailingQuestion;
@@ -242,6 +245,18 @@ function claimsChangeHappened(text) {
 }
 
 /**
+ * A fact removal or update that only sits on a card, told as done ("Feyenoord
+ * has been removed", "I have updated your role") or promised ("I'll update your
+ * profile"). Not part of `claimsChangeHappened`: the fact-removed turn must say
+ * "I removed it", which is true there.
+ */
+const FACT_CHANGE_VERB = 'removed|deleted|updated|changed';
+const FACT_CHANGE_CLAIM = new RegExp('(' + `i(?:'ve|\u2019ve| have)\\s+(?:just\\s+)?(?:${FACT_CHANGE_VERB})\\b` + `|\\b(?:has|have)\\s+been\\s+(?:${FACT_CHANGE_VERB}|confirmed)\\b` + "|\\bi(?:'ll|\u2019ll)\\s+(?:update|add|save|note|record|remove|delete|change)\\b" + ')', 'i');
+function claimsFactChange(text) {
+  return (text ?? '').split(/(?<=[.!?])\s+/).some(sentence => FACT_CHANGE_CLAIM.test(sentence) && !CHANGE_SAFE.test(sentence));
+}
+
+/**
  * Scaffolding that belongs to the loop and must never appear in a bubble.
  *
  * The state block, the tool names, the skill ids, a thinking marker, and third
@@ -280,11 +295,23 @@ function looksLikeSerialisedPayload(text) {
   return /"[A-Za-z_][A-Za-z0-9_]*"\s*:/.test(t);
 }
 
+/**
+ * What Known Facts looks like to the model, copied into prose: a fact id ("fact
+ * n2", "(replaces n3)", a "[f1]" list item), an attribute key or its canonical
+ * text, and the names of the prompt's own parts.
+ */
+const FACT_INTERNALS = new RegExp('(' + '\\b(?:fact|id|replaces)\\s+\\[?(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\\d)[a-z0-9]{2,24}\\b' + '|\\(replaces\\b' + '|^\\s*[-*\u2022]?\\s*\\[(?=[\\w-]*\\d)[\\w-]{1,32}\\]' + '|\\breference text\\b|\\bcontext block\\b|\\bknown facts\\b|\\bno tool needed\\b' + '|neighborhood/area|job role and industry|role, employer, and field|teams \\+ sport' + '|second home or frequent location|age group, school, interests' +
+// The voice rule's own examples, written as the reply on a turn with
+// nothing to say (after an apply, after a "no").
+'|older road bridges\\. where are you (?:originally from|from originally)' + '|already got that one\\. portuguese national team' + ')', 'im');
+/** A raw key as a list label: lowercase, so "**Location:**" written for a reader passes. */
+const KEY_LABEL = /^\s*[-*\u2022]?\s*(?:location|profession|background|children|teams_following|hobbies|topics|secondary_location|family|partner|interests|other):\s/m;
+
 /** True when the reply exposes loop internals. Pass CLEANED text. */
 function leaksInternals(text) {
   const t = text ?? '';
   if (t.trim().length === 0) return false;
-  return INTERNALS.test(t) || looksLikeSerialisedPayload(t);
+  return INTERNALS.test(t) || FACT_INTERNALS.test(t) || KEY_LABEL.test(t) || looksLikeSerialisedPayload(t);
 }
 
 /**
@@ -532,4 +559,23 @@ function isPlainNo(text) {
 function endAtLastSentence(text) {
   const m = /^[\s\S]*[.!?](?=\s|$)/.exec(text.trim());
   return m ? m[0].trim() : '';
+}
+
+/** Words a follow request or a reply to a follow card is made of, with no story in them. */
+const FOLLOW_FILLER = new Set(("i i'd id i'm want would like to keep up with me a an the story stories news follow following track " + 'updated updates update on of please some something about new another one ones never mind nevermind ' + 'first second third last two three both all them those these and yes yeah yep sure ok okay ' + "nothing else no nope that's thats for now right").split(' '));
+
+/**
+ * The message names no story: "Follow a story", "I want to keep up with a
+ * story", "never mind", "the first two". "Keep me updated on that" names one by
+ * reference, so it is not here.
+ * shortcut: English words only; another language falls through to the model, add its words when a run shows it.
+ */
+function namesNoStory(text) {
+  const words = (text ?? '').toLowerCase().replace(/[’]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.every(w => FOLLOW_FILLER.has(w));
+}
+
+/** "Schiphol Expansion Expansion Plans" is "Schiphol Expansion Plans". */
+function dropRepeatedWords(label) {
+  return label.replace(/\b(\p{L}+)(?:\s+\1\b)+/giu, '$1');
 }
