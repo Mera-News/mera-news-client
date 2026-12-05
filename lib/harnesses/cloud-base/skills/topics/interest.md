@@ -8,7 +8,7 @@ when:
   - "the fact's attribute key is hobbies, sports_playing, teams_following, entertainment_genres, artists_creators_following or topics"
   - "signal: the statement opens with Plays / Follows / Supports / Listens to / Collects / Watches"
 outputs:
-  - "a JSON array of 2-to-5-word topic strings, 8 to 10 of them"
+  - "a JSON array of 2-to-5-word topic strings, 10 to 20 of them"
   - "the global spine first, then the country and city flavours, then the community side"
 examples:
   - "Formula 1 race results"
@@ -20,15 +20,18 @@ examples:
   - "Max Verstappen contract news"
   - "Formula 1 broadcast rights"
   - "Formula 1 fan attendance"
+  - "Formula 1 safety incidents"
+  - "Formula 1 calendar changes"
+  - "Red Bull Racing team news"
 ---
 
 The fact is something the user does or follows. An interest has a real world around it: a top
 tier, a governing body, a local scene, a business. Cover all three.
 
 ## How many
-Emit 8 to 10. This is the one guideline with a FLOOR as well as a ceiling. An interest that returns
+Emit 10 to 20. An interest that returns
 three topics is the failure this leaf exists to fix: the user said what they care about and got
-almost nothing back. If you are struggling to reach eight, you are describing the interest instead
+almost nothing back. If you are struggling to reach ten, you are describing the interest instead
 of naming what gets reported about it.
 
 ## Three bands, in this order
@@ -76,11 +79,11 @@ the user, and never anyone they know.
 Fact: "Follows Formula 1 and Max Verstappen"
 Existing topics: none
 
-Six global, two local drawn from the driver the fact names, one business. Nine, inside the 8 to 10
-band.
+Eight global, two local drawn from the driver the fact names, one team, one business. Twelve, inside
+the 10 to 20 band.
 
 ```json
-["Formula 1 race results", "Formula 1 regulation changes", "Formula 1 driver transfers", "Formula 1 team budget cap", "Formula 1 engine rules", "Dutch Grand Prix Zandvoort", "Max Verstappen contract news", "Formula 1 broadcast rights", "Formula 1 fan attendance"]
+["Formula 1 race results", "Formula 1 regulation changes", "Formula 1 driver transfers", "Formula 1 team budget cap", "Formula 1 engine rules", "Dutch Grand Prix Zandvoort", "Max Verstappen contract news", "Formula 1 broadcast rights", "Formula 1 fan attendance", "Formula 1 safety incidents", "Formula 1 calendar changes", "Red Bull Racing team news"]
 ```
 
 ### The same bands, an interest with no places
@@ -90,7 +93,7 @@ Band 2 is skipped: research and regulation have no local edition. The budget goe
 and the one regional subject is the bloc, because that is where the rules are actually written.
 
 ```json
-["AI safety research", "AI model evaluations", "differential privacy research", "federated learning deployments", "AI incident reporting", "EU AI Act enforcement", "data protection enforcement", "on-device AI processing", "AI lab safety commitments"]
+["AI safety research", "AI model evaluations", "differential privacy research", "federated learning deployments", "AI incident reporting", "EU AI Act enforcement", "data protection enforcement", "on-device AI processing", "AI lab safety commitments", "AI privacy regulation", "privacy enhancing technologies", "AI data leaks"]
 ```
 
 Read the bands, not the sport. A fact about a different interest must produce none of these

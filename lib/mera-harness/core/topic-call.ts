@@ -17,14 +17,16 @@ import { filterNearDuplicates, type DedupeDrop } from './topic-dedupe';
 import { FILTER_DROP_JACCARD, contentJaccard, namesFact } from './topic-similarity';
 import type { AgentModelResult, PlaceChain } from './types';
 
-/** The only cap. There is NO per-persona ceiling. */
-export const MAX_TOPICS_PER_FACT = 12;
+/** The cap. There is NO per-persona ceiling. */
+export const MAX_TOPICS_PER_FACT = 20;
+/** The floor the prompt asks for (owner: more than 10 per fact, at most 20). */
+export const MIN_TOPICS_PER_FACT = 10;
 
 /** Output budget. Thinking is OFF, so no reasoning headroom is added: measured,
  *  thinking ON returned EMPTY content on 8 of 10 probes at 8-10s because a
  *  ~2000-token trace ate the budget for a ~55-token answer, against 0.8-1.0s
- *  and a valid answer every time with it off. 12 topics plus JSON is ~140
- *  tokens, so 400 is comfortable. Do not re-enable thinking without a fresh
+ *  and a valid answer every time with it off. 20 topics plus JSON is ~240
+ *  tokens, so 600 is comfortable. Do not re-enable thinking without a fresh
  *  A/B. */
 export const TOPIC_CALL_MAX_TOKENS = 600;
 export const TOPIC_CALL_TEMPERATURE = 0.3;
@@ -169,7 +171,12 @@ export function buildTopicUserMessage(p: GenerateTopicsParams): string {
     );
   }
   if (showAll) lines.push(APPEND_BRIEF);
-  lines.push(`Generate at most ${p.ceiling ?? MAX_TOPICS_PER_FACT} topics — fewer is correct.`);
+  const ceiling = p.ceiling ?? MAX_TOPICS_PER_FACT;
+  lines.push(
+    ceiling > MIN_TOPICS_PER_FACT
+      ? `Generate between ${MIN_TOPICS_PER_FACT} and ${ceiling} topics.`
+      : `Generate at most ${ceiling} topics.`,
+  );
   return lines.join('\n');
 }
 

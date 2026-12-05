@@ -99,7 +99,7 @@ describe('cloud: the skill core, isolated', () => {
   it('derives the guideline from the attribute when the payload names none', async () => {
     const fact = await pendingFact('Lives in Alkmaar, North Holland, Netherlands, EU', HOME);
     await run({ factId: fact.id, factStatement: fact.statement, useCloud: true });
-    expect(gatewayCalls('chat')[0].messages[0].content).toMatch(/Residence ladders further/);
+    expect(gatewayCalls('chat')[0].messages[0].content).toMatch(/The fact is the user's own residence/);
   });
 
   it('keeps a skill the chat turn named, over the attribute', async () => {
