@@ -5,7 +5,7 @@ import {
   deleteUserLocation,
   setLocationWeightLogged,
 } from '@/lib/database/services/location-persona-actions';
-import { setPinnedForWeather, setRole } from '@/lib/database/services/location-service';
+import { observeAll, setPinnedForWeather, setRole } from '@/lib/database/services/location-service';
 import { revertChange } from '@/lib/database/services/persona-change-log-service';
 import {
   MIN,
@@ -33,6 +33,20 @@ afterEach(async () => {
 
 const places = async () =>
   (await rowsOf('locations')).map((l) => ({ id: l.id as string, city: l.city, cc: l.countryCode, role: l.role, w: l.weight, pin: l.pinnedForWeather }));
+
+describe('observeAll', () => {
+  it('emits again when a place is relabelled, so every reader of the role sees it', async () => {
+    const home = await seedPlace('NL', 'Amsterdam', 'home');
+    const roles: string[][] = [];
+    const sub = observeAll().subscribe((rows) => roles.push(rows.map((r) => r.role)));
+    await settleWrites();
+    await setRole(home.id, 'interest');
+    await settleWrites();
+    sub.unsubscribe();
+    expect(roles[roles.length - 1]).toEqual(['interest']);
+    expect(roles.length).toBeGreaterThan(1);
+  });
+});
 
 describe('setRole', () => {
   it('relabels in place when the new role has no twin, and logs nothing', async () => {

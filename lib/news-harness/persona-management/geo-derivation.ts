@@ -45,6 +45,7 @@ import countries from 'i18n-iso-countries';
 import enCountryNames from 'i18n-iso-countries/langs/en.json';
 import {
   inferLocationRole,
+  namesOtherPerson,
   parseLocationFromStatement,
   resolveCountryCode,
   MIGRATION_ROLE_WEIGHTS,
@@ -461,7 +462,8 @@ export function decodeFactPlaces(
 
     let location: GeoCandidate | null = null;
     const parsed = parsePlace(place);
-    const role = typeof rec.role === 'string' ? rec.role.trim().toLowerCase() : '';
+    let role = typeof rec.role === 'string' ? rec.role.trim().toLowerCase() : '';
+    if ((role === 'home' || role === 'work') && namesOtherPerson(fact.statement)) role = 'interest';
     if (!rejected && parsed?.country && VALID_ROLES.has(role) && allowedAlpha2.has(parsed.country)) {
       location = {
         countryCode: parsed.country,
@@ -481,23 +483,31 @@ export function decodeFactPlaces(
 
 const WEIGHT_EPSILON = 1e-6;
 
-/** Collapse candidates to one per country — strongest role wins, then weight.
- *  Without this, two facts naming the same country emit two adds → two pills. */
+const placeKey = (countryCode: string, city: string | null): string =>
+  `${(countryCode ?? '').toUpperCase()}|${(city ?? '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+
+/** Collapse candidates to one per place (country, city): strongest role wins, then weight.
+ *  A country-only candidate yields to a city candidate of the same country, so two facts
+ *  about one country still make one pill. */
 function collapseByCountry(candidates: GeoCandidate[]): GeoCandidate[] {
+  const withCity = new Set(candidates.filter((c) => c.city).map((c) => c.countryCode.toUpperCase()));
   const best = new Map<string, GeoCandidate>();
   for (const c of candidates) {
-    const key = c.countryCode.toUpperCase();
+    if (!c.city && withCity.has(c.countryCode.toUpperCase())) continue;
+    const key = placeKey(c.countryCode, c.city);
     const current = best.get(key);
     if (
       !current ||
       ROLE_PRIORITY[c.role] > ROLE_PRIORITY[current.role] ||
       (ROLE_PRIORITY[c.role] === ROLE_PRIORITY[current.role] && c.weight > current.weight)
     ) {
-      best.set(key, { ...c, countryCode: key });
+      best.set(key, { ...c, countryCode: c.countryCode.toUpperCase() });
     }
   }
   return Array.from(best.values());
 }
+
+export { placeKey };
 
 /**
  * Additive, non-destructive plan.
@@ -511,19 +521,20 @@ function collapseByCountry(candidates: GeoCandidate[]): GeoCandidate[] {
 export function reconcileGeoPlan(
   existing: ExistingGeoRow[],
   candidates: GeoCandidate[],
+  /** `placeKey`s the reader removed: never derived again. */
+  removed: ReadonlySet<string> = new Set(),
 ): GeoOp[] {
-  const byCountry = new Map<string, ExistingGeoRow[]>();
-  for (const row of existing) {
-    const key = (row.countryCode ?? '').toUpperCase();
-    const list = byCountry.get(key);
-    if (list) list.push(row);
-    else byCountry.set(key, [row]);
-  }
-
   const ops: GeoOp[] = [];
   for (const candidate of collapseByCountry(candidates)) {
-    const rows = byCountry.get(candidate.countryCode);
-    if (!rows || rows.length === 0) {
+    if (removed.has(placeKey(candidate.countryCode, candidate.city))) continue;
+    // A city candidate meets only rows of that city, so a hand-added country row never hides it;
+    // a country-only candidate meets every row of its country.
+    const rows = existing.filter((r) =>
+      candidate.city
+        ? placeKey(r.countryCode, r.city) === placeKey(candidate.countryCode, candidate.city)
+        : (r.countryCode ?? '').toUpperCase() === candidate.countryCode,
+    );
+    if (rows.length === 0) {
       ops.push({ kind: 'add', candidate });
       continue;
     }

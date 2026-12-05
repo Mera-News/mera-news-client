@@ -325,11 +325,19 @@ describe('reconcileGeoPlan', () => {
     expect((ops[0] as { candidate: GeoCandidate }).candidate.role).toBe('home');
   });
 
-  it('matches existing rows on country regardless of case or city', () => {
+  it('matches existing rows on country and city regardless of case', () => {
+    const ops = reconcileGeoPlan(
+      [row({ countryCode: 'nl', city: 'amsterdam', weight: 1.0 })],
+      [candidate({ city: 'Amsterdam', weight: 1.0 })],
+    );
+    expect(ops).toEqual([]);
+  });
+
+  it('a city candidate is not hidden by another city of the same country', () => {
     const ops = reconcileGeoPlan(
       [row({ countryCode: 'nl', city: 'Rotterdam', weight: 1.0 })],
       [candidate({ city: 'Amsterdam', weight: 1.0 })],
     );
-    expect(ops).toEqual([]);
+    expect(ops).toEqual([{ kind: 'add', candidate: candidate({ city: 'Amsterdam', weight: 1.0 }) }]);
   });
 });

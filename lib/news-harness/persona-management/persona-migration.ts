@@ -184,10 +184,16 @@ export function resolveCountryCode(segment: string): string | null {
  * in", "job at") is checked last, so a statement that also says where the
  * person lives or travels keeps that stronger or more specific role.
  */
+/** A friend, colleague or neighbour's place is never the reader's own home or work. */
+export function namesOtherPerson(statement: string): boolean {
+  return /\b(friends?|colleagues?|co-?workers?|neighbou?rs?|acquaintances?|classmates?|roommates?|flatmates?)\b/i.test(statement);
+}
+
 export function inferLocationRole(statement: string): MigrationLocationRole {
   const s = statement.toLowerCase();
   if (/(girlfriend|boyfriend|partner|in-law)/.test(s)) return 'partner_family';
   if (/(parent|family|mother|father|\bmom\b|\bdad\b|brother|sister|grand)/.test(s)) return 'family';
+  if (namesOtherPerson(s)) return 'interest';
   if (/(travell|traveling|\btravel\b|\btrip\b|visit|vacation|holiday)/.test(s)) return 'travel';
   if (/\blives?\s+(in|at|near)\b|\bliving\s+(in|at|near)\b|\bmoved\s+to\b|\bresides?\b|\bbased\s+in\b|\bhome\s+in\b/.test(s)) {
     return 'home';

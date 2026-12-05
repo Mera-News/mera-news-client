@@ -8,6 +8,7 @@
 import { addFact, deleteAllFacts, getFacts, markFactPlacesWrong, setFactPlaces } from '@/lib/database/services/fact-service';
 import { GEO_SWEEP_COOLDOWN_MS, runGeoDerivationSweep } from '@/lib/database/services/geo-derivation-service';
 import * as locationService from '@/lib/database/services/location-service';
+import { deleteUserLocation } from '@/lib/database/services/location-persona-actions';
 import { getRecent } from '@/lib/database/services/persona-change-log-service';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
 import * as topicReplacement from '@/lib/database/services/topic-replacement-service';
@@ -104,20 +105,54 @@ describe('the deterministic pass and the location write', () => {
     expect(await getSetting(FINGERPRINT)).toMatch(/^1:/);
   });
 
-  it('never touches a hand-added country, whatever the facts say', async () => {
-    await locationService.upsertLocation({ countryCode: 'NL', city: null, role: 'interest', weight: 0.2, provenance: 'user' });
+  it('never touches a hand-added place, whatever the facts say', async () => {
+    await locationService.upsertLocation({ countryCode: 'NL', city: 'Amsterdam', role: 'interest', weight: 0.2, provenance: 'user' });
     await facts(AMSTERDAM);
 
     expect(await sweep()).toMatchObject({ ran: true, added: 0, reweighted: 0 });
-    expect(await locations()).toEqual([{ countryCode: 'NL', city: null, role: 'interest', weight: 0.2, provenance: 'user' }]);
+    expect(await locations()).toEqual([{ countryCode: 'NL', city: 'Amsterdam', role: 'interest', weight: 0.2, provenance: 'user' }]);
+  });
+
+  it('derives a city Home next to the hand-added home country row', async () => {
+    await locationService.upsertLocation({ countryCode: 'US', city: null, role: 'home', weight: 1, provenance: 'user' });
+    await facts('I live in Manhattan, New York');
+    server.use(...mockGateway(placesModel({ Manhattan: { level: 'city', country: 'United States', region: 'New York', city: 'New York', role: 'home' } })));
+
+    await sweep();
+
+    expect(await locations()).toEqual([
+      { countryCode: 'US', city: null, role: 'home', weight: 1, provenance: 'user' },
+      { countryCode: 'US', city: 'New York', role: 'home', weight: 1, provenance: 'llm' },
+    ]);
+  });
+
+  it('a friend\'s city is never the reader\'s Home, even when the model says home', async () => {
+    await facts('My friend lives in De Pijp, Amsterdam');
+    server.use(...mockGateway(placesModel({ 'De Pijp': { level: 'city', country: 'Netherlands', region: 'North Holland', city: 'De Pijp', role: 'home' } })));
+
+    await sweep();
+
+    expect((await locations()).map((l) => l.role)).toEqual(['interest']);
+  });
+
+  it('a place the reader removed is not derived again, even though its removal made the fact due', async () => {
+    await facts('I live in Amsterdam, Netherlands');
+    await sweep();
+    const [row] = await locationService.getAll();
+    await deleteUserLocation({ id: row.id, city: row.city, countryCode: row.countryCode, role: row.role });
+    await facts('I use public transport in Amsterdam, Netherlands');
+
+    await sweep({ now: T0 + DAY * 2, force: true });
+
+    expect(await locations()).toEqual([]);
   });
 
   it('reweights a derived row whose role strengthened, with no change-log row', async () => {
-    await locationService.upsertLocation({ countryCode: 'NL', city: null, role: 'interest', weight: 0.4, provenance: 'migration' });
+    await locationService.upsertLocation({ countryCode: 'NL', city: 'Amsterdam', role: 'interest', weight: 0.4, provenance: 'migration' });
     await facts(AMSTERDAM);
 
     expect(await sweep()).toMatchObject({ ran: true, added: 0, reweighted: 1 });
-    expect(await locations()).toEqual([{ countryCode: 'NL', city: null, role: 'interest', weight: 1, provenance: 'migration' }]);
+    expect(await locations()).toEqual([{ countryCode: 'NL', city: 'Amsterdam', role: 'interest', weight: 1, provenance: 'migration' }]);
     expect((await getRecent()).filter((r) => r.actionType === 'add_location')).toEqual([]);
   });
 

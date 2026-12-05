@@ -9,6 +9,8 @@ import { normalizeKeyOrEmpty } from '@/lib/algorithms/normalize-key';
 import type LocationModel from '../models/Location';
 import type { LocationProvenance, LocationRole } from '../models/Location';
 import { command } from '../../sync/command';
+import { placeKey } from '../../news-harness/persona-management/geo-derivation';
+import { getSetting, setSetting } from './setting-service';
 
 const locationsCollection = database.get<LocationModel>('locations');
 
@@ -67,6 +69,28 @@ export async function upsertLocation(input: UpsertLocationInput): Promise<Locati
   });
 }
 
+const REMOVED_PLACES_KEY = 'removed_places';
+
+/** Places the reader removed (`placeKey`s). The sweep never derives them again. */
+export async function getRemovedPlaceKeys(): Promise<Set<string>> {
+  try {
+    const parsed: unknown = JSON.parse((await getSetting(REMOVED_PLACES_KEY)) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Remember (`removed`) or forget a place by city and country. */
+export async function setPlaceRemoved(countryCode: string, city: string | null, removed: boolean): Promise<void> {
+  const keys = await getRemovedPlaceKeys();
+  const key = placeKey(countryCode, city);
+  if (keys.has(key) === removed) return;
+  if (removed) keys.add(key);
+  else keys.delete(key);
+  await setSetting(REMOVED_PLACES_KEY, JSON.stringify([...keys]));
+}
+
 /** All locations, weight desc (the canonical ordering). */
 export async function getAll(): Promise<LocationModel[]> {
   return locationsCollection.query(Q.sortBy('weight', Q.desc)).fetch();
@@ -74,7 +98,10 @@ export async function getAll(): Promise<LocationModel[]> {
 
 /** Reactive query of all locations, weight desc. */
 export function observeAll() {
-  return locationsCollection.query(Q.sortBy('weight', Q.desc)).observe();
+  // observe() alone re-emits only when rows come or go, so a relabel would leave a reader of `role` stale.
+  return locationsCollection
+    .query(Q.sortBy('weight', Q.desc))
+    .observeWithColumns(['city', 'region', 'country_code', 'role', 'weight', 'valid_until', 'pinned_for_weather']);
 }
 
 export async function setWeight(locationId: string, weight: number): Promise<void> {
@@ -138,6 +165,7 @@ async function setRoleLocal(locationId: string, role: LocationRole): Promise<voi
     if (!twin) {
       await record.update((l) => {
         l.role = role;
+        l.provenance = 'user'; // the reader's word now: the sweep leaves it alone
         l.updatedAt = now;
       });
       return;
