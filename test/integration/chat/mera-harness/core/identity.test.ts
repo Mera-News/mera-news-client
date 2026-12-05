@@ -57,3 +57,54 @@ it('the on-device line stays short and promises no search', () => {
   expect(IDENTITY_LINE).not.toContain('search');
   expect(IDENTITY_LINE).toContain('You open no pages.');
 });
+
+describe('the persona loop tells a skill leg about pages only where it can act on it', () => {
+  const { createAgentState, runAgentTurn } = jest.requireActual('@/lib/mera-harness/core/core') as typeof import('@/lib/mera-harness/core/core');
+  const bodies: Record<string, string> = { 'facts/residence': 'RES', 'conversation/question': 'Q', 'conversation/about-mera': 'ABOUT' };
+  async function skillLegPrompt(skill: string, message: string): Promise<string> {
+    const prompts: string[] = [];
+    const script = [
+      { content: 'One moment.', toolCalls: [{ name: 'load_skill', argumentsRaw: JSON.stringify({ id: skill }) }] },
+      { content: 'Done.', toolCalls: [] },
+    ];
+    let i = 0;
+    await runAgentTurn({
+      state: createAgentState({ surface: 'CONFIG', facts: [] }),
+      userMessage: message,
+      deps: {
+        callModel: async (req) => {
+          prompts.push(req.systemPrompt);
+          return { finishReason: 'stop', truncated: false, usage: null, modelSent: 'fake', latencyMs: 1, error: null, ...script[Math.min(i++, 1)] };
+        },
+        tools: {
+          findSimilarFacts: async () => ({ candidates: [] }),
+          lookupPlace: async () => ({ status: 'no_match', query: '' }),
+          saveExtractedFacts: async () => ({ staged: true }),
+          deleteUserFacts: async () => ({ deleted: [] }),
+          webSearch: async () => ({ results: [] }),
+        },
+        loadSkill: (id) => bodies[id] ?? null,
+        skillIds: () => Object.keys(bodies),
+      },
+    });
+    return prompts[1];
+  }
+
+  it('a fact leg hears nothing about pages, links or search', async () => {
+    const p = await skillLegPrompt('facts/residence', 'I live in Utrecht');
+    for (const line of [NO_PAGES, WHY_NO_PAGES, CAN_SEARCH, 'shares a link']) expect(p).not.toContain(line);
+  });
+
+  it('a question leg keeps search and the page rule, and the link rule only beside a link', async () => {
+    const plain = await skillLegPrompt('conversation/question', 'Who is behind a publication?');
+    for (const line of [CAN_SEARCH, NO_PAGES]) expect(plain).toContain(line);
+    for (const line of [WHY_NO_PAGES, 'shares a link']) expect(plain).not.toContain(line);
+    const link = await skillLegPrompt('conversation/question', 'Can you open this link https://example.com/article');
+    for (const line of [CAN_SEARCH, NO_PAGES, WHY_NO_PAGES, 'shares a link']) expect(link).toContain(line);
+  });
+
+  it('an about-mera leg keeps all of it', async () => {
+    const p = await skillLegPrompt('conversation/about-mera', 'How does Mera work?');
+    for (const line of [NO_PAGES, WHY_NO_PAGES]) expect(p).toContain(line);
+  });
+});

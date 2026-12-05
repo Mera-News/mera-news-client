@@ -549,7 +549,10 @@ describe('the bounded loop', () => {
     expect(out.routeKind).toBe('residence');
     // The loaded body becomes the NEXT leg's system prompt.
     expect(calls[0].systemPrompt).toContain('You are Mera');
-    expect(calls[1].systemPrompt).toContain('You do not open a page or read an article.');
+    // A fact leg has no search, so it is told nothing about pages or search.
+    expect(calls[1].systemPrompt).toContain('You are Mera');
+    expect(calls[1].systemPrompt).not.toContain('open a page');
+    expect(calls[1].systemPrompt).not.toContain('web search');
     expect(calls[1].systemPrompt.includes('RESIDENCE SKILL BODY')).toBe(true);
   });
 

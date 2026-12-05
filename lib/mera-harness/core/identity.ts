@@ -30,6 +30,15 @@ export interface MeraIdentityInput {
   abilities: readonly MeraAbility[];
   /** webSearch is offered on this turn. */
   webSearch: boolean;
+  /** Say what to do with a shared link, and the reason. Default true. Off, the
+   *  model still knows it opens no page but has no reason to quote: given it on
+   *  every leg, it opened unrelated replies with the publishers sentence. */
+  links?: boolean;
+}
+
+/** The message holds a web address. */
+export function holdsLink(message: string): boolean {
+  return /\bhttps?:\/\/\S|\bwww\.\S/i.test(message ?? '');
 }
 
 const who = (abilities: readonly MeraAbility[]): string => `## Who you are
@@ -45,15 +54,18 @@ export function meraRouteIdentity({ abilities, webSearch }: MeraIdentityInput): 
   return webSearch ? `${who(abilities)}\n\n${CAN_SEARCH}` : who(abilities);
 }
 
-export function meraIdentity({ abilities, webSearch }: MeraIdentityInput): string {
+export function meraIdentity({ abilities, webSearch, links = true }: MeraIdentityInput): string {
   const search = webSearch
     ? CAN_SEARCH
     : 'You have no web search right now. When a request needs it, say: "Web search is switched off in your settings. You can turn on Web search in chat in Mera Protocol settings."';
   const instead = webSearch ? ' and offer to search for it instead' : '';
   const yes = webSearch ? ' When they ask whether you can search or browse the web, the answer is yes: you search and work from the results.' : '';
+  const link = links
+    ? ` When a reader shares a link or asks you to open or read something, tell them you cannot open it${instead}. Keep the reason for when they ask why, and then say: "${WHY_NO_PAGES}"`
+    : '';
   return `${who(abilities)}
 
-${search} ${NO_PAGES}${yes} When a reader shares a link or asks you to open or read something, tell them you cannot open it${instead}. Keep the reason for when they ask why, and then say: "${WHY_NO_PAGES}"`;
+${search} ${NO_PAGES}${yes}${link}`;
 }
 
 /** Every on-device instruction opens with this. A built-in model otherwise names

@@ -7,7 +7,7 @@
 import { forcedOfferClosingFor, forcedOfferGroundingFor, multiSubjectFor, recentConversationFor, resolveAgentArm, routeEnforcementFor } from './arms';
 import { pointsBack, renderRecentBlock, subjectsOf, withExchange } from './back-reference';
 import { HARNESS_ABILITIES, brandRule, buildRouterPrompt, fixBrandSpelling, voiceRules, type PersonaSurface } from './router-prompt';
-import { meraIdentity } from './identity';
+import { holdsLink, meraIdentity, meraRouteIdentity } from './identity';
 import {
   asksForLess,
   claimsChangeHappened,
@@ -628,9 +628,21 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   // Last in the PROMPT, not on the wire: text-xml appends the English tools
   // block after it, and tool results follow (see `aboutMeraAnswerNote`).
   const brandLine = brandRule(state.persona.languageName);
-  const identity = meraIdentity({ abilities: HARNESS_ABILITIES, webSearch: typeof deps.tools.webSearch === 'function' });
-  const skillPrompt = (body: string): string =>
-    `${identity}\n\n${body}\n\n${voiceRules(state.persona.languageName)}${brandLine ? `\n${brandLine}` : ''}`;
+  // WHAT A SKILL LEG IS TOLD ABOUT PAGES AND SEARCH follows its tools. A leg
+  // with no search learns who it is and nothing more: told it could search
+  // and open no page, fact and card legs answered "I can't open links" and
+  // quoted the publishers sentence to messages that named no link. The link
+  // rule and its reason reach a question leg only when the message holds a
+  // link; about-mera keeps all of it (its reference text says the same).
+  const webSearchOn = typeof deps.tools.webSearch === 'function';
+  const identityFor = (skill: string): string =>
+    skill === 'conversation/about-mera'
+      ? meraIdentity({ abilities: HARNESS_ABILITIES, webSearch: webSearchOn })
+      : skill === 'conversation/question'
+        ? meraIdentity({ abilities: HARNESS_ABILITIES, webSearch: webSearchOn, links: holdsLink(userMessage) })
+        : meraRouteIdentity({ abilities: HARNESS_ABILITIES, webSearch: false });
+  const skillPrompt = (body: string, skill: string): string =>
+    `${identityFor(skill)}\n\n${body}\n\n${voiceRules(state.persona.languageName)}${brandLine ? `\n${brandLine}` : ''}`;
   let routeKind: string | null = null;
   let skillLoaded: string | null = null;
   /** Every skill this turn ran, in order. One entry unless the multi-subject
@@ -669,7 +681,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     // Like a resume, so the first leg is a skill leg and never a route.
     skillLoaded = params.forcedSkill!;
     routeKind = routeKindFromSkill(skillLoaded);
-    systemPrompt = skillPrompt(forcedBody);
+    systemPrompt = skillPrompt(forcedBody, skillLoaded ?? '');
     resumedSkill = true;
     skillsLoaded.push(skillLoaded);
   } else if ((turn.resolvedChoice !== null || typedYesResume || saveAllOptions !== null) && turn.lastSkill !== null) {
@@ -677,7 +689,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     if (body !== null) {
       skillLoaded = turn.lastSkill;
       routeKind = routeKindFromSkill(turn.lastSkill);
-      systemPrompt = skillPrompt(body);
+      systemPrompt = skillPrompt(body, skillLoaded ?? '');
       resumedSkill = true;
       skillsLoaded.push(turn.lastSkill);
     }
@@ -690,7 +702,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     if (body !== null) {
       skillLoaded = FOLLOW_STORY_SKILL;
       routeKind = routeKindFromSkill(FOLLOW_STORY_SKILL);
-      systemPrompt = skillPrompt(body);
+      systemPrompt = skillPrompt(body, skillLoaded ?? '');
       resumedSkill = true;
       skillsLoaded.push(FOLLOW_STORY_SKILL);
     }
@@ -1397,7 +1409,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           // The loaded body becomes the NEXT leg's system prompt. It is not a
           // tool result the model reads back: each leg is assembled from
           // scratch, so "which skill is loaded" is simply which prompt we build.
-          systemPrompt = skillPrompt(body);
+          systemPrompt = skillPrompt(body, skillLoaded ?? '');
           const out = { id, loaded: true };
           leg.toolResults.push({ name: call.name, result: out });
           toolResultsThisTurn.push({ name: call.name, result: out });
@@ -2195,7 +2207,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
               skillLoaded = cardSkill;
               skillsLoaded.push(cardSkill);
               routeKind = routeKindFromSkill(cardSkill);
-              systemPrompt = skillPrompt(body);
+              systemPrompt = skillPrompt(body, skillLoaded ?? '');
               sawContinuationTool = true;
             }
           }
@@ -2257,7 +2269,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         skillLoaded = FOLLOW_STORY_SKILL;
         skillsLoaded.push(FOLLOW_STORY_SKILL);
         routeKind = routeKindFromSkill(FOLLOW_STORY_SKILL);
-        systemPrompt = skillPrompt(body);
+        systemPrompt = skillPrompt(body, skillLoaded ?? '');
         followLegsLeft = 2;
         forcingProposalNow = false;
         reply = '';
@@ -2519,7 +2531,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         skillLoaded = next;
         skillsLoaded.push(next);
         routeKind = routeKindFromSkill(next);
-        systemPrompt = skillPrompt(body);
+        systemPrompt = skillPrompt(body, skillLoaded ?? '');
         placeCandidates = [];
         similarFactCount = null;
         existingFacts = [];
