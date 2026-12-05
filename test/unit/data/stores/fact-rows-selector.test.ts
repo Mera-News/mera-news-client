@@ -1129,3 +1129,72 @@ describe('feed window and the 7-day keep', () => {
     expect(ids(buildFactRows([r], snap, new Set(), NOW, undefined, null, null, none))).toEqual(['k']);
   });
 });
+
+// --- includeUnscored / withDiscarded --------------------------------------
+
+describe('buildFactRows unscored and discarded options', () => {
+  const snap = snapshots([['t1', { factId: 'f1' }], ['t2', { factId: 'f2' }]], [['f1', {}], ['f2', {}]]);
+  const topic = { matchedTopics: [{ topicId: 't1', text: 'x' }] };
+  const shared = [{ clusterId: 'c1', stableClusterId: null, confidence: 1 }] as ForYouSuggestion['clusters'];
+  const unscoredRow = (o: Partial<ForYouSuggestion> = {}) =>
+    sugg({ ...topic, status: ArticleSuggestionStatus.Unscored, reason: '', relevance: 0, rawScore: null, ...o });
+  const discardedRow = (o: Partial<ForYouSuggestion> = {}) => sugg({ ...topic, relevance: 0.1, reason: '', ...o });
+  const run = (pool: ForYouSuggestion[], opts?: Parameters<typeof buildFactRows>[8]) =>
+    buildFactRows(pool, snap, new Set(), NOW, DEFAULT_HARNESS_CONFIG, null, null, undefined, opts);
+  const ids = (gs: { data: ForYouSuggestion }[] | undefined) => (gs ?? []).map((g) => g.data._id);
+
+  it('lists unscored rows under their fact only with the option, even as the only rows', () => {
+    const u = unscoredRow({ _id: 'u' });
+    expect(ids(run([u]).rows.find((r) => r.factId === 'f1')?.groups)).toEqual([]);
+    const row = run([u], { includeUnscored: true }).rows.find((r) => r.factId === 'f1');
+    expect(ids(row?.groups)).toEqual(['u']);
+    expect(row?.emptyReason).toBeUndefined();
+  });
+
+  it('puts discarded rows in discarded, not groups, and omits the field without the option', () => {
+    const keep = sugg({ _id: 'keep', ...topic });
+    const old = discardedRow({ _id: 'old', firstPubDate: new Date(NOW - 5 * H).toISOString() });
+    const fresh = discardedRow({ _id: 'fresh', firstPubDate: new Date(NOW - 2 * H).toISOString() });
+    const row = run([keep, old, fresh], { withDiscarded: true }).rows.find((r) => r.factId === 'f1');
+    expect(ids(row?.groups)).toEqual(['keep']);
+    expect(ids(row?.discarded)).toEqual(['fresh', 'old']);
+    expect(run([keep, old, fresh]).rows.find((r) => r.factId === 'f1')).not.toHaveProperty('discarded');
+  });
+
+  it('does not list a discarded copy of a story that has a shown member', () => {
+    const shown = sugg({ _id: 'shown', ...topic, clusters: shared });
+    const copy = discardedRow({ _id: 'copy', clusters: shared });
+    const row = run([shown, copy], { withDiscarded: true }).rows.find((r) => r.factId === 'f1');
+    expect(ids(row?.discarded)).toEqual([]);
+  });
+
+  it('puts a discarded copy of a shown story behind that card, in its members', () => {
+    const shown = sugg({ _id: 'shown', ...topic, clusters: shared });
+    const copy = discardedRow({ _id: 'copy', clusters: shared });
+    const row = run([shown, copy], { withDiscarded: true }).rows.find((r) => r.factId === 'f1');
+    expect(ids(row?.groups)).toEqual(['shown']);
+    expect(row?.groups[0].members.map((m) => m._id)).toEqual(['copy']);
+    expect(ids(row?.discarded)).toEqual([]);
+  });
+
+  it('lists a discarded copy under Discarded when its story is shown in no section', () => {
+    // The shown copy is factless, so no section takes its group.
+    const shown = sugg({ _id: 'shown', clusters: shared });
+    const copy = discardedRow({ _id: 'copy', clusters: shared });
+    const rows = run([shown, copy], { withDiscarded: true }).rows;
+    expect(rows.flatMap((r) => ids(r.groups))).toEqual([]);
+    expect(ids(rows.find((r) => r.factId === 'f1')?.discarded)).toEqual(['copy']);
+  });
+
+  it('elects complete, then reason_pending, then unscored to front a story', () => {
+    const mk = (id: string, status: ArticleSuggestionStatus) =>
+      sugg({ _id: id, ...topic, clusters: shared, status, reason: '', relevance: 0.6 });
+    const complete = mk('c', ArticleSuggestionStatus.Complete);
+    const pending = mk('p', ArticleSuggestionStatus.ReasonPending);
+    const unscored = unscoredRow({ _id: 'u', clusters: shared });
+    const opts = { includeReasonPending: true, includeUnscored: true };
+    expect(ids(run([unscored, pending, complete], opts).rows[0].groups)).toEqual(['c']);
+    expect(ids(run([unscored, pending], opts).rows[0].groups)).toEqual(['p']);
+    expect(ids(run([unscored], opts).rows[0].groups)).toEqual(['u']);
+  });
+});

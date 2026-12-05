@@ -45,8 +45,10 @@
 // Visibility rule (user-specified): a card enters its row once its
 // NOTE exists — i.e. the row reached `complete` (terminal: note text present OR
 // deliberately skipped for a sub-threshold-reason row). `reason_pending` rows
-// (scored, note still generating) stay hidden; the status accordion narrates the
-// wait. Sub-render-gate (< 0.4, see RENDER_GATE) and out-of-window rows never
+// (scored, note still generating) stay hidden unless `buildFactRows`'s options
+// widen it: `includeReasonPending` admits them, `includeUnscored` admits rows
+// Mera has not read, and `withDiscarded` lists rows read and scored below the
+// gate on their fact's `discarded` field. Sub-render-gate (< 0.4, see RENDER_GATE) and out-of-window rows never
 // render.
 //
 // RELEVANCE V3 gate raise (2026-08-05): RENDER_GATE moved 0.3 → 0.4 and became
@@ -81,6 +83,7 @@ import {
   type LocationSnapshot,
 } from '@/lib/news-harness/feed-select/ownership';
 import {
+  attachToGroups,
   buildStoryGroups,
   DISPLAY_GROUPING_OPTIONS,
   groupableOf,
@@ -226,7 +229,8 @@ const BREAKING_EVENT_TYPES = new Set(['disaster', 'weather', 'conflict']);
 export interface FactRowGroup {
   /** The fronting suggestion (newest member of the story). */
   data: ForYouSuggestion;
-  /** The other collapsed members (group minus representative), input order. */
+  /** The other collapsed members (group minus representative), input order.
+   *  With `withDiscarded`, then the discarded copies attached behind the card. */
   members: ForYouSuggestion[];
   rawScore: number | null;
   bucket: FeedBucket;
@@ -310,6 +314,12 @@ export interface FactRow {
    *  count desc). */
   unreadCount: number;
   groups: FactRowGroup[];
+  /** Only with `buildFactRows`'s `withDiscarded`: the stories Mera read and
+   *  scored below the render gate that this fact owns, story-grouped among
+   *  themselves, newest published first. A discarded copy of a story that has
+   *  a shown card is behind that card and not listed. Absent without the
+   *  option. */
+  discarded?: FactRowGroup[];
   /** EMPTY SECTIONS ONLY. Present exactly when `groups` is empty on a
    *  `fact` row: the reader told Mera about this interest and nothing clears
    *  the bar for it yet. Absent on every row that has stories.
@@ -582,25 +592,47 @@ export function buildFactRows(
    *  written (render gate and window as `isVisible`, never a row held for its
    *  own note), so a fact's list fills as soon as rows are scored. Inside a
    *  story a member with its note still fronts. Default false. */
-  opts: { includeReasonPending?: boolean } = {},
+  opts: {
+    includeReasonPending?: boolean;
+    /** Also show rows Mera has not read (inside the window). They land in
+     *  their fact's section by ownership though their bucket is not eligible,
+     *  and a section of only such rows exists. */
+    includeUnscored?: boolean;
+    /** Fill each fact row's `discarded` (see {@link FactRow.discarded}). */
+    withDiscarded?: boolean;
+  } = {},
 ): FactRowsResult {
   const cutoffMs = nowMs - FEED_WINDOW_MS;
   const hpMult = config.scoringEngine.HP_MULT;
   const includePending = opts.includeReasonPending === true;
+  const includeUnscored = opts.includeUnscored === true;
   const baseRepCompare = makeRepCompare(userCtx);
-  const repCompareForGroups: (a: ReturnType<typeof groupableOf>, b: ReturnType<typeof groupableOf>) => number = includePending
-    ? (a, b) => {
-        const pa = a.s.status === ArticleSuggestionStatus.Complete ? 0 : 1;
-        const pb = b.s.status === ArticleSuggestionStatus.Complete ? 0 : 1;
-        return pa !== pb ? pa - pb : baseRepCompare(a, b);
-      }
-    : baseRepCompare;
+  // A member with its note fronts a story, then one still being written, then
+  // one Mera has not read; the shared rule decides the rest.
+  const statusRank = (s: ForYouSuggestion) =>
+    s.status === ArticleSuggestionStatus.Complete ? 0 : s.status === ArticleSuggestionStatus.Unscored ? 2 : 1;
+  const repCompareForGroups: (a: ReturnType<typeof groupableOf>, b: ReturnType<typeof groupableOf>) => number =
+    includePending || includeUnscored
+      ? (a, b) => {
+          const pa = statusRank(a.s);
+          const pb = statusRank(b.s);
+          return pa !== pb ? pa - pb : baseRepCompare(a, b);
+        }
+      : baseRepCompare;
+  // A group fronted by a row that is not scored yet (or whose note is pending)
+  // is placed by ownership alone: its bucket cannot be eligible. Only with the
+  // matching option.
+  const bypassesEligibility = (rep: ForYouSuggestion) =>
+    (includeUnscored && rep.status === ArticleSuggestionStatus.Unscored) ||
+    (includePending && rep.status === ArticleSuggestionStatus.ReasonPending);
   const pendingShown = (s: ForYouSuggestion) =>
     includePending &&
     s.status === ArticleSuggestionStatus.ReasonPending &&
     passesRenderGate(s) &&
     isWithinWindow(s, cutoffMs) &&
     !isNoteHeld(s._id);
+  const unscoredShown = (s: ForYouSuggestion) =>
+    includeUnscored && s.status === ArticleSuggestionStatus.Unscored && isWithinWindow(s, cutoffMs);
 
   // 0. Headline DENOMINATORS — "how many headlines did Mera read for this
   //    scope". Counted over the RAW pool inside the publication window, with no
@@ -652,12 +684,27 @@ export function buildFactRows(
   //    the Undo toast and dies with the app, so rows can outlive the mute.
   const visible = suggestions.filter(
     (s) =>
-      (isVisible(s, cutoffMs, readSnapshot) || pendingShown(s)) &&
+      (isVisible(s, cutoffMs, readSnapshot) || pendingShown(s) || unscoredShown(s)) &&
       !isMutedPublication(s.publication_name, userCtx),
   );
+  // Rows Mera read and scored below the gate, for each fact's `discarded`.
+  // (complete or reason_skipped, below its own gate, inside the window.)
+  const discardedPool = opts.withDiscarded
+    ? suggestions.filter(
+        (s) =>
+          ((s.status === ArticleSuggestionStatus.Complete && !relevancePassesGate(s)) ||
+            s.status === ArticleSuggestionStatus.ReasonSkipped) &&
+          isWithinWindow(s, cutoffMs) &&
+          !isMutedPublication(s.publication_name, userCtx),
+      )
+    : [];
+  // Each shown group's grouping items, so a discarded copy can attach to it.
+  const itemsOfGroup = new Map<FactRowGroup, ReturnType<typeof groupableOf>[]>();
   if (visible.length === 0) {
     return {
-      rows: sortRows(emptyFactRows(new Set(), snapshots, nowMs, lastProcessingRunFinishedAt), snapshots),
+      rows: attachDiscarded(
+        sortRows(emptyFactRows(new Set(), snapshots, nowMs, lastProcessingRunFinishedAt), snapshots),
+      ),
     };
   }
 
@@ -668,7 +715,48 @@ export function buildFactRows(
   const assignable: { rep: ForYouSuggestion; group: FactRowGroup }[] = [];
 
   for (const g of groups) {
-    const rep = pickRepresentative(g, repCompareForGroups).s;
+    const built = buildGroup(g, repCompareForGroups);
+    itemsOfGroup.set(built.group, g);
+    assignable.push(built);
+  }
+
+  // A discarded copy of a story with a card in a section joins that card's
+  // members (`attachToGroups`, as the Feed does: it never fronts or moves the
+  // story). Every other discarded story is listed under the fact that owns it,
+  // so a copy is behind one card or listed, never both and never neither.
+  function attachDiscarded(out: FactRow[]): FactRow[] {
+    if (!opts.withDiscarded) return out;
+    const sectioned = out.flatMap((r) => r.groups);
+    const { attachments, unattached } = attachToGroups(
+      sectioned.map((g) => itemsOfGroup.get(g) ?? []),
+      discardedPool.map(groupableOf),
+      DISPLAY_GROUPING_OPTIONS,
+    );
+    sectioned.forEach((g, gi) => g.members.push(...attachments[gi].map((it) => it.s)));
+    const byFact = new Map<string, FactRowGroup[]>();
+    for (const g of buildStoryGroups(unattached, DISPLAY_GROUPING_OPTIONS)) {
+      const { rep, group } = buildGroup(g, baseRepCompare);
+      const factId = resolveOwningFactLenient(ownershipProjection(rep), snapshots.topics, snapshots.facts, hpMult);
+      if (!factId) continue;
+      const list = byFact.get(factId);
+      if (list) list.push(group);
+      else byFact.set(factId, [group]);
+    }
+    for (const row of out) {
+      const list = byFact.get(row.factId) ?? [];
+      list.sort(
+        (a, b) => b.pubDateMs - a.pubDateMs || (a.data._id < b.data._id ? -1 : a.data._id > b.data._id ? 1 : 0),
+      );
+      row.discarded = list;
+    }
+    return out;
+  }
+
+  function buildGroup(
+    g: ReturnType<typeof groupableOf>[],
+    repCompare: (a: ReturnType<typeof groupableOf>, b: ReturnType<typeof groupableOf>) => number,
+  ): { rep: ForYouSuggestion; group: FactRowGroup } {
+    const rep = pickRepresentative(g, repCompare).s;
     const members = g.map((it) => it.s).filter((m) => m._id !== rep._id);
     const all = [rep, ...members];
     const pubDateMs = all.reduce((mx, m) => Math.max(mx, parseMs(m.firstPubDate)), 0);
@@ -689,7 +777,7 @@ export function buildFactRows(
       (rep.matchedTopics ?? []).some(
         (m) => m.topicId != null && snapshots.topics.get(m.topicId)?.highPriority === true,
       );
-    assignable.push({
+    return {
       rep,
       group: {
         data: rep,
@@ -707,7 +795,7 @@ export function buildFactRows(
         highPriority,
         emergency,
       },
-    });
+    };
   }
 
   // 4. Assign each remaining group to a fact section. A story folds into the
@@ -763,7 +851,8 @@ export function buildFactRows(
     // is no longer reachable in practice (kept as the safety net for if the two
     // constants ever diverge again). Applied to headline sections IDENTICALLY,
     // The bar is the existing one, not a new one.
-    if (!isSectionMemberEligible(group.bucket)) continue;
+    const bypass = bypassesEligibility(rep);
+    if (!bypass && !isSectionMemberEligible(group.bucket)) continue;
     const projection = ownershipProjection(rep);
     const factId = resolveOwningFactLenient(
       projection,
@@ -775,7 +864,7 @@ export function buildFactRows(
       // No fact owns it. A top-headline row still has a home — its scope's
       // section. Anything else (negative/suppressed or factless) stays dropped.
       const sectionId = headlineSectionIdOf(projection);
-      if (sectionId) headlineRows.get(sectionId)?.groups.push(group);
+      if (sectionId && isSectionMemberEligible(group.bucket)) headlineRows.get(sectionId)?.groups.push(group);
       continue;
     }
     let row = factRows.get(factId);
@@ -803,7 +892,11 @@ export function buildFactRows(
     // RULE 2 (see feed-select/ownership): a fact section needs one story at
     // SECTION_MIN_VIABLE_BUCKET, now LOW (owner, 2026-10-21: "low should still
     // show the section"), so any visible story keeps its fact's section.
-    if (!isFactSectionViable(row.groups.map((g) => g.bucket))) continue;
+    if (
+      !isFactSectionViable(row.groups.map((g) => g.bucket)) &&
+      !row.groups.some((g) => bypassesEligibility(g.data))
+    )
+      continue;
     row.groups.sort(cardCompare);
     row.latestAddedMs = row.groups.reduce((mx, g) => Math.max(mx, g.addedMs), 0);
     row.unreadCount = row.groups.filter(isGroupUnread).length;
@@ -849,7 +942,7 @@ export function buildFactRows(
   // GLOBAL 0.35; see `headlineSectionWeight`) — then unread count desc (a
   // fully-read section sinks below any section with at least one unread story),
   // then by group count desc, ties broken by factId asc for determinism.
-  return { rows: sortRows(rows, snapshots) };
+  return { rows: attachDiscarded(sortRows(rows, snapshots)) };
 }
 
 /**
