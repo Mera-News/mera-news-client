@@ -127,6 +127,15 @@ describe('text tool protocol: response', () => {
     // Seen from the model: the opener runs straight into the closing tag.
     expect(parseToolCallBody('<function=cancelProposal</function>')).toEqual({ name: 'cancelProposal', argumentsRaw: '{}' });
     expect(parseToolCallBody('<function=cancelProposal></function>')).toEqual({ name: 'cancelProposal', argumentsRaw: '{}' });
+    // The tools block lists each name as <name>x</name>, and the model copies the closing tag.
+    expect(parseToolCallBody('<function=lookup_place</name>\n<parameter=query>\nPorto\n</parameter>\n</function>')).toEqual({
+      name: 'lookup_place',
+      argumentsRaw: '{"query":"Porto"}',
+    });
+    expect(parseToolCallBody('<function=lookup_place</name\n<parameter=query>\nPorto\n</parameter>\n</function>')).toEqual({
+      name: 'lookup_place',
+      argumentsRaw: '{"query":"Porto"}',
+    });
     expect(parseToolCallsFromText('<tool_call>\n<function=cancelProposal</function>\n</tool_call>').calls).toEqual([
       { name: 'cancelProposal', argumentsRaw: '{}' },
     ]);
