@@ -46,6 +46,7 @@ import enCountryNames from 'i18n-iso-countries/langs/en.json';
 import {
   inferLocationRole,
   namesOtherPerson,
+  namesRelative,
   parseLocationFromStatement,
   resolveCountryCode,
   MIGRATION_ROLE_WEIGHTS,
@@ -463,7 +464,8 @@ export function decodeFactPlaces(
     let location: GeoCandidate | null = null;
     const parsed = parsePlace(place);
     let role = typeof rec.role === 'string' ? rec.role.trim().toLowerCase() : '';
-    if ((role === 'home' || role === 'work') && namesOtherPerson(fact.statement)) role = 'interest';
+    // A friend is not family, whatever role the model returns; a relative keeps its own.
+    if (namesOtherPerson(fact.statement) && !namesRelative(fact.statement)) role = 'interest';
     if (!rejected && parsed?.country && VALID_ROLES.has(role) && allowedAlpha2.has(parsed.country)) {
       location = {
         countryCode: parsed.country,

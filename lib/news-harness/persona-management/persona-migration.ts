@@ -189,6 +189,11 @@ export function namesOtherPerson(statement: string): boolean {
   return /\b(friends?|colleagues?|co-?workers?|neighbou?rs?|acquaintances?|classmates?|roommates?|flatmates?)\b/i.test(statement);
 }
 
+/** A relative or partner: the only other people whose place is Family. */
+export function namesRelative(statement: string): boolean {
+  return /(girlfriend|boyfriend|partner|in-law|parent|family|mother|father|\bmom\b|\bdad\b|brother|sister|grand|\b(?:son|daughter|wife|husband|children|kids?|cousins?|aunt|uncle)\b)/i.test(statement);
+}
+
 export function inferLocationRole(statement: string): MigrationLocationRole {
   const s = statement.toLowerCase();
   if (/(girlfriend|boyfriend|partner|in-law)/.test(s)) return 'partner_family';

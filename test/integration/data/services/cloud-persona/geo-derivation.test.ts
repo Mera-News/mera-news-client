@@ -135,6 +135,24 @@ describe('the deterministic pass and the location write', () => {
     expect((await locations()).map((l) => l.role)).toEqual(['interest']);
   });
 
+  it('a friend is not family: the model saying family still files the city as Interest', async () => {
+    await facts('My friend lives in De Pijp, Amsterdam');
+    server.use(...mockGateway(placesModel({ 'De Pijp': { level: 'city', country: 'Netherlands', region: 'North Holland', city: 'Amsterdam', role: 'family' } })));
+
+    await sweep();
+
+    expect((await locations()).map((l) => l.role)).toEqual(['interest']);
+  });
+
+  it('a relative keeps family', async () => {
+    await facts('My parents live in Amsterdam, Netherlands');
+    server.use(...mockGateway(placesModel({ Amsterdam: { level: 'city', country: 'Netherlands', region: 'North Holland', city: 'Amsterdam', role: 'family' } })));
+
+    await sweep();
+
+    expect((await locations()).map((l) => l.role)).toEqual(['family']);
+  });
+
   it('a place the reader removed is not derived again, even though its removal made the fact due', async () => {
     await facts('I live in Amsterdam, Netherlands');
     await sweep();
