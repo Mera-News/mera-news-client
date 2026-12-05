@@ -102,7 +102,7 @@ function planSizesSentence(): string {
   const less = planRatio(plans.individual, plans.starter);
   const more = planRatio(plans.professional, plans.individual);
   return (
-    ` Today they are: Individual ${formatMb(plans.individual)}, Starter ${formatMb(plans.starter)}` +
+    ` Today they are: Individual ${formatMb(plans.individual)}, Basic ${formatMb(plans.starter)}` +
     (less ? ` (${less} times less than Individual)` : '') +
     ` and Professional ${formatMb(plans.professional)}` +
     (more ? ` (${more} times more than Individual)` : '') +

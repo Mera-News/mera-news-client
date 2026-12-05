@@ -143,7 +143,7 @@ What is being built is one new repository with four deployable parts, all source
 None of that is finished. It is described in the future tense on purpose.`,
 
   // ---------------------------------------------------------------------------
-  plans_and_limits: `Starter is free. Every account has it, with no card, no payment details and no subscription to start it, and it does not expire. Starter includes a daily amount of cloud reading, and it is the whole product: chat with Mera, fact checks, followed stories, alerts, explanations and every language.
+  plans_and_limits: `Every account is on Mera News Basic. It costs nothing, needs no card, no payment details and no subscription, and it does not expire. Basic includes a daily amount of cloud reading, and it is the whole product: chat with Mera, fact checks, followed stories, alerts, explanations and every language.
 
 On every plan, Mera reads every article that matches your profile, sets aside the noise and shows you what affects you. What a plan sets is how much Mera reads for you in the cloud each day.{{PLAN_SIZES}} Individual starts with a free trial for new subscribers, run by the App Store or Google Play. Settings in the app shows how much of today's cloud reading is used; when Mera reads on the phone instead, it shows that reading is unlimited.
 
@@ -161,7 +161,7 @@ Every plan includes the complete Mera experience. There is no feature held back 
 
 Separately from the plan, you control interruptions: up to 24 alert opportunities per day at times you choose, with life-safety emergencies as the one exception that always breaks through.
 
-Mera is a project funded by its readers: paid plans are what keep it going. Individual and Professional are billed monthly or yearly, and the free trial is on monthly Individual only. A paid plan is managed through the App Store or Google Play, and there is a manage-subscription screen inside the app. You can cancel at any time, and cancelling puts you back on Starter rather than locking you out. There are no ads on any plan, and your data is not sold on any plan.`,
+Mera is a project funded by its readers: paid plans are what keep it going. Two upgrades sit above Basic. Mera News Individual takes control of your news for about the price of a coffee a month, and it supports the project. Mera News Professional is for people who need to stay on top of everything without thinking about the tech. Both are billed monthly or yearly, and the free trial is on monthly Individual only. A paid plan is managed through the App Store or Google Play, and there is a manage-subscription screen inside the app. You can cancel at any time, and cancelling puts you back on Mera News Basic rather than locking you out. There are no ads on any plan, and your data is not sold on any plan.`,
 
   // ---------------------------------------------------------------------------
   profile_vs_stories: `Your profile is for what affects you. Everything else, just follow.

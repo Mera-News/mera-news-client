@@ -128,7 +128,7 @@ describe('hindifix A: explainMera through the device port', () => {
     try {
       const out = await makeAgentDeps('what do plans include', jest.fn()).tools.explainMera?.({ topics: ['plans_and_limits'] });
       const text = (out as { sections: { text: string }[] }).sections[0].text;
-      expect(text).toContain('Individual 20 MB, Starter 4 MB (5 times less than Individual) and Professional 100 MB (5 times more than Individual).');
+      expect(text).toContain('Individual 20 MB, Basic 4 MB (5 times less than Individual) and Professional 100 MB (5 times more than Individual).');
     } finally {
       __setReadingPlansForTests(null);
     }
