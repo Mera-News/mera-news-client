@@ -29,7 +29,7 @@ import logger from '../../logger';
 import { useAppLanguageStore } from '../../stores/app-language-store';
 import { useFloatingChatStore } from '../../stores/floating-chat-store';
 import { useMeraProtocolStore } from '../../stores/mera-protocol-store';
-import { SUPPORTED_LANGUAGES } from '../../supported-languages';
+import { promptLanguageName } from '../../supported-languages';
 import type { IAgent, ToolDefinition, ToolExecutionResult } from '../types';
 
 export class FollowStoryAgent implements IAgent {
@@ -70,8 +70,7 @@ export class FollowStoryAgent implements IAgent {
 
   async buildSystemPrompt(needsToolFormat: boolean): Promise<string> {
     const appLanguage = useAppLanguageStore.getState().appLanguage;
-    const languageName =
-      SUPPORTED_LANGUAGES.find((l) => l.code === appLanguage)?.name ?? 'English';
+    const languageName = promptLanguageName(appLanguage);
     const { canSearch, webSearch } = this.searchGates();
 
     // canSearch and webSearch ARE PART OF THE CACHE KEY. Without them a prompt

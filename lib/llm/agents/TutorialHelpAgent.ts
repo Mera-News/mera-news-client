@@ -30,7 +30,7 @@ import {
 import logger from '../../logger';
 import { useMeraProtocolStore } from '../../stores/mera-protocol-store';
 import { useAppLanguageStore } from '../../stores/app-language-store';
-import { SUPPORTED_LANGUAGES } from '../../supported-languages';
+import { promptLanguageName } from '../../supported-languages';
 import type { IAgent, ToolDefinition, ToolExecutionResult } from '../types';
 
 export class TutorialHelpAgent implements IAgent {
@@ -62,8 +62,7 @@ export class TutorialHelpAgent implements IAgent {
 
   async buildSystemPrompt(): Promise<string> {
     const appLanguage = useAppLanguageStore.getState().appLanguage;
-    const languageName =
-      SUPPORTED_LANGUAGES.find((l) => l.code === appLanguage)?.name ?? 'English';
+    const languageName = promptLanguageName(appLanguage);
     const webSearch = this.webSearchEnabled();
 
     // webSearch IS PART OF THE CACHE KEY. Without it the cached prompt keeps

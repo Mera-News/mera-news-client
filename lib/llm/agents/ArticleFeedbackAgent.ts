@@ -26,7 +26,7 @@ import { useFloatingChatStore } from '../../stores/floating-chat-store';
 import { useMeraProtocolStore } from '../../stores/mera-protocol-store';
 import { chatRunsInCloud } from '../chat-cloud';
 import { usesGateway } from '../cloudComplete';
-import { SUPPORTED_LANGUAGES } from '../../supported-languages';
+import { promptLanguageName } from '../../supported-languages';
 import { isTracked } from '../../database/services/tracked-story-service';
 import { isSubjectTracked } from '../../tracking/track-actions';
 import { handleWebSearch } from '../../chat-tools/web-search-handler';
@@ -237,8 +237,7 @@ export class ArticleFeedbackAgent implements IAgent {
 
   async buildSystemPrompt(needsToolFormat: boolean): Promise<string> {
     const appLanguage = useAppLanguageStore.getState().appLanguage;
-    const languageName =
-      SUPPORTED_LANGUAGES.find((l) => l.code === appLanguage)?.name ?? 'English';
+    const languageName = promptLanguageName(appLanguage);
     // Read ONCE, non-reactively, at turn-build time (same seam as
     // PersonaUpdateAgent.buildSystemPrompt) so the prompt and the tool payload
     // this turn agree with each other.

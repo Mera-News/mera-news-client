@@ -32,7 +32,7 @@ import { handleWebSearch } from './web-search-handler';
 import { useMeraProtocolStore } from '../stores/mera-protocol-store';
 import { getFacts } from '../database/services/fact-service';
 import { useAppLanguageStore } from '../stores/app-language-store';
-import { SUPPORTED_LANGUAGES } from '../supported-languages';
+import { promptLanguageName } from '../supported-languages';
 import { canonicalizeLanguageCode } from '../algorithms/language-codes';
 import { withReaderPhrase } from '../news-harness/on-device/follow-story/reader-phrase';
 import type { AgentPersona } from '@/lib/mera-harness';
@@ -651,10 +651,7 @@ const appIsEnglish = (): boolean =>
  * Hindi app who types English, or whose question loads a skill, gets English.
  */
 function appLanguageName(): string {
-  const code = canonicalizeLanguageCode(useAppLanguageStore.getState().appLanguage) ?? 'en';
-  const match = SUPPORTED_LANGUAGES.find((l) => l.code === code)
-    ?? SUPPORTED_LANGUAGES.find((l) => l.code === code.split('-')[0]);
-  return match?.name ?? 'English';
+  return promptLanguageName(useAppLanguageStore.getState().appLanguage);
 }
 
 /**

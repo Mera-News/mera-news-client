@@ -6,9 +6,9 @@
 // a Hindi sentence is unreadable, and so is the endonym ("Deutsch") for a
 // reader who doesn't know the script.
 //
-// @cospired/i18n-iso-languages ships name packs for 17 of the app's 20 UI
-// locales (~108 KB for all of them). The three it has no pack for — Hindi,
-// Turkish, Traditional Chinese — are covered by EXTRA_LANGUAGE_NAMES below.
+// @cospired/i18n-iso-languages ships name packs for 31 of the app's UI
+// locales. Hindi, Turkish and Traditional Chinese are covered by
+// EXTRA_LANGUAGE_NAMES below; every other app language gets English names.
 
 import languages from '@cospired/i18n-iso-languages';
 import ar from '@cospired/i18n-iso-languages/langs/ar.json';
@@ -28,10 +28,27 @@ import th from '@cospired/i18n-iso-languages/langs/th.json';
 import uk from '@cospired/i18n-iso-languages/langs/uk.json';
 import vi from '@cospired/i18n-iso-languages/langs/vi.json';
 import zh from '@cospired/i18n-iso-languages/langs/zh.json';
+import bg from '@cospired/i18n-iso-languages/langs/bg.json';
+import cs from '@cospired/i18n-iso-languages/langs/cs.json';
+import da from '@cospired/i18n-iso-languages/langs/da.json';
+import fi from '@cospired/i18n-iso-languages/langs/fi.json';
+import he from '@cospired/i18n-iso-languages/langs/he.json';
+import hu from '@cospired/i18n-iso-languages/langs/hu.json';
+import is from '@cospired/i18n-iso-languages/langs/is.json';
+import lt from '@cospired/i18n-iso-languages/langs/lt.json';
+import lv from '@cospired/i18n-iso-languages/langs/lv.json';
+import ms from '@cospired/i18n-iso-languages/langs/ms.json';
+import no from '@cospired/i18n-iso-languages/langs/no.json';
+import ro from '@cospired/i18n-iso-languages/langs/ro.json';
+import sk from '@cospired/i18n-iso-languages/langs/sk.json';
+import sv from '@cospired/i18n-iso-languages/langs/sv.json';
 
 import { canonicalizeLanguageCode, primarySubtag } from '@/lib/algorithms/language-codes';
 
-for (const pack of [ar, de, en, es, fr, id, it, ja, ko, nl, pl, pt, ru, th, uk, vi, zh]) {
+for (const pack of [
+    ar, de, en, es, fr, id, it, ja, ko, nl, pl, pt, ru, th, uk, vi, zh,
+    bg, cs, da, fi, he, hu, is, lt, lv, ms, no, ro, sk, sv,
+]) {
     languages.registerLocale(pack);
 }
 
@@ -39,6 +56,7 @@ for (const pack of [ar, de, en, es, fr, id, it, ja, ko, nl, pl, pt, ru, th, uk, 
 const PACK_LOCALES = new Set([
     'ar', 'de', 'en', 'es', 'fr', 'id', 'it', 'ja', 'ko',
     'nl', 'pl', 'pt', 'ru', 'th', 'uk', 'vi', 'zh',
+    'bg', 'cs', 'da', 'fi', 'he', 'hu', 'is', 'lt', 'lv', 'ms', 'no', 'ro', 'sk', 'sv',
 ]);
 
 /**

@@ -17,13 +17,12 @@ import {
   type ChatTurn,
 } from '../../../news-harness/on-device/shared';
 import { useAppLanguageStore } from '../../../stores/app-language-store';
-import { SUPPORTED_LANGUAGES } from '../../../supported-languages';
+import { promptLanguageName } from '../../../supported-languages';
 import type { ConversationMessage, ToolExecutionResult } from '../../types';
 import { ON_DEVICE_CHAT_ROUTE, type OnDeviceChatFlow, type OnDeviceChatRoute } from './routes';
 
 export function appLanguageName(): string {
-  const code = useAppLanguageStore.getState().appLanguage;
-  return SUPPORTED_LANGUAGES.find((l) => l.code === code)?.name ?? 'English';
+  return promptLanguageName(useAppLanguageStore.getState().appLanguage);
 }
 
 /** The thread as plain turns. Hidden turns stay: the model must read them. */

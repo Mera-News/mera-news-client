@@ -22,7 +22,7 @@ import { useMeraProtocolStore } from '../../stores/mera-protocol-store';
 import { chatRunsInCloud } from '../chat-cloud';
 import { usesGateway } from '../cloudComplete';
 import { ProcessingMode } from '../../generated/graphql-types';
-import { SUPPORTED_LANGUAGES } from '../../supported-languages';
+import { promptLanguageName } from '../../supported-languages';
 import {
   buildPersonaContext,
   buildPersonaSystemPrompt,
@@ -84,8 +84,7 @@ export class PersonaUpdateAgent implements IAgent {
 
   async buildSystemPrompt(needsToolFormat: boolean): Promise<string> {
     const appLanguage = useAppLanguageStore.getState().appLanguage;
-    const languageName =
-      SUPPORTED_LANGUAGES.find((l) => l.code === appLanguage)?.name ?? 'English';
+    const languageName = promptLanguageName(appLanguage);
     // Read ONCE, non-reactively, at turn-build time — so the whole turn
     // (prompt + tool payload) is built against one consistent snapshot of the
     // user's settings rather than re-reading a store that could change mid-turn.

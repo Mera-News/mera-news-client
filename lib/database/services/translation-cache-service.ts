@@ -30,26 +30,9 @@ import database from '../index';
 import type TranslationCache from '../models/TranslationCache';
 import logger from '../../logger';
 import { fnv1a32 } from '@/lib/algorithms/fnv1a';
-import { SUPPORTED_LANGUAGES } from '@/lib/supported-languages';
+import { normalizeCode } from '@/lib/supported-languages';
 
-const SUPPORTED_CODES = new Set<string>(SUPPORTED_LANGUAGES.map((l) => l.code));
-
-// Legacy app_language values → iOS translation codes
-const LEGACY_CODE_MAP: Record<string, string> = {
-    'zh-CN': 'zh-Hans',
-    'zh-TW': 'zh-Hant',
-    'pt-BR': 'pt',
-};
-
-/** A supported app-language code for `raw` (legacy codes mapped, region dropped), else null. */
-export function normalizeCode(raw: string | null | undefined): string | null {
-    if (!raw) return null;
-    const mapped = LEGACY_CODE_MAP[raw] ?? raw;
-    if (SUPPORTED_CODES.has(mapped)) return mapped;
-    const prefix = mapped.split('-')[0];
-    if (SUPPORTED_CODES.has(prefix)) return prefix;
-    return null;
-}
+export { normalizeCode };
 
 /** A source language as the cache sees it: a supported code, else the lower-cased tag; none is 'auto'. */
 export function normalizeCacheSource(source?: string | null): string {

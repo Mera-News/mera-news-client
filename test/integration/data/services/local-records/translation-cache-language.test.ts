@@ -148,3 +148,23 @@ describe('the memory cap', () => {
     expect(cache.has(translationCacheKey('d0', 'hi'))).toBe(false);
   });
 });
+
+describe('the app language', () => {
+  it('keeps a language beyond the first twenty across a relaunch', async () => {
+    await store().setAppLanguage('bn');
+    expect(store().appLanguage).toBe('bn');
+    expect(await getSetting('app_language')).toBe('bn');
+    useAppLanguageStore.setState({ appLanguage: 'en' });
+    await store().hydrateFromDb();
+    expect(store().appLanguage).toBe('bn');
+  });
+
+  it('stores a regional or old code as the language it names', async () => {
+    await store().setAppLanguage('nb-NO');
+    expect(store().appLanguage).toBe('no');
+    await setSetting('app_language', 'fil-PH');
+    await store().hydrateFromDb();
+    expect(store().appLanguage).toBe('tl');
+    expect(await getSetting('app_language')).toBe('tl');
+  });
+});

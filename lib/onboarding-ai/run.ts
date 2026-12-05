@@ -8,7 +8,7 @@ import { isOnDeviceMode } from '../llm/on-device-gate';
 import { useChatReadiness } from '../llm/prewarm';
 import { fitsSchema, readStructured, type JsonSchema } from '../mera-protocol-toolkit/core/structured-json';
 import { useNetworkStore } from '../stores/network-store';
-import { SUPPORTED_LANGUAGES } from '../supported-languages';
+import { promptLanguageName } from '../supported-languages';
 import { buildOnboardingPrompt, ONBOARDING_SCHEMAS, type OnboardingPromptInput } from './prompts';
 
 export interface OnboardingCallOptions {
@@ -22,10 +22,6 @@ export const REQUEST_TIMEOUT_MS = 6_000;
 const HINT_TOKENS = 160;
 const REPLY_TOKENS = 1000;
 
-function languageName(code: string): string {
-  const find = (c: string) => SUPPORTED_LANGUAGES.find((l) => l.code === c)?.name;
-  return find(code) ?? find(code.split('-')[0]) ?? 'English';
-}
 
 /** The cloud reply is read loosely on the kind, which the caller maps to generic. */
 function cloudSchema(task: OnboardingPromptInput['task']): JsonSchema {
@@ -66,7 +62,7 @@ export async function runTask(input: OnboardingPromptInput, opts: OnboardingCall
   opts.signal?.addEventListener('abort', stop, { once: true });
   const timer = setTimeout(stop, OVERALL_TIMEOUT_MS);
   try {
-    const { system, prompt, schema } = buildOnboardingPrompt(input, device ? 'device' : 'cloud', languageName(opts.language));
+    const { system, prompt, schema } = buildOnboardingPrompt(input, device ? 'device' : 'cloud', promptLanguageName(opts.language));
     const maxTokens = input.task === 'follow-hints' || input.task === 'fact-hints' ? HINT_TOKENS : REPLY_TOKENS;
     let value: unknown;
     if (device) {
