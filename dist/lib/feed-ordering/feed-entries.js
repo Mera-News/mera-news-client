@@ -27,6 +27,7 @@ var _priorityOrder = require("./priority-order");
 var _notePendingMode = require("./note-pending-mode");
 var _articleSuggestionStatus = require("../database/article-suggestion-status");
 var _publicationTags = require("./publication-tags");
+var _supportedLanguages = require("../supported-languages");
 var _notReadTail = require("./not-read-tail");
 // feed-entries — pure display-ORDER for the Feed tab (RN-free, unit-tested).
 //
@@ -371,15 +372,19 @@ function layoutFeed(input) {
     openedArticleIds,
     nowMs,
     pin,
-    tail,
     show
   } = input;
   const ctx = input.ctx ?? null;
   const awaiting = input.awaitingNote ?? representativeAwaitingNote;
+  // Before the sort, so counts and pins never see a story the reader cannot read.
+  const lang = ctx?.appLanguageBase ?? null;
+  const readable = it => lang === null || (0, _supportedLanguages.isReadableArticle)(it.suggestion, lang);
+  const data = input.data.filter(readable);
+  const tail = input.tail.filter(readable);
   // Unclosed so every row comes back: the closed pin is applied here.
   const {
     rows: sorted
-  } = sortFeedEntries(input.data, cardStates, openedArticleIds, pin.ids, nowMs, awaiting, ctx);
+  } = sortFeedEntries(data, cardStates, openedArticleIds, pin.ids, nowMs, awaiting, ctx);
   const pinned = new Set(pin.ids);
   const above = pin.closed ? sorted.filter(it => pinned.has(it.id)) : sorted;
   const heldCount = sorted.length - above.length;

@@ -5,6 +5,7 @@ Object.defineProperty(exports, "__esModule", {
 });
 exports.SUPPORTED_LANGUAGES = exports.RTL_LANGUAGES = void 0;
 exports.findSupportedLanguage = findSupportedLanguage;
+exports.isReadableArticle = isReadableArticle;
 exports.normalizeCode = normalizeCode;
 exports.promptLanguageName = promptLanguageName;
 var _languageCodes = require("./algorithms/language-codes");
@@ -403,4 +404,17 @@ function findSupportedLanguage(code) {
 /** The English name a model prompt uses for `code` ("Hindi"); English when the code is not an app language. */
 function promptLanguageName(code) {
   return findSupportedLanguage(code)?.name ?? 'English';
+}
+
+/**
+ * Outside the in-app browser the reader sees only the app language or English. An article is
+ * readable when its original language is one of those, when it has an English title, or when it
+ * carries no language code (cannot be proven foreign). Mirrors the app's `pickDisplayTitle`.
+ */
+function isReadableArticle(article, appLanguage) {
+  if (article.title_en || article.title_en_internal_only) return true;
+  if (!article.language_code) return true;
+  const base = c => (0, _languageCodes.primarySubtag)((0, _languageCodes.canonicalizeLanguageCode)(c) ?? c ?? '');
+  const lang = base(article.language_code);
+  return lang === 'en' || lang === base(appLanguage);
 }
