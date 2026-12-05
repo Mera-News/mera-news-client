@@ -211,8 +211,10 @@ function clampRelevance(n) {
 
 /**
  * Product-tier bands keyed by the stake tag the model outputs alongside each
- * score (`{"k":"family","s":0.72}`): FEED stakes 0.40–1.10, interest-only
- * 0.25–0.39, none 0.05–0.24. The decoder clamps a score into its declared
+ * score (`{"k":"family","s":0.72}`): FEED stakes 0.40–1.10, a no-stake match
+ * on something the reader named in a fact 0.40–0.55 (at or over the render
+ * gate, so it shows), a broad interest-category match 0.25–0.39, none
+ * 0.05–0.24. The decoder clamps a score into its declared
  * band, so a right classification with a drifted score still lands in the
  * right tier. Unknown tags fall back to plain 0–1.1 clamping.
  */
@@ -222,6 +224,7 @@ const STAKE_SCORE_BANDS = {
   travel: [0.4, 1.1],
   domain: [0.4, 1.1],
   attend: [0.4, 1.1],
+  named: [0.4, 0.55],
   interest: [0.25, 0.39],
   none: [0.05, 0.24]
 };

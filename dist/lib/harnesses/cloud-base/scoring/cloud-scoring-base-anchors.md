@@ -21,14 +21,15 @@ FEED:
 - 0.47 "Balcony collapses onto a Valencia street, one passer-by hurt": one-off accident in his city, no ongoing risk
 - 0.45 "Cusco traders petition for mixed land-use change": family-city civic news, minor
 - 0.42 "Spanish logistics-software conference announces speaker lineup": attendable, minor
+NAMED:
+- 0.44 "Fitness apps leak users' home locations, researchers find": a finding in location privacy, a field he names as followed, nothing he must do
 TANGENTIAL:
 - 0.38 "How automation is transforming warehousing": industry-category chatter, no stake
-- 0.36 "EU to open probes into two US map platforms over data access": an investigation of other companies, binds nothing he sells
-- 0.36 "Fitness apps leak users' home locations, researchers find": a finding in a named interest, nothing he must do
+- 0.36 "EU to open probes into two US map platforms over data access": a probe of companies no fact names, binds nothing he sells
 - 0.35 "Maersk raises forecasts as freight demand booms": industry signal, no holdings, nothing to act on
 - 0.35 "Uber CEO says self-driving deliveries are five years away": executive opinion, no concrete change
 - 0.34 "Investors warn new EU data rules could slow logistics startups": a warning about his field, nothing has changed
-- 0.34 "US court hears lawsuit against a navigation app over location data": another jurisdiction's lawsuit, binds nothing he sells
+- 0.34 "US court hears lawsuit against a navigation app over location data": another jurisdiction's lawsuit against an app no fact names, binds nothing he sells
 - 0.33 "EU accepts Booking.com's transparency plan after fine": platform regulation, not his product type
 - 0.32 "Peruvian fintech startup becomes a unicorn": origin + startup categories, no stake
 - 0.32 "5x paella spots in Valencia to lick your fingers at": own-city lifestyle listicle, nothing practical
@@ -50,6 +51,6 @@ EXCLUDE:
 - 0.10 "Building fire in Heald Green, Manchester UK": foreign-city incident, no overlap
 - 0.05 "AP Top Technology News at 3:43 p.m. EDT": wire digest
 
-Use the full continuous range with fine-grained values between anchors (0.47, 0.63, 0.71): never round to .05/.10 increments. When torn between two tiers, re-run the stake test: a real stake means ≥ 0.40, no stake means < 0.40.
+Use fine-grained values between anchors (0.47, 0.63, 0.71). When torn between two tiers, re-run the stake test: a real stake means ≥ 0.40, no stake means < 0.40 unless Step 3 finds Named (0.40–0.55).
 
 

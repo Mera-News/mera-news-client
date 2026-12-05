@@ -270,14 +270,18 @@ Output: single plain string, no prefixes, no markdown.`;
  */
 (0, _promptVariants.registerPromptVariant)({
   id: VERDICT_SLOT_ID,
-  description: 'Sentence-first pass 2 answering {"reason","changes","family_place","k","s"}, prior line ' + 'omitted. Code reads the slots: changes "no" hides the row, unless family_place is "yes", ' + 'which keeps it at the lowest tier; a missing or malformed slot leaves pass 1 standing. ' + 'Standard route only. MEASURED AND REJECTED: no shown note denied its stake, but must-show ' + 'recall fell 0.631 to 0.450 (floor 0.018).',
+  description: 'Sentence-first pass 2 answering {"reason","changes","family_place","k","s"}, prior line ' + 'omitted. Code reads the slots: changes "no" hides the row, unless family_place is "yes", ' + 'which keeps it at the lowest tier; a "named" tag or a missing or malformed slot leaves ' + 'pass 1 standing. ' + 'Standard route only. MEASURED AND REJECTED: no shown note denied its stake, but must-show ' + 'recall fell 0.631 to 0.450 (floor 0.018).',
   systemPrompts: {
     reason: _slots.CLOUD_BASE_SLOTS['scoring/cloud-reason-system-prompt-verdict-slot']
   },
   reasonPriorScoreLine: 'omit'
 });
 
-/** The two slots of a verdict-slot answer, or null when either is missing or not "yes"/"no". */
+/**
+ * The two slots of a verdict-slot answer, or null when either is missing or not "yes"/"no".
+ * `named` is true when the answer's tag is "named": a story about something a fact says the reader
+ * follows changes nothing for them by definition, and is still shown.
+ */
 function readVerdictSlot(output) {
   // The object is the span from the first brace to the last, which also drops a code fence.
   const start = output.indexOf('{');
@@ -292,25 +296,30 @@ function readVerdictSlot(output) {
   if (typeof obj !== 'object' || obj === null) return null;
   const {
     changes,
-    family_place: familyPlace
+    family_place: familyPlace,
+    k
   } = obj;
   const yesNo = v => v === 'yes' ? true : v === 'no' ? false : null;
   const c = yesNo(changes);
   const f = yesNo(familyPlace);
   return c === null || f === null ? null : {
     changes: c,
-    familyPlace: f
+    familyPlace: f,
+    named: k === 'named'
   };
 }
 
 /**
  * The verdict-slot policy, RAW score in, RAW score out (bucket afterwards). `changes` "no" with
  * `family_place` "no" drops the row just under the gate; with `family_place` "yes" it caps it at
- * the lowest tier. Anything else, a missing or malformed slot included, leaves pass 1 standing.
+ * the lowest tier. A "named" tag keeps pass 1 whatever `changes` says. Anything else, a missing or
+ * malformed slot included, leaves pass 1 standing.
  */
 function applyVerdictSlot(pass1, output, config) {
   const slot = readVerdictSlot(output);
   if (!slot || slot.changes) return pass1;
+  // A followed subject changes nothing by definition: it keeps its pass 1 score, capped at the named band.
+  if (slot.named) return Math.min(pass1, 0.55);
   return Math.min(pass1, slot.familyPlace ? config.lowPriorityScore : config.discardFloor - 0.01);
 }
 

@@ -31,12 +31,14 @@ deserving of any score or priority. Wrong: "Drought measures in Valencia affect
 your home city, warranting a high-relevance feed score." Right: "Drought
 measures start in Valencia this week, where you live."
 
-**3. When no listed fact really bridges, say so plainly.** Name the closest fact
-you were given and state that the connection is loose. Never invent a detail the
+**3. When no listed fact really bridges, say so plainly.** On a broad match (below
+0.40), name the closest fact you were given and state that the connection is loose.
+A story about something a fact says they follow (0.40 to 0.55) is not loose: state
+that plain link, with no hedge and no denial. Never invent a detail the
 fact bank does not contain: not an employer, not a market, not a job, not a
 circumstance, and above all not a place. Only name a city or country when THIS
 article is about it. A story set in Washington or London does not become
 a story about the reader's city because they live there. Wrong, on a US court ruling:
 "US delivery-app regulation may impact your routing-software work in Valencia."
-Right: "A US court ruling on delivery-app data is close to your location-privacy
-interest, though it applies only in the United States."
+Right: "A US court ruling on delivery-app data is close to your routing-software
+work, though it applies only in the United States."
