@@ -57,6 +57,7 @@ import {
   sameHome,
   speaksOfCommuteNotHome,
   statesHome,
+  withHomeVerb,
   placeRungs,
   resolveDeleteTargets,
   withExactKey,
@@ -1657,6 +1658,23 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           sawContinuationTool = true;
           continue;
         }
+        // A PLACE IS ASKED AT MOST ONCE PER FACT. Measured on device: "I live in
+        // Manhattan, New York" asked "Which New York do you mean?" three times with
+        // different options, because each answer resumed the skill, looked up again
+        // and asked again. After one answer or one skip the model saves.
+        // A question that narrows the answer ("Which part?") binds to no candidate and still asks.
+        if (
+          (skillLoaded === 'facts/residence' || skillLoaded === 'facts/origin')
+          && (resumedSkill || choiceWasWaiting)
+          && Array.isArray(args.options)
+          && bindChoicePayloads(args.options as string[], placeCandidates).some((o) => o.payload !== null)
+        ) {
+          const out = { error: 'The user already answered or skipped this place question. Offer the fact now with saveExtractedFacts, in their own words.' };
+          leg.toolResults.push({ name: call.name, result: out });
+          toolResultsThisTurn.push({ name: call.name, result: out });
+          sawContinuationTool = true;
+          continue;
+        }
         // NO PLACE QUESTION BEFORE A LOOKUP on a residence turn (owner ruling;
         // residence.md already says so). Measured on staging: "Where exactly
         // in Berlin do you live?" with nothing looked up ended the turn with
@@ -1837,10 +1855,14 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           // name) reads as a stutter on the card. Then the chain is
           // checked against what the lookup returned: an invented rung goes
           // and the user's own term for an alias match comes first.
+          // The reader's own words, not the chip tap that answered a question about them.
+          const wording = resumedSkill && turn.lastUserMessage ? turn.lastUserMessage : userMessage;
+          const knownPlaces = [...placeCandidates, ...resolvedPlacesThisTurn];
           const guarded = guardPlaceRungs(
-            isHomeEntry(entry) ? collapseRepeatedRungs(rawStatement) : rawStatement,
-            [...placeCandidates, ...resolvedPlacesThisTurn],
-            userMessage,
+            isHomeEntry(entry) ? withHomeVerb(collapseRepeatedRungs(rawStatement), knownPlaces) : rawStatement,
+            knownPlaces,
+            wording,
+            isOriginStatement(rawStatement) || entry.questionnaire_attribute === ORIGIN_KEY,
           );
           // A home's first rung in the hyphenated spelling this turn used
           // elsewhere.
@@ -2737,7 +2759,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     const from = origin ?? (originOnFile ? originCountry(originOnFile.statement) : null);
     if (sameCountry(place.countryName, from)) return;
     const list: Record<string, unknown>[] = [
-      { statement: chainStatement(districtFor(place), place), questionnaire_attribute: CANONICAL_LOCATION_KEY },
+      { statement: guardPlaceRungs(chainStatement(districtFor(place), place), [place], resumedSkill && turn.lastUserMessage ? turn.lastUserMessage : userMessage), questionnaire_attribute: CANONICAL_LOCATION_KEY },
     ];
     if (origin && !originOnFile) list.push({ statement: `From ${origin}`, questionnaire_attribute: ORIGIN_KEY });
     addExpatStatus(list, state.persona.facts, [place]);

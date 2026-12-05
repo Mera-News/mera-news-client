@@ -631,7 +631,7 @@ describe('districts, typos and the place the user named', () => {
     );
     const out = await runAgentTurn({ state: createAgentState(NOBODY), userMessage: 'I live in niew west Amsterdam', deps: h.deps });
     expect(h.saves.flat().map((e) => e.statement)).toEqual([
-      'Lives in Nieuw-West, Amsterdam, North Holland, Netherlands, EU',
+      'Lives in Nieuw-West, Amsterdam',
     ]);
     expect(out.terminalReason).toBe('settled');
   });
@@ -647,7 +647,7 @@ describe('districts, typos and the place the user named', () => {
     );
     await runAgentTurn({ state: createAgentState(NOBODY), userMessage: 'I live in niew west Amsterdam', deps: h.deps });
     expect(h.saves.flat().map((e) => e.statement)).toEqual([
-      'Lives in Niew West, Amsterdam, North Holland, Netherlands, EU',
+      'Lives in Niew West, Amsterdam',
     ]);
   });
 
@@ -684,7 +684,7 @@ describe('districts, typos and the place the user named', () => {
     );
     await runAgentTurn({ state: createAgentState(NOBODY), userMessage: 'I live in Porto Santo', deps: h.deps });
     expect(h.saves.flat().map((e) => e.statement)).toEqual([
-      'Lives in Porto Santo (Vila Baleira), Madeira, Portugal, EU',
+      'Lives in Porto Santo (Vila Baleira)',
     ]);
   });
 
@@ -710,7 +710,7 @@ describe('districts, typos and the place the user named', () => {
       deps: h.deps,
     });
     expect(h.saves.flat().map((e) => e.statement)).toEqual([
-      "Girlfriend's parents live in Porto Santo (Vila Baleira), Madeira, Portugal, EU",
+      "Girlfriend's parents live in Porto Santo (Vila Baleira)",
     ]);
   });
 });
@@ -888,7 +888,7 @@ describe('a place chip shows the chain it stands for', () => {
     expect(state.turn.confirmedPlace).toEqual(NSW);
     expect(results.find((r) => r.name === 'ask_choice')?.result).toHaveProperty('error');
     expect(state.turn.pendingChoice).toBeNull();
-    expect(h.saves.flat().map((e) => e.statement)).toContain('Lives in Newcastle, New South Wales, Australia');
+    expect(h.saves.flat().map((e) => e.statement)).toContain('Lives in Newcastle');
   });
 
   it('distinct chips that each name their country are left as the model wrote them', async () => {
@@ -1100,7 +1100,7 @@ describe('the hyphenated spelling the turn used wins', () => {
       { lookupPlace: async () => ({ status: 'resolved', places: [AMS], unmatched: 'Nieuw-West' }) },
     );
     await runAgentTurn({ state: createAgentState({ surface: 'CONFIG', languageName: 'English', facts: [] }), userMessage: 'I live in niew west Amsterdam', deps: h.deps });
-    expect(h.saves.flat()[0].statement).toBe('Lives in Nieuw-West, Amsterdam, North Holland, Netherlands, EU');
+    expect(h.saves.flat()[0].statement).toBe('Lives in Nieuw-West, Amsterdam');
   });
 
   it('a loop-written home prefers the hyphenated spelling among the turn\'s', () => {

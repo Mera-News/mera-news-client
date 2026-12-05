@@ -49,11 +49,11 @@ describe('guardPlaceRungs', () => {
   it('drops a rung the first rung already names (measured on staging)', () => {
     expect(
       guardPlaceRungs("My girlfriend's parents live in Porto Santo (Vila Baleira), Porto Santo, Madeira, Portugal, EU", [VILA], msg),
-    ).toBe("My girlfriend's parents live in Porto Santo (Vila Baleira), Madeira, Portugal, EU");
+    ).toBe("My girlfriend's parents live in Porto Santo (Vila Baleira)");
   });
 
-  it('keeps an ordinary chain whole', () => {
-    expect(guardPlaceRungs('Lives in Porto Santo (Vila Baleira), Madeira, Portugal, EU', [VILA], msg))
-      .toBe('Lives in Porto Santo (Vila Baleira), Madeira, Portugal, EU');
+  it('keeps the rungs the reader said and drops the resolved ones', () => {
+    expect(guardPlaceRungs('Lives in Porto Santo (Vila Baleira), Madeira, Portugal, EU', [VILA], `${msg}, Madeira`))
+      .toBe('Lives in Porto Santo (Vila Baleira), Madeira');
   });
 });

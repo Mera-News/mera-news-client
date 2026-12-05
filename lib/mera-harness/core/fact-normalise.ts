@@ -232,6 +232,13 @@ export function statesHome(statement: string): boolean {
   return /^(?:lives|living|based|resides?|moved|relocated)\b/i.test((statement ?? '').trim());
 }
 
+/** A home written as a bare place ("Manhattan, New York") gets its verb back: the model copied a chip. */
+export function withHomeVerb(statement: string, places: readonly Place[]): string {
+  if (statesHome(statement) || isRelationalStatement(statement)) return statement;
+  const names = places.flatMap((p) => [p.locality, p.neighbourhood, p.userTerm]).map((n) => n?.trim().toLowerCase());
+  return statement.split(',').some((r) => names.includes(r.trim().toLowerCase())) ? `Lives in ${statement}` : statement;
+}
+
 /** A home fact on file: the home key, or a residence statement with no key. */
 export function isHomeFact(fact: AgentPersonaFact): boolean {
   return !isCombinedOriginFact(fact.attribute)

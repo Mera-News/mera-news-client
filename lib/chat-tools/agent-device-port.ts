@@ -114,6 +114,21 @@ export function placeQueryForms(query: string): string[] {
  * outright. Two candidates with the same name stay ambiguous, which is the
  * case the choice chips exist for (Newcastle upon Tyne / under Lyme).
  */
+/**
+ * A region or country the user wrote beside the city picks among same-named
+ * places: "Manhattan, New York" is the New York in the state of New York, not
+ * the one in Lincolnshire. Keeps the candidates whose region or country the
+ * query names; none named, or none matching, leaves the list as it was.
+ */
+export function narrowToNamedRegion(places: Place[], query: string): Place[] {
+  const segments = query.split(',').map(foldName).filter(Boolean);
+  if (places.length < 2 || segments.length < 2) return places;
+  const kept = places.filter((p) =>
+    segments.some((s) => s === foldName(p.admin1 ?? '') || s === foldName(p.countryName) || s === p.countryCode.toLowerCase()),
+  );
+  return kept.length > 0 ? kept : places;
+}
+
 export function narrowToExact(places: Place[], form: string): Place[] {
   if (places.length < 2) return places;
   const wanted = form.trim().toLowerCase();
@@ -281,7 +296,7 @@ export async function lookupPlaceWithFallback(
       if (form.toLowerCase() === asked) {
         const { places, exact } = await exactMatchesFor(out.places, form, args.countryHint);
         // ONE place named exactly, by name or by alias, is the answer.
-        const narrowed = exact.length === 1 ? exact : narrowToExact(places, form);
+        const narrowed = exact.length === 1 ? exact : narrowToExact(narrowToNamedRegion(places, args.query), form);
         return { ...out, places: withUserTerm(narrowed, form) };
       }
       const trusted = fallbackCandidates(out.places, form);
@@ -295,7 +310,7 @@ export async function lookupPlaceWithFallback(
       const unmatched = unmatchedWords(args.query, form);
       return {
         ...out,
-        places: withUserTerm(trusted, form),
+        places: withUserTerm(narrowToExact(narrowToNamedRegion(trusted, args.query), form), form),
         ...(unmatched ? { unmatched } : {}),
       };
     }

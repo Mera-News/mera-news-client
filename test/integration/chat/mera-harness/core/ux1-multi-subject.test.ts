@@ -100,7 +100,7 @@ describe('the multi-subject arm', () => {
     // The primary route is still what routing accuracy scores.
     expect(out.routeKind).toBe('residence');
     expect(h.saves.flat().map((e) => [e.statement, e.topic_skill_id])).toEqual([
-      ['Lives in Berlin, Germany, EU', 'topics/residence'],
+      ['Lives in Berlin', 'topics/residence'],
       ['Product manager', 'topics/profession'],
     ]);
     // The second segment never reads the first one's lookups.

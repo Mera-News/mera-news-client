@@ -151,7 +151,7 @@ describe('ruling: a turn that ends on prose with a resolved place offers it', ()
     const h = harness(REPEAT0, lookup);
     const out = await runAgentTurn({ state: createAgentState({ surface: 'CONFIG', facts: [] }), userMessage: DEVICE_MESSAGE, deps: h.deps });
     const flat = h.saves.flat().map((e) => [e.statement, e.questionnaire_attribute]);
-    expect(flat).toContainEqual(['Lives in Nieuw-West, Amsterdam, North Holland, The Netherlands, EU', CANONICAL_LOCATION_KEY]);
+    expect(flat).toContainEqual(['Lives in Nieuw-West, Amsterdam', CANONICAL_LOCATION_KEY]);
     expect(flat).toContainEqual(['From India', ORIGIN_KEY]);
     expect(flat).toContainEqual(['Expat in The Netherlands', EXPAT_KEY]);
     // The question the cards now answer is not left above them.
@@ -165,7 +165,7 @@ describe('ruling: a turn that ends on prose with a resolved place offers it', ()
       userMessage: 'I live in niew West Amsterdam, my family is partly from india and partly from kenya',
       deps: h.deps,
     });
-    expect(h.saves.flat().map((e) => e.statement)).toEqual(['Lives in Nieuw-West, Amsterdam, North Holland, The Netherlands, EU']);
+    expect(h.saves.flat().map((e) => e.statement)).toEqual(['Lives in Nieuw-West, Amsterdam']);
   });
 
   it('never when a home was already offered, or the place is in the origin country', async () => {
@@ -209,6 +209,6 @@ describe('ruling: a parenthesised place chain is written in the comma form', () 
       res({ content: 'Here it is.' }),
     ], async () => ({ status: 'resolved', places: [{ neighbourhood: 'Nieuw-West', ...NL }] }));
     await runAgentTurn({ state: createAgentState({ surface: 'CONFIG', facts: [] }), userMessage: 'I live in Nieuw-West', deps: h.deps });
-    expect(h.saves.flat().map((e) => e.statement)).toEqual(['Lives in Nieuw-West, Amsterdam, North Holland, The Netherlands']);
+    expect(h.saves.flat().map((e) => e.statement)).toEqual(['Lives in Nieuw-West, Amsterdam']);
   });
 });

@@ -206,7 +206,7 @@ describe('staging run 2 findings', () => {
     expect(lookups).toEqual(['Nieuw-West, Amsterdam']);
     expect(h2.flat().map((e) => [e.statement, e.questionnaire_attribute])).toEqual([
       ['From India', ORIGIN_KEY],
-      ['Lives in Nieuw-West, Amsterdam, North Holland, The Netherlands, EU', CANONICAL_LOCATION_KEY],
+      ['Lives in Nieuw-West, Amsterdam', CANONICAL_LOCATION_KEY],
       ['Expat in The Netherlands', EXPAT_KEY],
     ]);
   });
@@ -246,7 +246,7 @@ describe('staging run 2 findings', () => {
     const saved: Record<string, unknown>[][] = [];
     const out = await runAgentTurn({ state: createAgentState(HOME), userMessage: 'I moved to Berlin', deps: h.deps });
     expect(out.terminalReason).not.toBe('awaiting-user');
-    expect(saved.flat().map((e) => [e.statement, e.replaces])).toEqual([['Lives in Berlin, Germany, EU', 'h']]);
+    expect(saved.flat().map((e) => [e.statement, e.replaces])).toEqual([['Lives in Berlin', 'h']]);
   });
 });
 
@@ -282,7 +282,7 @@ describe('staging run 3 findings', () => {
     await runAgentTurn({ state: createAgentState({ surface: 'CONFIG', facts: [] }), userMessage: 'expat from India in Nieuw-West', deps: h.deps });
     expect(saved.flat().map((e) => [e.statement, e.questionnaire_attribute])).toEqual([
       ['From India', ORIGIN_KEY],
-      ['Lives in Nieuw-West, Amsterdam, North Holland, The Netherlands', CANONICAL_LOCATION_KEY],
+      ['Lives in Nieuw-West, Amsterdam', CANONICAL_LOCATION_KEY],
       ['Expat in The Netherlands', EXPAT_KEY],
     ]);
   });
@@ -332,7 +332,7 @@ describe('staging run 3 findings', () => {
     await runAgentTurn({ state: createAgentState(EXPAT), userMessage: 'I moved to Berlin last month', deps: h.deps });
     expect(lookups).toEqual(['Berlin, Germany']);
     expect(saved.flat().map((e) => [e.statement, e.replaces])).toEqual([
-      ['Lives in Berlin, Germany, EU', 'h'],
+      ['Lives in Berlin', 'h'],
       ['Expat in Germany', 'x'],
     ]);
   });
@@ -374,7 +374,7 @@ describe('staging run 4 findings', () => {
     );
     await runAgentTurn({ state: createAgentState(EXPAT), userMessage: 'I moved to Berlin', deps: h.deps });
     expect(saved.flat().map((e) => [e.statement, e.replaces])).toEqual([
-      ['Lives in Berlin, Germany, EU', 'h'],
+      ['Lives in Berlin', 'h'],
       ['Expat in Germany', 'x'],
     ]);
   });
@@ -413,7 +413,7 @@ describe('staging run 4 findings', () => {
     );
     await runAgentTurn({ state: createAgentState({ surface: 'CONFIG', facts: [] }), userMessage: 'expat from India in Nieuw-West', deps: h.deps });
     expect(saved.flat().map((e) => e.statement)).toEqual([
-      'Lives in Nieuw-West, Amsterdam, North Holland, The Netherlands',
+      'Lives in Nieuw-West, Amsterdam',
       'From India',
       'Expat in The Netherlands',
     ]);
@@ -476,7 +476,7 @@ describe('ruling: the loop offers a resolved residence the model left out', () =
     await runAgentTurn({ state: createAgentState({ surface: 'CONFIG', facts: [] }), userMessage: "I'm an expat from India living in Nieuw-West, Amsterdam", deps: h.deps });
     expect(saved.flat().map((e) => [e.statement, e.questionnaire_attribute])).toEqual([
       ['From India', ORIGIN_KEY],
-      ['Lives in Nieuw-West, Amsterdam, North Holland, The Netherlands, EU', CANONICAL_LOCATION_KEY],
+      ['Lives in Nieuw-West, Amsterdam', CANONICAL_LOCATION_KEY],
       ['Expat in The Netherlands', EXPAT_KEY],
     ]);
   });
@@ -522,7 +522,7 @@ describe('ruling: no place question before a lookup on a residence turn', () => 
     );
     const out = await runAgentTurn({ state: createAgentState({ surface: 'CONFIG', facts: [] }), userMessage: 'I moved to Berlin', deps: h.deps });
     expect(out.terminalReason).not.toBe('awaiting-user');
-    expect(saved.flat().map((e) => e.statement)).toEqual(['Lives in Berlin, Germany, EU']);
+    expect(saved.flat().map((e) => e.statement)).toEqual(['Lives in Berlin']);
   });
 
   it('still asks after a lookup found nothing', async () => {

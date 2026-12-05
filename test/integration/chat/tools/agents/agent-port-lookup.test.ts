@@ -72,6 +72,20 @@ describe('lookupPlaceWithFallback over the server', () => {
     expect(out).toMatchObject({ status: 'resolved', unmatched: 'niew west' });
   });
 
+  it('a region the user wrote picks among same-named places: no question for "Manhattan, New York"', async () => {
+    servePlaces({
+      'new york': [
+        row('New York', 'GB', ['new york'], 'England'),
+        row('New York', 'US', ['new york'], 'New York'),
+      ],
+    });
+
+    const out = await lookupPlaceWithFallback({ query: 'Manhattan, New York' });
+
+    expect(out).toMatchObject({ status: 'resolved', unmatched: 'Manhattan' });
+    expect(out.status === 'resolved' && out.places.map((p) => p.countryCode)).toEqual(['US']);
+  });
+
   it('keeps real ambiguity when the user typed the query THEMSELVES', async () => {
     // Not a fallback form, so the higher bar must not apply: the user asked for "Newcastle".
     const sent = servePlaces({
