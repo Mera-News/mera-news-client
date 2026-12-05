@@ -26,7 +26,7 @@ it('a typed message that is no chip drops the waiting choice', async () => {
     skillIds: () => ['conversation/question'],
   };
   const state = createAgentState({ surface: 'CONFIG', facts: [] });
-  state.turn.pendingChoice = { question: 'Which Springfield?', options: [{ text: 'Springfield, Illinois' }, { text: 'Springfield, Massachusetts' }] };
+  state.turn.pendingChoice = { question: 'Which Springfield?', options: [{ text: 'Springfield, Illinois', payload: null }, { text: 'Springfield, Massachusetts', payload: null }] };
   state.turn.choiceTurn = state.turn.turnNumber;
   state.turn.lastQuestion = 'Which Springfield?';
   const result = await runAgentTurn({ state, userMessage: 'Where is my data kept?', deps });
