@@ -1506,6 +1506,26 @@ async function runAgentTurn(params) {
             sawContinuationTool = true;
             continue;
           }
+          // A PLACE IS ASKED AT MOST ONCE PER FACT. Measured on device: "I live in
+          // Manhattan, New York" asked "Which New York do you mean?" three times with
+          // different options, because each answer resumed the skill, looked up again
+          // and asked again. After one answer or one skip the model saves.
+          // A question that narrows the answer ("Which part?") binds to no candidate and still asks.
+          if ((skillLoaded === 'facts/residence' || skillLoaded === 'facts/origin') && (resumedSkill || choiceWasWaiting) && Array.isArray(args.options) && (0, _choiceBinding.bindChoicePayloads)(args.options, placeCandidates).some(o => o.payload !== null)) {
+            const out = {
+              error: 'The user already answered or skipped this place question. Offer the fact now with saveExtractedFacts, in their own words.'
+            };
+            leg.toolResults.push({
+              name: call.name,
+              result: out
+            });
+            toolResultsThisTurn.push({
+              name: call.name,
+              result: out
+            });
+            sawContinuationTool = true;
+            continue;
+          }
           // NO PLACE QUESTION BEFORE A LOOKUP on a residence turn (owner ruling;
           // residence.md already says so). Measured on staging: "Where exactly
           // in Berlin do you live?" with nothing looked up ended the turn with
@@ -1691,7 +1711,10 @@ async function runAgentTurn(params) {
             // name) reads as a stutter on the card. Then the chain is
             // checked against what the lookup returned: an invented rung goes
             // and the user's own term for an alias match comes first.
-            const guarded = (0, _fuzzyPlace.guardPlaceRungs)((0, _factNormalise.isHomeEntry)(entry) ? (0, _factNormalise.collapseRepeatedRungs)(rawStatement) : rawStatement, [...placeCandidates, ...resolvedPlacesThisTurn], userMessage);
+            // The reader's own words, not the chip tap that answered a question about them.
+            const wording = resumedSkill && turn.lastUserMessage ? turn.lastUserMessage : userMessage;
+            const knownPlaces = [...placeCandidates, ...resolvedPlacesThisTurn];
+            const guarded = (0, _fuzzyPlace.guardPlaceRungs)((0, _factNormalise.isHomeEntry)(entry) ? (0, _factNormalise.withHomeVerb)((0, _factNormalise.collapseRepeatedRungs)(rawStatement), knownPlaces) : rawStatement, knownPlaces, wording, (0, _combinedFact.isOriginStatement)(rawStatement) || entry.questionnaire_attribute === _combinedFact.ORIGIN_KEY);
             // A home's first rung in the hyphenated spelling this turn used
             // elsewhere.
             const statement = (0, _factNormalise.isHomeEntry)(entry) ? guarded.replace(/^(lives in )([^,(]+)/i, (_m, lead, rung) => `${lead}${(0, _fuzzyPlace.hyphenatedSpelling)(rung.trim(), modelTexts)}`) : guarded;
@@ -2592,7 +2615,7 @@ async function runAgentTurn(params) {
     const from = origin ?? (originOnFile ? (0, _combinedFact.originCountry)(originOnFile.statement) : null);
     if ((0, _combinedFact.sameCountry)(place.countryName, from)) return;
     const list = [{
-      statement: (0, _factNormalise.chainStatement)(districtFor(place), place),
+      statement: (0, _fuzzyPlace.guardPlaceRungs)((0, _factNormalise.chainStatement)(districtFor(place), place), [place], resumedSkill && turn.lastUserMessage ? turn.lastUserMessage : userMessage),
       questionnaire_attribute: _combinedFact.CANONICAL_LOCATION_KEY
     }];
     if (origin && !originOnFile) list.push({

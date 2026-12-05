@@ -61,6 +61,7 @@ async function addUserLocationLocal(input) {
       updated: true
     };
   }
+  await locationService.setPlaceRemoved(input.countryCode, input.city ?? null, false);
   const location = await locationService.upsertLocation({
     ...input,
     provenance: 'user'
@@ -91,6 +92,7 @@ const addUserLocation = exports.addUserLocation = (0, _command.command)('addUser
 /** Delete a user location, appending an audit-only (non-invertible) change-log row. */
 async function deleteUserLocationLocal(location) {
   await locationService.deleteLocation(location.id);
+  await locationService.setPlaceRemoved(location.countryCode, location.city, true);
   await changeLogService.append({
     actionType: _actionNames.ACTION_NAMES.DELETE_LOCATION,
     action: {

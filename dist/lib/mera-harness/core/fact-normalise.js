@@ -17,6 +17,7 @@ exports.sameHome = sameHome;
 exports.speaksOfCommuteNotHome = speaksOfCommuteNotHome;
 exports.statesHome = statesHome;
 exports.withExactKey = withExactKey;
+exports.withHomeVerb = withHomeVerb;
 var _prose = require("./prose");
 var _factSubject = require("./fact-subject");
 var _combinedFact = require("./combined-fact");
@@ -212,6 +213,13 @@ function placeRungs(statement) {
  *  as opposed to a commute, an office or a tenancy filed under a home key. */
 function statesHome(statement) {
   return /^(?:lives|living|based|resides?|moved|relocated)\b/i.test((statement ?? '').trim());
+}
+
+/** A home written as a bare place ("Manhattan, New York") gets its verb back: the model copied a chip. */
+function withHomeVerb(statement, places) {
+  if (statesHome(statement) || (0, _factSubject.isRelationalStatement)(statement)) return statement;
+  const names = places.flatMap(p => [p.locality, p.neighbourhood, p.userTerm]).map(n => n?.trim().toLowerCase());
+  return statement.split(',').some(r => names.includes(r.trim().toLowerCase())) ? `Lives in ${statement}` : statement;
 }
 
 /** A home fact on file: the home key, or a residence statement with no key. */

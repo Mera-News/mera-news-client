@@ -6,6 +6,8 @@ Object.defineProperty(exports, "__esModule", {
 exports.MIGRATION_TOPIC_SEED_WEIGHT = exports.MIGRATION_ROLE_WEIGHTS = exports.MIGRATION_FACT_WEIGHT = void 0;
 exports.buildPersonaMigrationPlan = buildPersonaMigrationPlan;
 exports.inferLocationRole = inferLocationRole;
+exports.namesOtherPerson = namesOtherPerson;
+exports.namesRelative = namesRelative;
 exports.normalizeTopicText = normalizeTopicText;
 exports.parseLocationFromStatement = parseLocationFromStatement;
 exports.resolveCountryCode = resolveCountryCode;
@@ -192,10 +194,20 @@ function resolveCountryCode(segment) {
  * in", "job at") is checked last, so a statement that also says where the
  * person lives or travels keeps that stronger or more specific role.
  */
+/** A friend, colleague or neighbour's place is never the reader's own home or work. */
+function namesOtherPerson(statement) {
+  return /\b(friends?|colleagues?|co-?workers?|neighbou?rs?|acquaintances?|classmates?|roommates?|flatmates?)\b/i.test(statement);
+}
+
+/** A relative or partner: the only other people whose place is Family. */
+function namesRelative(statement) {
+  return /(girlfriend|boyfriend|partner|in-law|parent|family|mother|father|\bmom\b|\bdad\b|brother|sister|grand|\b(?:son|daughter|wife|husband|children|kids?|cousins?|aunt|uncle)\b)/i.test(statement);
+}
 function inferLocationRole(statement) {
   const s = statement.toLowerCase();
   if (/(girlfriend|boyfriend|partner|in-law)/.test(s)) return 'partner_family';
   if (/(parent|family|mother|father|\bmom\b|\bdad\b|brother|sister|grand)/.test(s)) return 'family';
+  if (namesOtherPerson(s)) return 'interest';
   if (/(travell|traveling|\btravel\b|\btrip\b|visit|vacation|holiday)/.test(s)) return 'travel';
   if (/\blives?\s+(in|at|near)\b|\bliving\s+(in|at|near)\b|\bmoved\s+to\b|\bresides?\b|\bbased\s+in\b|\bhome\s+in\b/.test(s)) {
     return 'home';

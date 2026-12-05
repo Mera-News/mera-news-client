@@ -5,8 +5,10 @@ Object.defineProperty(exports, "__esModule", {
 });
 exports.deleteLocation = deleteLocation;
 exports.getAll = getAll;
+exports.getRemovedPlaceKeys = getRemovedPlaceKeys;
 exports.observeAll = observeAll;
 exports.setPinnedForWeather = setPinnedForWeather;
+exports.setPlaceRemoved = setPlaceRemoved;
 exports.setRole = void 0;
 exports.setWeight = setWeight;
 exports.upsertLocation = upsertLocation;
@@ -14,6 +16,8 @@ var _watermelondb = require("@nozbe/watermelondb");
 var _index = _interopRequireDefault(require("../index"));
 var _normalizeKey = require("../../algorithms/normalize-key");
 var _command = require("../../sync/command");
+var _geoDerivation = require("../../news-harness/persona-management/geo-derivation");
+var _settingService = require("./setting-service");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Location Service — WatermelonDB adapter for persona-v3 `locations`.
 //
@@ -56,6 +60,26 @@ async function upsertLocation(input) {
     });
   });
 }
+const REMOVED_PLACES_KEY = 'removed_places';
+
+/** Places the reader removed (`placeKey`s). The sweep never derives them again. */
+async function getRemovedPlaceKeys() {
+  try {
+    const parsed = JSON.parse((await (0, _settingService.getSetting)(REMOVED_PLACES_KEY)) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter(k => typeof k === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Remember (`removed`) or forget a place by city and country. */
+async function setPlaceRemoved(countryCode, city, removed) {
+  const keys = await getRemovedPlaceKeys();
+  const key = (0, _geoDerivation.placeKey)(countryCode, city);
+  if (keys.has(key) === removed) return;
+  if (removed) keys.add(key);else keys.delete(key);
+  await (0, _settingService.setSetting)(REMOVED_PLACES_KEY, JSON.stringify([...keys]));
+}
 
 /** All locations, weight desc (the canonical ordering). */
 async function getAll() {
@@ -64,7 +88,8 @@ async function getAll() {
 
 /** Reactive query of all locations, weight desc. */
 function observeAll() {
-  return locationsCollection.query(_watermelondb.Q.sortBy('weight', _watermelondb.Q.desc)).observe();
+  // observe() alone re-emits only when rows come or go, so a relabel would leave a reader of `role` stale.
+  return locationsCollection.query(_watermelondb.Q.sortBy('weight', _watermelondb.Q.desc)).observeWithColumns(['city', 'region', 'country_code', 'role', 'weight', 'valid_until', 'pinned_for_weather']);
 }
 async function setWeight(locationId, weight) {
   const clamped = Math.max(0, Math.min(1, weight));
@@ -113,6 +138,7 @@ async function setRoleLocal(locationId, role) {
     if (!twin) {
       await record.update(l => {
         l.role = role;
+        l.provenance = 'user'; // the reader's word now: the sweep leaves it alone
         l.updatedAt = now;
       });
       return;

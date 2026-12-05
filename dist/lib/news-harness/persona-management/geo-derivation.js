@@ -7,6 +7,7 @@ exports.FACT_PLACES_CALL = void 0;
 exports.buildFactPlacesRequest = buildFactPlacesRequest;
 exports.decodeFactPlaces = decodeFactPlaces;
 exports.deriveCountriesFromFacts = deriveCountriesFromFacts;
+exports.placeKey = void 0;
 exports.reconcileGeoPlan = reconcileGeoPlan;
 exports.selectFactsForPlaces = selectFactsForPlaces;
 var _i18nIsoCountries = _interopRequireDefault(require("i18n-iso-countries"));
@@ -337,7 +338,9 @@ function decodeFactPlaces(raw, batch, allowedAlpha2) {
     const rejected = (0, _factPlaces.normalizePlaces)(fact.rejected).includes(place);
     let location = null;
     const parsed = (0, _factPlaces.parsePlace)(place);
-    const role = typeof rec.role === 'string' ? rec.role.trim().toLowerCase() : '';
+    let role = typeof rec.role === 'string' ? rec.role.trim().toLowerCase() : '';
+    // A friend is not family, whatever role the model returns; a relative keeps its own.
+    if ((0, _personaMigration.namesOtherPerson)(fact.statement) && !(0, _personaMigration.namesRelative)(fact.statement)) role = 'interest';
     if (!rejected && parsed?.country && VALID_ROLES.has(role) && allowedAlpha2.has(parsed.country)) {
       location = {
         countryCode: parsed.country,
@@ -360,24 +363,28 @@ function decodeFactPlaces(raw, batch, allowedAlpha2) {
 // ── Reconcile ─────────────────────────────────────────────────────────────
 
 const WEIGHT_EPSILON = 1e-6;
+const placeKey = (countryCode, city) => `${(countryCode ?? '').toUpperCase()}|${(city ?? '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
 
-/** Collapse candidates to one per country — strongest role wins, then weight.
- *  Without this, two facts naming the same country emit two adds → two pills. */
+/** Collapse candidates to one per place (country, city): strongest role wins, then weight.
+ *  A country-only candidate yields to a city candidate of the same country, so two facts
+ *  about one country still make one pill. */
+exports.placeKey = placeKey;
 function collapseByCountry(candidates) {
+  const withCity = new Set(candidates.filter(c => c.city).map(c => c.countryCode.toUpperCase()));
   const best = new Map();
   for (const c of candidates) {
-    const key = c.countryCode.toUpperCase();
+    if (!c.city && withCity.has(c.countryCode.toUpperCase())) continue;
+    const key = placeKey(c.countryCode, c.city);
     const current = best.get(key);
     if (!current || ROLE_PRIORITY[c.role] > ROLE_PRIORITY[current.role] || ROLE_PRIORITY[c.role] === ROLE_PRIORITY[current.role] && c.weight > current.weight) {
       best.set(key, {
         ...c,
-        countryCode: key
+        countryCode: c.countryCode.toUpperCase()
       });
     }
   }
   return Array.from(best.values());
 }
-
 /**
  * Additive, non-destructive plan.
  *  • A country with no existing row → `add`.
@@ -387,17 +394,15 @@ function collapseByCountry(candidates) {
  *    → `setWeight` on the heaviest of them.
  *  • NEVER a delete.
  */
-function reconcileGeoPlan(existing, candidates) {
-  const byCountry = new Map();
-  for (const row of existing) {
-    const key = (row.countryCode ?? '').toUpperCase();
-    const list = byCountry.get(key);
-    if (list) list.push(row);else byCountry.set(key, [row]);
-  }
+function reconcileGeoPlan(existing, candidates, /** `placeKey`s the reader removed: never derived again. */
+removed = new Set()) {
   const ops = [];
   for (const candidate of collapseByCountry(candidates)) {
-    const rows = byCountry.get(candidate.countryCode);
-    if (!rows || rows.length === 0) {
+    if (removed.has(placeKey(candidate.countryCode, candidate.city))) continue;
+    // A city candidate meets only rows of that city, so a hand-added country row never hides it;
+    // a country-only candidate meets every row of its country.
+    const rows = existing.filter(r => candidate.city ? placeKey(r.countryCode, r.city) === placeKey(candidate.countryCode, candidate.city) : (r.countryCode ?? '').toUpperCase() === candidate.countryCode);
+    if (rows.length === 0) {
       ops.push({
         kind: 'add',
         candidate

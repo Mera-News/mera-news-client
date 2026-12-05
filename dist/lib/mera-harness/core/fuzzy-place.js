@@ -141,14 +141,17 @@ function endsWithTerm(head, term) {
 
 /**
  * A place chain written by the MODEL, checked against the place the lookup
- * returned. The statement's rungs after the first must be the looked
- * up doc's own locality, region, country or bloc, or words the user said: the
- * saved chain "Vila Baleira, Machico, Madeira" carried an invented "Machico".
+ * returned. The statement keeps the READER'S wording: a rung after the first
+ * stays only when the user said it ("Manhattan, New York" stays "Manhattan, New
+ * York", never grows ", United States"). The resolved region, country and bloc
+ * live in the place row, not the text. This also drops an invented rung ("Vila
+ * Baleira, Machico, Madeira" carried an invented "Machico").
  * When the lookup matched the user's term through an alias, that term is put
  * first ("Porto Santo (Vila Baleira)"). A statement naming none of these
  * places is returned unchanged.
  */
-function guardPlaceRungs(statement, places, userMessage) {
+function guardPlaceRungs(statement, places, userMessage, /** An origin ("From Delhi, India") is its country: nothing resolved is dropped. */
+keepResolved = false) {
   const parts = statement.split(',').map(p => p.trim()).filter(Boolean);
   if (parts.length === 0) return statement;
   const [head, ...rest] = parts;
@@ -159,11 +162,11 @@ function guardPlaceRungs(statement, places, userMessage) {
     const at = head.toLowerCase().lastIndexOf(place.locality.toLowerCase());
     if (at >= 0) first = `${head.slice(0, at)}${place.userTerm} (${place.locality})`;
   }
-  const allowed = new Set([place.locality, place.admin1, place.countryName, place.bloc, place.neighbourhood, place.userTerm].filter(v => typeof v === 'string' && v.length > 0).map(foldPlace));
-  // A rung the first one already names goes too: "Porto Santo (Vila Baleira),
-  // Porto Santo, Madeira" was measured on staging, a stutter on the card.
+  // The place's own names stay (a district reads only beside its city); its region, country and bloc stay only when said.
+  const names = new Set([place.locality, place.neighbourhood, place.userTerm].filter(v => !!v).map(foldPlace));
+  const resolved = new Set([place.admin1, place.countryName, place.bloc].filter(v => !!v).map(foldPlace));
   const inFirst = ` ${foldPlace(first)} `;
-  const kept = rest.filter(r => (allowed.has(foldPlace(r)) || userSaidPlace(r, userMessage)) && !inFirst.includes(` ${foldPlace(r)} `));
+  const kept = rest.filter(r => (names.has(foldPlace(r)) || keepResolved && resolved.has(foldPlace(r)) || userSaidPlace(r, userMessage)) && !inFirst.includes(` ${foldPlace(r)} `));
   const out = [first, ...kept].join(', ');
   return out === parts.join(', ') ? statement : out;
 }
