@@ -2194,8 +2194,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           // persona and hands the card that list, with Remove and Keep. The
           // count comes from the data (the model said "all 18" of 20), and the
           // text, never ids, is what the user reads.
+          const resolved = resolveDeleteTargets(args, state.persona.facts);
           const pending = groundedDeleteTargets(
-            resolveDeleteTargets(args, state.persona.facts),
+            resolved,
             [userMessage, state.surfaceContext?.context ?? '', state.surfaceContext?.hint ?? ''].join('\n'),
           );
           const out = pending.length > 0
@@ -2204,7 +2205,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
                 pendingFactIds: pending.map((f) => f.id),
                 pendingStatements: pending.map((f) => f.statement),
               }
-            : { error: 'No fact on file matches. Say you cannot find it and quote what you hold on that subject.' };
+            : resolved.length > 0
+              ? { error: 'Their message does not say which fact. Remove nothing; ask which one, in one short question.' }
+              : { error: 'No fact on file matches. Say you cannot find it and quote what you hold on that subject.' };
           if (pending.length > 0) {
             deleteCardOffered = true;
             proposedSomething = true;

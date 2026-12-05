@@ -15,7 +15,7 @@ const FACTS: AgentPersonaFact[] = [
   { id: 'n5', statement: 'Has a daughter', attribute: 'children: age group, school, interests' },
 ];
 
-async function removal(message: string, args: Record<string, unknown>): Promise<string[]> {
+async function removalResult(message: string, args: Record<string, unknown>) {
   let i = 0;
   const script = [
     res({ content: 'Okay.', toolCalls: [tc('load_skill', { id: 'conversation/correction' })] }),
@@ -34,9 +34,11 @@ async function removal(message: string, args: Record<string, unknown>): Promise<
     skillIds: () => ['conversation/correction'],
   };
   const out = await runAgentTurn({ state: createAgentState({ surface: 'CONFIG', facts: FACTS }), userMessage: message, deps });
-  const r = out.legs.flatMap((l) => l.toolResults).find((t) => t.name === 'deleteUserFacts')?.result as { pendingFactIds?: string[] } | undefined;
-  return r?.pendingFactIds ?? [];
+  return out.legs.flatMap((l) => l.toolResults).find((t) => t.name === 'deleteUserFacts')?.result as
+    | { pendingFactIds?: string[]; error?: string }
+    | undefined;
 }
+const removal = async (message: string, args: Record<string, unknown>) => (await removalResult(message, args))?.pendingFactIds ?? [];
 
 it('a fact the message does not name is never on the card', async () => {
   expect(await removal('Remove the cricket one', { fact_ids: ['n2'] })).toEqual([]);
@@ -56,4 +58,11 @@ it('"everything about my kids" holds the children', async () => {
 
 it('"delete all my facts" holds every fact', async () => {
   expect(await removal('Delete all my facts', { all: true })).toEqual(['n1', 'n2', 'n3', 'n4', 'n5']);
+});
+
+it('a real fact the message does not name asks which, never says it is missing', async () => {
+  const r = await removalResult('Remove this fact', { fact_ids: ['n2'] });
+  expect(r?.pendingFactIds).toBeUndefined();
+  expect(r?.error).toMatch(/ask which/i);
+  expect(r?.error).not.toMatch(/no fact on file/i);
 });
