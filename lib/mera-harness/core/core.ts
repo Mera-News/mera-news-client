@@ -2545,7 +2545,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         : skillLoaded !== 'conversation/about-mera' && claimsSaveHappened(finalReply)
           ? ('save-claim' as const)
           : ((cardThisTurn !== null || stagesCards()) && claimsChangeHappened(finalReply))
-              || (proposedSomething && claimsFactChange(finalReply))
+              || ((proposedSomething || isFactSkill(skillLoaded)) && claimsFactChange(finalReply))
             ? ('change-claim' as const)
             : null;
     if (gateKind !== null) {
@@ -2871,20 +2871,20 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     // break. A card on screen needs no words; otherwise one plain line.
     reply = proposedSomething ? '' : processFallback;
     replyProcessUnfixed = true;
+  } else if (
+    ['leg-cap', 'no-proposal', 'unknown-tool', 'malformed-choice'].includes(terminalReason)
+    && !appliedCleanly && skillLoaded !== 'conversation/about-mera'
+    && (claimsSaveHappened(cleanProse(reply)) || claimsFactChange(cleanProse(reply)))
+  ) {
+    // These exits skip the reply gate, and the thread renders their own
+    // sentence: "I'll update your residence" on a turn that offered nothing
+    // is dropped, and the closing leg below may still answer.
+    reply = '';
+    replyClaimUnfixed = true;
   }
   // The acknowledgement is rendered too, so it gets the same two checks. It is
   // dropped rather than replaced: the reply below it carries the turn.
   if (leaksInternals(acknowledgement) || narratesProcess(acknowledgement)) {
-    acknowledgement = '';
-  }
-  // Nor may it say the card's change is made ("Amsterdam, noted.", "I'll update
-  // your profile"): beside a card nobody has tapped, that is false. With no card
-  // and no reply it is the turn's only words, so it stays.
-  const ackText = cleanProse(acknowledgement);
-  if (
-    !appliedCleanly && (proposedSomething || cleanProse(reply).trim())
-    && (claimsSaveHappened(ackText) || claimsChangeHappened(ackText) || claimsFactChange(ackText))
-  ) {
     acknowledgement = '';
   }
   // A CARD STAGED WITH NO SENTENCE BESIDE IT SHOWS ALONE. The acknowledgement
@@ -3040,6 +3040,18 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       noAnswerFallbackUsed = true;
     }
     // else: the box already says why the turn ended; a second line repeats it.
+  }
+
+  // The acknowledgement may not say the card's change is made ("Amsterdam,
+  // noted.", "I'll update your profile"): beside a card nobody has tapped, that
+  // is false. With no card and no reply it is the turn's only words, so it
+  // stays. Here, after the fact card handed back from a follow turn.
+  const ackText = cleanProse(acknowledgement);
+  if (
+    !appliedCleanly && (proposedSomething || cleanProse(reply).trim())
+    && (claimsSaveHappened(ackText) || claimsChangeHappened(ackText) || claimsFactChange(ackText))
+  ) {
+    acknowledgement = '';
   }
 
   turn.turnActive = false;

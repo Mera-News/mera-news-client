@@ -46,7 +46,7 @@ async function turn(message: string, waitingFollowCard = false) {
   return { out, proposeTrack };
 }
 
-it.each(['Follow a story', 'I want to keep up with a story', 'Thanks', 'never mind'])(
+it.each(['Follow a story', 'I want to keep up with a story', 'Thanks', 'never mind', 'nothing else'])(
   '"%s" stages no follow card',
   async (message) => {
     const { proposeTrack, out } = await turn(message);

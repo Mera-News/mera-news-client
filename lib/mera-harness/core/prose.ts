@@ -721,7 +721,8 @@ export function endAtLastSentence(text: string): string {
 const FOLLOW_FILLER = new Set(
   ("i i'd id i'm want would like to keep up with me a an the story stories news follow following track "
     + 'updated updates update on of please some something about new another one ones never mind nevermind '
-    + 'first second third last two three both all them those these and yes yeah yep sure ok okay').split(' '),
+    + 'first second third last two three both all them those these and yes yeah yep sure ok okay '
+    + "nothing else no nope that's thats for now right").split(' '),
 );
 
 /**

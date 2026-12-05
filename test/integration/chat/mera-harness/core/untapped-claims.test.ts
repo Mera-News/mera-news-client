@@ -79,3 +79,15 @@ it('a reply saying a staged removal already happened is rewritten', async () => 
   ]);
   expect(result.reply).toBe('Tap the card to remove Feyenoord.');
 });
+
+it('a promise to update on a fact turn that offered nothing is not shown', async () => {
+  const claim = "Got it, Nieuw-West is a district in Amsterdam. I'll update your residence to reflect that.";
+  const result = await run('Nieuw-West actually', [
+    res({ content: 'Nieuw-West.', toolCalls: [tc('load_skill', { id: 'facts/family' })] }),
+    res({ content: claim }),
+    res({ content: claim }),
+    res({ content: claim }),
+    res({ content: 'Which part of Amsterdam is home?' }),
+  ]);
+  expect(result.reply).not.toContain("I'll update");
+});
