@@ -171,7 +171,12 @@ describe('leaksInternals', () => {
     // The two classifications are INDEPENDENT: one corpus string makes no false
     // save claim (so it is `safe`) and still narrates the user in third person
     // (so it is a leak). Excluded by identity, never by loosening the detector.
-    const leaks = new Set(corpus.leaks);
+    // Two more `safe` strings leak a fact id ("(fact f1)") and "known facts";
+    // the corpus predates that check.
+    const factLeaks = corpus.safe.filter((x) => x.includes('(fact f1)') || x.includes('your known facts'));
+    expect(factLeaks).toHaveLength(2);
+    for (const s of factLeaks) expect(leaksInternals(s)).toBe(true);
+    const leaks = new Set([...corpus.leaks, ...factLeaks]);
     for (const s of corpus.safe.filter((x) => !leaks.has(x))) {
       expect(leaksInternals(s)).toBe(false);
     }

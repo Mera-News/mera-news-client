@@ -354,11 +354,30 @@ export function looksLikeSerialisedPayload(text: string): boolean {
   return /"[A-Za-z_][A-Za-z0-9_]*"\s*:/.test(t);
 }
 
+/**
+ * What Known Facts looks like to the model, copied into prose: a fact id ("fact
+ * n2", "(replaces n3)", a "[f1]" list item), an attribute key or its canonical
+ * text, and the names of the prompt's own parts.
+ */
+const FACT_INTERNALS = new RegExp(
+  '(' +
+    '\\b(?:fact|id|replaces)\\s+\\[?(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\\d)[a-z0-9]{2,24}\\b' +
+    '|\\(replaces\\b' +
+    '|^\\s*[-*\u2022]?\\s*\\[(?=[\\w-]*\\d)[\\w-]{1,32}\\]' +
+    '|\\breference text\\b|\\bcontext block\\b|\\bknown facts\\b|\\bno tool needed\\b' +
+    '|neighborhood/area|job role and industry|role, employer, and field|teams \\+ sport' +
+    '|second home or frequent location|age group, school, interests' +
+  ')',
+  'im',
+);
+/** A raw key as a list label: lowercase, so "**Location:**" written for a reader passes. */
+const KEY_LABEL = /^\s*[-*\u2022]?\s*(?:location|profession|background|children|teams_following|hobbies|topics|secondary_location|family|partner|interests|other):\s/m;
+
 /** True when the reply exposes loop internals. Pass CLEANED text. */
 export function leaksInternals(text: string): boolean {
   const t = text ?? '';
   if (t.trim().length === 0) return false;
-  return INTERNALS.test(t) || looksLikeSerialisedPayload(t);
+  return INTERNALS.test(t) || FACT_INTERNALS.test(t) || KEY_LABEL.test(t) || looksLikeSerialisedPayload(t);
 }
 
 /**
