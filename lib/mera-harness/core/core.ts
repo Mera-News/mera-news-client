@@ -1342,6 +1342,15 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         continue;
       }
 
+      // THE ROUTE LEG ONLY ROUTES. A call it was not offered (an ask_choice
+      // re-asking the last question was seen) ran and ended the turn as
+      // malformed-choice with nothing on screen; refused, the leg is re-asked
+      // for a route like any other leg that produced none.
+      if (index === 0 && !resumedSkill && enforceRoute && call.name !== 'load_skill' && !declared.has(call.name)) {
+        leg.toolResults.push({ name: call.name, result: { error: 'Not on this step. Call load_skill.', refused: true } });
+        continue;
+      }
+
       if (call.name === 'load_skill') {
         const id = typeof args.id === 'string' ? args.id : '';
         // ALREADY ACTIVE: answer, but do not buy a leg. Re-loading the skill

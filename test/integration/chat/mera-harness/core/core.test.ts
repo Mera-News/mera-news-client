@@ -707,6 +707,7 @@ describe('the bounded loop', () => {
 describe('ask_choice', () => {
   it('ENDS the turn with no further leg', async () => {
     const { deps, calls } = scriptedDeps([
+      modelResult({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/family' })] }),
       modelResult({
         content: 'Which one?',
         toolCalls: [tc('ask_choice', { question: 'Which?', options: ['Amsterdam', 'Alkmaar'] })],
@@ -715,18 +716,19 @@ describe('ask_choice', () => {
     ]);
     const state = createAgentState(PERSONA);
     const out = await runAgentTurn({ state, userMessage: 'I moved', deps });
-    expect(calls).toHaveLength(1);
-    expect(out.legs).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+    expect(out.legs).toHaveLength(2);
     expect(state.turn.pendingChoice?.options.map((o) => o.text)).toEqual(['Amsterdam', 'Alkmaar']);
   });
 
   it('a MALFORMED ask_choice is a counted terminal state, not a settled prose question', async () => {
     const { deps } = scriptedDeps([
+      modelResult({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/family' })] }),
       modelResult({ content: 'Which?', toolCalls: [tc('ask_choice', { question: 'Which?', options: ['only one'] })] }),
     ]);
     const state = createAgentState(PERSONA);
     const out = await runAgentTurn({ state, userMessage: 'hi', deps });
-    expect(out.legs[0].toolResults[0].result).toEqual({ error: 'options must be 2 or 3' });
+    expect(out.legs[1].toolResults[0].result).toEqual({ error: 'options must be 2 or 3' });
     expect(state.turn.pendingChoice).toBeNull();
   });
 
@@ -763,12 +765,12 @@ describe('destructive and place guards', () => {
   it('deleteUserFacts is REFUSED without a confirmed choice', async () => {
     const deleteUserFacts = jest.fn(async () => ({ deleted: ['f1'] }));
     const { deps } = scriptedDeps(
-      [modelResult({ content: 'ok', toolCalls: [tc('deleteUserFacts', { fact_ids: ['f1'] })] })],
+      [modelResult({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/family' })] }), modelResult({ content: 'ok', toolCalls: [tc('deleteUserFacts', { fact_ids: ['f1'] })] })],
       { deleteUserFacts },
     );
     const out = await runAgentTurn({ state: createAgentState(PERSONA), userMessage: 'drop it', deps });
     expect(deleteUserFacts).not.toHaveBeenCalled();
-    expect(out.legs[0].toolResults[0].result).toMatchObject({ error: expect.stringMatching(/card asks the user to confirm/) });
+    expect(out.legs[1].toolResults[0].result).toMatchObject({ error: expect.stringMatching(/card asks the user to confirm/) });
   });
 
   // Owner ruling: a SAME-KEY replace needs no chip (the card is the
@@ -1000,6 +1002,7 @@ describe('existing facts are labelled, and re-proposals rejected', () => {
   it('labels the candidates as EXISTING in the next leg state line', async () => {
     const { deps, calls } = scriptedDeps(
       [
+        modelResult({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/family' })] }),
         modelResult({ content: 'ok', toolCalls: [tc('find_similar_facts', { kind: 'residence' })] }),
         modelResult({ content: 'done' }),
       ],
@@ -1010,7 +1013,7 @@ describe('existing facts are labelled, and re-proposals rejected', () => {
       },
     );
     await runAgentTurn({ state: createAgentState(PERSONA), userMessage: 'x', deps });
-    const seen = calls[1].messages.map((m) => m.content).join('\n');
+    const seen = calls[2].messages.map((m) => m.content).join('\n');
     expect(seen).toContain('EXISTING facts already on file, never re-propose these');
     expect(seen).toContain('[f9]');
     expect(seen).toContain('set replaces to the matching id');
