@@ -172,10 +172,10 @@ describe('parseTopicsFromOutput', () => {
 });
 
 // ---------------------------------------------------------------------------
-// the count is a CEILING, and both halves reason.
+// both halves ask for the full count, with thinking off.
 // ---------------------------------------------------------------------------
 
-describe('buildCloudBatchCallsForFact — combo ceiling + no thinking (r12)', () => {
+describe('buildCloudBatchCallsForFact — counts and no thinking', () => {
   const inputs = {
     factStatement: 'Follows the Indian national cricket team',
     userLocation: 'Amsterdam, Netherlands',
@@ -183,15 +183,11 @@ describe('buildCloudBatchCallsForFact — combo ceiling + no thinking (r12)', ()
     totalCount: 10,
   };
 
-  it('instructs the combo half with a CEILING, not an exact count', () => {
+  it('asks the combo half for its full count, for the widest coverage', () => {
     const combo = buildCloudBatchCallsForFact(inputs, 'f').find(
       (c) => c.id === 'f:combo',
     )!;
-    // The padding instruction: an exact count with no genuine overlap is what
-    // produced "Amsterdam cricket festival music tech".
-    expect(combo.prompt).toContain('Generate at most 4 topics');
-    expect(combo.prompt).toContain('fewer is correct');
-    expect(combo.prompt).not.toMatch(/Generate 4 topics/);
+    expect(combo.prompt).toContain('Generate 4 topics');
   });
 
   it('leaves the fact-only half on an exact count', () => {
@@ -214,16 +210,15 @@ describe('buildCloudBatchCallsForFact — combo ceiling + no thinking (r12)', ()
     }
   });
 
-  it('sizes maxTokens for an answer-only budget', () => {
-    // 400 is ~6x the measured ~55-60 tokens a 10-topic answer costs.
+  it('sizes maxTokens at 80 a topic, so a full count is never cut off', () => {
     for (const call of buildCloudBatchCallsForFact(inputs, 'f')) {
-      expect(call.maxTokens).toBe(400);
+      expect(call.maxTokens).toBe(800);
     }
   });
 
   it('scales the budget above the floor for a very large count', () => {
     const calls = buildCloudBatchCallsForFact({ ...inputs, totalCount: 100 }, 'f');
-    for (const call of calls) expect(call.maxTokens).toBe(3000);
+    for (const call of calls) expect(call.maxTokens).toBe(8000);
   });
 });
 
