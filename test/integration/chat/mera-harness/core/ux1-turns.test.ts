@@ -260,11 +260,13 @@ describe('the replacement card is the consent for a same-key replace', () => {
     await runAgentTurn({ state, userMessage: 'PM, moved to Nieuw-West', deps: t1.deps });
 
     const t2 = harness([
-      res({ toolCalls: [tc('saveExtractedFacts', { extracted_user_information: [{ statement: 'Product manager' }, { statement: 'Lives in Amsterdam' }] })] }),
+      // A finer home than the one on file: "Lives in Amsterdam" again would be
+      // the home on file, which is dropped on its own.
+      res({ toolCalls: [tc('saveExtractedFacts', { extracted_user_information: [{ statement: 'Product manager' }, { statement: 'Lives in Nieuw-West, Amsterdam' }] })] }),
       res({ content: 'Here it is.' }),
     ]);
     const out = await runAgentTurn({ state, userMessage: 'Amsterdam', deps: t2.deps });
-    expect(t2.saves[0].map((e) => e.statement)).toEqual(['Lives in Amsterdam']);
+    expect(t2.saves[0].map((e) => e.statement)).toEqual(['Lives in Nieuw-West, Amsterdam']);
     expect(out.reProposals).toBe(1);
   });
 });

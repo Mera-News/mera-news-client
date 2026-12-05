@@ -225,3 +225,51 @@ export function placeRungs(statement: string): number {
     statement.split(',').map((p) => p.trim().toLowerCase()).filter(Boolean),
   ).size;
 }
+
+/** The statement says where the user lives ("Lives in ...", "Moved to ..."),
+ *  as opposed to a commute, an office or a tenancy filed under a home key. */
+export function statesHome(statement: string): boolean {
+  return /^(?:lives|living|based|resides?|moved|relocated)\b/i.test((statement ?? '').trim());
+}
+
+/** A home fact on file: the home key, or a residence statement with no key. */
+export function isHomeFact(fact: AgentPersonaFact): boolean {
+  return !isCombinedOriginFact(fact.attribute)
+    && (isLocationKey(fact.attribute) || (!fact.attribute && statesHome(fact.statement)))
+    && !isRelationalStatement(fact.statement);
+}
+
+const BLOC_RUNG = /^(?:eu|european union|europe|asia|africa|americas?|north america|south america|oceania|middle east)$/i;
+
+function homeRungs(statement: string): string[] {
+  return statement
+    .replace(/^(?:lives|living|based|resides?|moved|relocated)\s+(?:in|to)\s+/i, '')
+    .split(',')
+    .map((r) => r.trim().toLowerCase())
+    .filter((r) => r && !BLOC_RUNG.test(r));
+}
+
+/**
+ * The same home written again: "Lives in Amsterdam, North Holland,
+ * Netherlands, EU" beside "Lives in Amsterdam, North Holland, Netherlands",
+ * rungs reordered, or a region spelled another way. Each side's first rung is
+ * on the other side and the country agrees. A finer first rung ("Nieuw-West,
+ * Amsterdam") is a new home, not the same one, and so is a different region
+ * that shares no word ("Springfield, Illinois" against "Springfield, Massachusetts").
+ */
+export function sameHome(a: string, b: string): boolean {
+  const ra = homeRungs(a);
+  const rb = homeRungs(b);
+  if (ra.length === 0 || rb.length === 0) return false;
+  if (!rb.includes(ra[0]) || !ra.includes(rb[0])) return false;
+  if (ra.length > 1 && rb.length > 1 && ra[ra.length - 1] !== rb[rb.length - 1]) return false;
+  const middle = (r: string[]) => r.slice(1, -1).filter((x) => x !== ra[0] && x !== rb[0]);
+  const ma = middle(ra);
+  const mb = middle(rb);
+  if (ma.length === 1 && mb.length === 1 && ma[0] !== mb[0]) {
+    const words = (s: string) => new Set(s.split(/[\s-]+/).filter((w) => w.length > 2));
+    const wb = words(mb[0]);
+    if (![...words(ma[0])].some((w) => wb.has(w))) return false;
+  }
+  return true;
+}

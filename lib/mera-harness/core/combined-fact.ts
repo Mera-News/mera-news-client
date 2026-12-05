@@ -144,3 +144,9 @@ export function threeFactsOf(
   const expat = country && !sameCountry(country, originCountry(origin)) ? expatStatement(country) : null;
   return { origin, expat, residence: halves.residence };
 }
+
+/** A place the user goes to without living there (a commute, an office). */
+export const SECONDARY_LOCATION_KEY = 'secondary_location: second home or frequent location';
+
+/** The questionnaire's fallback key. */
+export const GENERAL_INTEREST_KEY = 'topics: general interests';

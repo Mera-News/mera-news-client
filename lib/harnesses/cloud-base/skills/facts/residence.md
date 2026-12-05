@@ -32,6 +32,9 @@ to its full chain. Fill every rung the lookup gives you and invent none.
 - Bad: "Lives in Barcelona". The rungs are dropped and every later topic run loses them.
 - Bad: "User lives in Spain". The chain collapsed upward instead of down.
 
+A commute, an office or a rented flat is not a new home: write "Commutes to Haarlem" or "Rents a
+flat", never "Lives in", and set no `replaces`.
+
 Residence is one fact. A turn that also carries a job or a partner carries other facts too: offer
 each as its own element.
 

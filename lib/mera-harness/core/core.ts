@@ -27,7 +27,9 @@ import { interestSubject, isInterestKey, isLocationKey, isNegativeInterest, isNo
 import {
   CANONICAL_LOCATION_KEY,
   EXPAT_KEY,
+  GENERAL_INTEREST_KEY,
   ORIGIN_KEY,
+  SECONDARY_LOCATION_KEY,
   countryOf,
   expatStatement,
   isCombinedOriginFact,
@@ -48,6 +50,9 @@ import {
   currentHomeFact,
   expandCombinedEntry,
   isHomeEntry,
+  isHomeFact,
+  sameHome,
+  statesHome,
   placeRungs,
   resolveDeleteTargets,
   withExactKey,
@@ -1784,6 +1789,16 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
                 `${lead}${hyphenatedSpelling(rung.trim(), modelTexts)}`)
             : guarded;
           if (!statement) continue;
+          // A HOME KEY ON WHAT IS NOT A HOME. "Commutes to Haarlem" and "Rents an
+          // apartment" came back under the home key, and the key alone made
+          // them a move that replaced the home on file. A place they go to
+          // stays a place (secondary location); anything else is general.
+          if (isHomeEntry(entry) && !statesHome(statement) && !isRelationalStatement(statement)) {
+            const lower = statement.toLowerCase();
+            const namesPlace = [...placeCandidates, ...resolvedPlacesThisTurn]
+              .some((p) => !!p.locality && lower.includes(p.locality.toLowerCase()));
+            entry.questionnaire_attribute = namesPlace ? SECONDARY_LOCATION_KEY : GENERAL_INTEREST_KEY;
+          }
           // A FORCED OFFER NAMES SOMETHING THAT WAS SAID. `tool_choice:
           // 'required'` makes the model produce a fact even when it has none,
           // and with no subject in view it invents one: after "Which one are
@@ -1829,6 +1844,14 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           // fact the user had already replaced.
           if (existingStatements.has(comparableStatement(statement))) {
             reProposals++;
+            continue;
+          }
+          // THE HOME ON FILE, WRITTEN AGAIN: "Add where I live" beside the same
+          // city offered a replace card of it with ", EU" added or a region
+          // respelled. Already on file is the answer.
+          if (isHomeEntry(entry) && state.persona.facts.some((f) => isHomeFact(f) && sameHome(statement, f.statement))) {
+            reProposals++;
+            noOfferIsTheAnswer = true;
             continue;
           }
           const place = reconcilePlaceChain(
@@ -1916,7 +1939,16 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           // with no target takes the one home on file: under any home key,
           // short or canonical, or a residence statement with no key at all,
           // and never a relative's.
-          if (replaces === null && isHomeEntry(entry)) {
+          // ONLY A HOME REPLACES A HOME: a commute or a tenancy the model
+          // aimed at the home on file is offered beside it instead.
+          if (replaces !== null && !statesHome(statement)) {
+            const target = state.persona.facts.find((f) => f.id === replaces);
+            if (target && isHomeFact(target)) {
+              refusedReplaces++;
+              replaces = null;
+            }
+          }
+          if (replaces === null && isHomeEntry(entry) && statesHome(statement)) {
             const home = currentHomeFact(state.persona.facts, statement);
             if (home) replaces = home.id;
           }
