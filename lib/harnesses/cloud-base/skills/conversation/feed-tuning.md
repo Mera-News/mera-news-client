@@ -44,6 +44,7 @@ Read the message and take the FIRST rule that fits.
    country's English name, boost. It is about their news sources, not where they live or work.
 9. "See less of a topic" with no topic named: call nothing and ask which topic, in one short
    question.
+10. "More news about X" or "more X": never a filter, which hides X. Call nothing and offer to follow X.
 
 One card per turn. Several things in one message go on the same card as several actions.
 

@@ -369,6 +369,14 @@ function groundedDeleteTargets(targets: AgentPersonaFact[], said: string): Agent
   return targets.filter(named);
 }
 
+/** "more" in the app's languages. shortcut: one word per language; add a phrase when a run shows one missed. */
+const ASKS_FOR_MORE = /\b(?:more|meer|mehr|plus|más|mais|lebih)\b|di più|ज़्यादा|अधिक|أكثر/i;
+
+function hidesWhatTheyWantMoreOf(args: Record<string, unknown>, message: string): boolean {
+  const actions = Array.isArray(args.actions) ? (args.actions as Record<string, unknown>[]) : [];
+  return actions.some((a) => a?.type === 'add_suppression') && ASKS_FOR_MORE.test(message) && !asksForLess(message);
+}
+
 /** The calls that put a change on screen for the user to confirm. */
 const STAGING_TOOLS = new Set(['saveExtractedFacts', 'deleteUserFacts', 'proposeChanges', 'proposeTrack']);
 
@@ -2222,7 +2230,11 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           ? { error: 'proposeChanges is not available' }
           : terminatedByChoice || deleteCardOffered || cardThisTurn !== null
             ? { error: 'One card or question per turn. Ask nothing more.' }
-            : await deps.tools.proposeChanges(args);
+            // "More news about X" staged a filter that hides X under a card
+            // that said it boosts.
+            : hidesWhatTheyWantMoreOf(args, userMessage)
+              ? { error: 'They asked for more of it. A filter hides it, so stage none. Offer to follow it as a story instead.', refused: true }
+              : await deps.tools.proposeChanges(args);
         leg.toolResults.push({ name: call.name, result: out });
         toolResultsThisTurn.push({ name: call.name, result: out });
         if (typeof out.error !== 'string') {
