@@ -462,6 +462,7 @@ function fallbackSkillTools(skillId: string): readonly string[] {
   if (skillId === 'conversation/question') return ['find_similar_facts', 'lookup_place', 'ask_choice', 'webSearch'];
   if (skillId === 'conversation/about-mera') return ['find_similar_facts', 'lookup_place', 'ask_choice', 'explainMera'];
   if (skillId === 'conversation/follow-story') return ['applyProposal', 'cancelProposal', 'proposeTrack'];
+  if (skillId === 'conversation/profile-setup') return ['find_similar_facts'];
   return ['find_similar_facts', 'lookup_place', 'ask_choice'];
 }
 

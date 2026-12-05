@@ -9,8 +9,8 @@
 // the floor the candidate is judged against. The recent-conversation, feed-tuning and
 // follow-story steps shipped into router.md, and so did ack-capability and identity-ack; their arms are
 // gone. The bodies stay because each is derived from the one before it:
-// STAY_ROUTER_BODY is router.md byte for byte (a test pins it), and
-// ACK_REQUEST_ROUTER_BODY is the router before it.
+// SETUP_ROUTER_BODY is router.md byte for byte (a test pins it), and
+// STAY_ROUTER_BODY is the router before it.
 
 /** The recent-conversation router: feed_tuning, the card exception and routing a message that
  *  points back by the action it asks for. The base the later bodies swap from. */
@@ -124,6 +124,26 @@ export const STAY_ROUTER_BODY = [
   [' Same reason Step 1 prefers `new_fact` over `chat`.', ''],
   ['- Never answer the user yourself past the acknowledgement; the loaded skill answers.\n', ''],
 ].reduce((body, [from, to]) => swap(body, from, to), ACK_REQUEST_ROUTER_BODY);
+
+/** The router shipped with the profile setup destination: "Help me set up my
+ *  persona" refused or explained links on the question path. The Step 3
+ *  paragraph pays for the new intent and row. */
+export const SETUP_ROUTER_BODY = [
+  [
+    '  servers keep, encryption, plans, limits, how much Mera reads a day, the licence, fact or follow.\n',
+    '  servers keep, encryption, plans, limits, how much Mera reads a day, the licence, fact or follow.\n'
+      + '- **profile_setup**: the turn asks for help to set up, build or finish their profile or persona, or\n'
+      + '  what to tell you next. Never about_mera.\n',
+  ],
+  ['| about_mera | `conversation/about-mera` |\n', '| about_mera | `conversation/about-mera` |\n| profile_setup | `conversation/profile-setup` |\n'],
+  [
+    'Not this router,\nnot the topic guidelines (a background call reaches those, a route never does), and not the two\n'
+      + '`generic` preambles, which are concatenated ahead of a leaf and are never a destination. Every id\n'
+      + 'in that index is a legal answer and nothing outside it is.',
+    'Not this router,\nthe topic guidelines or the two `generic` preambles. Every id in that index is a legal answer and\n'
+      + 'nothing outside it is.',
+  ],
+].reduce((body, [from, to]) => swap(body, from, to), STAY_ROUTER_BODY);
 
 /** Registers the current step's arms. None now: the next step adds its control
  *  (ACK_CAPABILITY_ROUTER_BODY or router.md with its skill hidden), a twin and a candidate. */

@@ -53,6 +53,7 @@ const SKILL_IDS = [
   'conversation/about-mera',
   'conversation/feed-tuning',
   'conversation/follow-story',
+  'conversation/profile-setup',
 ] as const;
 type SkillId = (typeof SKILL_IDS)[number];
 

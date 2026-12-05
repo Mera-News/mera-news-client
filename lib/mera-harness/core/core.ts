@@ -69,6 +69,7 @@ const NEAR_TWIN_JACCARD = 0.6;
 import { buildStateLine, escapeUntrusted } from './state-line';
 import { loadSkill as defaultLoadSkill, skillThinking, skillTools } from './skill-loader';
 import { CONTINUATION_TOOLS, PROPOSE_TRACK_TOOL, toolsForLeg, validateChoiceOptions } from './tool-contracts';
+import { profileSetupNote } from './profile-gap';
 import { NO_IMPACT_NOTE, followHandoverNote, profileOfferEntry, storySubjects, subjectsFirst, withoutStakeSlots } from './stake-handover';
 import type {
   PendingProposalView,
@@ -1157,6 +1158,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     // Once the reference text is in, every later leg of the turn is the answer.
     const answerLegNow = skillLoaded === 'conversation/about-mera' && explainedFrom(toolResultsThisTurn);
     if (answerLegNow) messages.push({ role: 'user', content: aboutMeraAnswerNote(userMessage, state.persona.languageName) });
+    // The subject to ask about is the loop's, from Known Facts, never the model's pick.
+    if (skillLoaded === 'conversation/profile-setup') messages.push({ role: 'user', content: profileSetupNote(state.persona.facts) });
     if (moreOptionsNote !== null) messages.push({ role: 'user', content: moreOptionsNote });
     if (followLegsLeft > 0 && handover !== null) messages.push({ role: 'user', content: handover.note });
 
