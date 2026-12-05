@@ -45,7 +45,7 @@
       "const:CALIBRATION_SYSTEM_PROMPT": "a6c01d6c511dab3dcf63a2e9a392d72615c55db549ddd3ad36529b2d9b94ac0e",
       "const:STORY_SCOPE_SYSTEM_PROMPT": "0bcce862b2af322a5ce86b068e56b833f7f0f0cb1cfac0b594a6d46c2e121959",
       "explainer:what_is_mera": "d5337547ae2de7a47d9a92ad653db64ac6dac38448a16fc45de2db49e9e222b6",
-      "explainer:privacy_what_leaves_device": "9b86469804716a441647d5e66950bb6ffc5961ce8478ac6570d0c1e6d68ad4bd",
+      "explainer:privacy_what_leaves_device": "644dbefa51e42994ca4a020d2e5f85dea50b760b9d772c05ea37be1d91a7c0c0",
       "explainer:privacy_what_we_store": "da470c5da0c38e1dd314c123ac3f30913d16502c1a9b20bb9a42700bee0dee59",
       "explainer:encryption_and_inference": "6f37f682fd876e14b7c47b9a1e02d50fe08bcabf538eeae68fd4d43b8e1479c0",
       "explainer:how_news_works": "d32b43e57b7e6e8e9accc113793991c173ff6e2b24db53545efbd61599dbd056",
