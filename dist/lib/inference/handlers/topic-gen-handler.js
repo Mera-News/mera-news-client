@@ -161,19 +161,34 @@ function topicGenFailureContext(payload, fact) {
 
 /**
  * Topics landed, so the first feed can follow them now instead of at the next poll.
- * Lazy, as in combo-pass-service: this sits under the queue every enqueue path imports.
- * shortcut: a busy scheduler drops this and the next poll covers it, upgrade if readers report a wait.
+ * A sync already running built its topic list before these topics existed, so a busy
+ * scheduler gets one more run as soon as that one ends (else the fact's news waited up
+ * to the 5 minute poll). Lazy, as in combo-pass-service: this sits under the queue every
+ * enqueue path imports.
  */
 function followWithFeedSync() {
   try {
     const {
       AppScheduler
     } = require("../../scheduler/AppScheduler");
-    void AppScheduler.trigger('feed-sync', undefined, {
+    const {
+      useSchedulerStore
+    } = require("../../scheduler/scheduler-store");
+    const fire = () => AppScheduler.trigger('feed-sync', undefined, {
       bypassDebounce: true
-    }).catch(err => _logger.default.warn('[topic-gen] feed-sync trigger failed', {
+    });
+    const warn = err => _logger.default.warn('[topic-gen] feed-sync trigger failed', {
       error: String(err)
-    }));
+    });
+    void fire().then(outcome => {
+      if (outcome !== 'busy') return;
+      const unsubscribe = useSchedulerStore.subscribe(s => {
+        if (s.isRunning('feed-sync')) return;
+        unsubscribe();
+        // Busy again means a run started after these topics landed, so it covers them.
+        void fire().catch(warn);
+      });
+    }, warn);
   } catch (err) {
     _logger.default.captureException(err, {
       tags: {
@@ -183,8 +198,6 @@ function followWithFeedSync() {
     });
   }
 }
-
-/** Stale means the fact was reworded or deleted while the ladder ran. */
 async function currentStatement(factId) {
   return (await (0, _factService.getFacts)()).find(f => f.id === factId)?.statement ?? null;
 }
