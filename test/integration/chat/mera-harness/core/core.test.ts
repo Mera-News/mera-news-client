@@ -782,7 +782,8 @@ describe('destructive and place guards', () => {
       [modelResult({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/family' })] }), modelResult({ content: 'ok', toolCalls: [tc('deleteUserFacts', { fact_ids: ['f1'] })] })],
       { deleteUserFacts },
     );
-    const out = await runAgentTurn({ state: createAgentState(PERSONA), userMessage: 'drop it', deps });
+    // The message names the fact: an unnamed one never reaches the card.
+    const out = await runAgentTurn({ state: createAgentState(PERSONA), userMessage: 'drop the Amsterdam one', deps });
     expect(deleteUserFacts).not.toHaveBeenCalled();
     expect(out.legs[1].toolResults[0].result).toMatchObject({ error: expect.stringMatching(/card asks the user to confirm/) });
   });

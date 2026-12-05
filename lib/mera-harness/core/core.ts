@@ -351,6 +351,24 @@ export function formatKnownFacts(facts: AgentPersonaFact[]): string {
     .join('\n');
 }
 
+const FAMILY_WORDS = /\b(?:kids?|children|child|son|daughter|partner|wife|husband|parents?|mother|father|mum|mom|dad|family|grandmother|grandfather)\b/i;
+const ALL_WORDS = /\b(?:all|every(?:thing)?|alles|alle|tout|todo|todos|tutto|semua|sab)\b|सब|سب|كل|\bmy (?:facts|profile|data)\b/i;
+
+/**
+ * The removal card holds only facts the message (or the surface it was
+ * opened from) names. "Remove the cricket one" with no cricket
+ * fact gave a card for the profession; "Remove a fact" gave one for every fact.
+ * Asking for all of them ("delete all my facts") keeps what the model resolved.
+ * shortcut: the family and "all" words are a short list; a fact named only by a synonym is not grounded.
+ */
+function groundedDeleteTargets(targets: AgentPersonaFact[], said: string): AgentPersonaFact[] {
+  const named = (f: AgentPersonaFact) =>
+    namesFact(said, `${f.statement} ${f.attribute ?? ''}`)
+    || (FAMILY_WORDS.test(said) && (isRelationalStatement(f.statement) || /^(?:children|family|partner)/i.test(f.attribute ?? '')));
+  if (ALL_WORDS.test(said)) return targets;
+  return targets.filter(named);
+}
+
 /** The calls that put a change on screen for the user to confirm. */
 const STAGING_TOOLS = new Set(['saveExtractedFacts', 'deleteUserFacts', 'proposeChanges', 'proposeTrack']);
 
@@ -2168,7 +2186,10 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           // persona and hands the card that list, with Remove and Keep. The
           // count comes from the data (the model said "all 18" of 20), and the
           // text, never ids, is what the user reads.
-          const pending = resolveDeleteTargets(args, state.persona.facts);
+          const pending = groundedDeleteTargets(
+            resolveDeleteTargets(args, state.persona.facts),
+            [userMessage, state.surfaceContext?.context ?? '', state.surfaceContext?.hint ?? ''].join('\n'),
+          );
           const out = pending.length > 0
             ? {
                 error: 'The card asks the user to confirm this removal. Do not ask again.',
