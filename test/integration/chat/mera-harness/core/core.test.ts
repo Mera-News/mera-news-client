@@ -735,6 +735,17 @@ describe('ask_choice', () => {
     expect(state.turn.pendingChoice).toBeNull();
   });
 
+  it('four or more options ask with the first three instead of ending malformed', async () => {
+    const { deps } = scriptedDeps([
+      modelResult({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/family' })] }),
+      modelResult({ content: 'Which?', toolCalls: [tc('ask_choice', { question: 'Which?', options: ['Politics', 'Science', 'Business', 'Sport'] })] }),
+    ]);
+    const state = createAgentState(PERSONA);
+    const out = await runAgentTurn({ state, userMessage: 'hi', deps });
+    expect(out.terminalReason).not.toBe('malformed-choice');
+    expect(state.turn.pendingChoice?.options.map((o) => o.text)).toEqual(['Politics', 'Science', 'Business']);
+  });
+
   it('a tap answered on the NEXT turn resolves without a second lookup', async () => {
     const lookupPlace = jest.fn(async () => ({ status: 'resolved' as const, places: [AMS, ALK] }));
     const first = scriptedDeps(

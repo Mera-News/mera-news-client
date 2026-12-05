@@ -77,7 +77,7 @@ function namesSomethingSaid(statement: string, text: string): boolean {
 const NEAR_TWIN_JACCARD = 0.6;
 import { buildStateLine, escapeUntrusted } from './state-line';
 import { loadSkill as defaultLoadSkill, skillThinking, skillTools } from './skill-loader';
-import { CONTINUATION_TOOLS, PROPOSE_TRACK_TOOL, toolsForLeg, validateChoiceOptions } from './tool-contracts';
+import { CONTINUATION_TOOLS, MAX_CHOICE_OPTIONS, PROPOSE_TRACK_TOOL, toolsForLeg, validateChoiceOptions } from './tool-contracts';
 import { profileSetupNote } from './profile-gap';
 import { NO_IMPACT_NOTE, followHandoverNote, profileOfferEntry, storySubjects, subjectsFirst, withoutStakeSlots } from './stake-handover';
 import type {
@@ -1640,6 +1640,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           sawContinuationTool = true;
           continue;
         }
+        // Four or more chips: the first three, rather than a turn that ends
+        // malformed with no question on screen (staging: "I like to read about").
+        if (Array.isArray(args.options) && args.options.length > MAX_CHOICE_OPTIONS) args.options = args.options.slice(0, MAX_CHOICE_OPTIONS);
         if (!validateChoiceOptions(args.options) || !question) {
           // A COUNTED terminal state, never a settled prose question: letting
           // this fall through to the settled branch ends the turn as a question
