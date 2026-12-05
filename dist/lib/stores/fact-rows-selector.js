@@ -33,6 +33,7 @@ var _articleSuggestionStatus = require("../database/article-suggestion-status");
 var _publicationTags = require("../feed-ordering/publication-tags");
 var _representativeCompare = require("../algorithms/representative-compare");
 var _readSnapshot = require("../feed-ordering/read-snapshot");
+var _noteHold = require("../feed-ordering/note-hold");
 // fact-rows-selector — the pure selector behind the fact-rows For-You
 // view. Turns the render-gated suggestion pool into per-fact horizontal rows
 // (one row per owning fact) plus the emergency strip pinned above them.
@@ -476,10 +477,22 @@ function buildFactRows(suggestions, snapshots, openedIds = new Set(), nowMs = Da
 /** When the last processing run finished (null = none yet). Decides an empty
  *  section's `emptyReason`. */
 lastProcessingRunFinishedAt = null, /** Who has read what, for the 7-day keep. Absent = plain 48h window. */
-readSnapshot) {
+readSnapshot,
+/** `includeReasonPending`: also show a scored row whose note is still being
+ *  written (render gate and window as `isVisible`, never a row held for its
+ *  own note), so a fact's list fills as soon as rows are scored. Inside a
+ *  story a member with its note still fronts. Default false. */
+opts = {}) {
   const cutoffMs = nowMs - FEED_WINDOW_MS;
   const hpMult = config.scoringEngine.HP_MULT;
-  const repCompareForGroups = (0, _representativeCompare.makeRepCompare)(userCtx);
+  const includePending = opts.includeReasonPending === true;
+  const baseRepCompare = (0, _representativeCompare.makeRepCompare)(userCtx);
+  const repCompareForGroups = includePending ? (a, b) => {
+    const pa = a.s.status === _articleSuggestionStatus.ArticleSuggestionStatus.Complete ? 0 : 1;
+    const pb = b.s.status === _articleSuggestionStatus.ArticleSuggestionStatus.Complete ? 0 : 1;
+    return pa !== pb ? pa - pb : baseRepCompare(a, b);
+  } : baseRepCompare;
+  const pendingShown = s => includePending && s.status === _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending && passesRenderGate(s) && isWithinWindow(s, cutoffMs) && !(0, _noteHold.isNoteHeld)(s._id);
 
   // 0. Headline DENOMINATORS — "how many headlines did Mera read for this
   //    scope". Counted over the RAW pool inside the publication window, with no
@@ -529,7 +542,7 @@ readSnapshot) {
   // 1. Visible pool (note-gated + render gate + FEED_WINDOW_MS). A muted
   //    publication's rows leave here, not at each surface: its purge waits for
   //    the Undo toast and dies with the app, so rows can outlive the mute.
-  const visible = suggestions.filter(s => isVisible(s, cutoffMs, readSnapshot) && !(0, _publicationTags.isMutedPublication)(s.publication_name, userCtx));
+  const visible = suggestions.filter(s => (isVisible(s, cutoffMs, readSnapshot) || pendingShown(s)) && !(0, _publicationTags.isMutedPublication)(s.publication_name, userCtx));
   if (visible.length === 0) {
     return {
       rows: sortRows(emptyFactRows(new Set(), snapshots, nowMs, lastProcessingRunFinishedAt), snapshots)
