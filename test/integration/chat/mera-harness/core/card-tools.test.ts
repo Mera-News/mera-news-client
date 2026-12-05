@@ -157,7 +157,8 @@ describe('answering a waiting card', () => {
     expect(stateOf(requests[0])).toContain('A card is waiting for the user: "Mute The Hindu"');
     expect(port.applyProposal).toHaveBeenCalledTimes(1);
     expect(requests[1].systemPrompt.includes('FEED TUNING BODY')).toBe(true);
-    expect(stateOf(requests[1])).toContain('You applied the waiting card this turn');
+    // The card's own words, so the closing sentence is about this card.
+    expect(stateOf(requests[1])).toContain('You applied the waiting card ("Mute The Hindu") this turn');
     // The apply went through, so "I have muted" is true and is not re-asked.
     expect(out.replyRetries).toBe(0);
     expect(out.reply).toBe('I have muted The Hindu.');

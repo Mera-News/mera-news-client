@@ -13,6 +13,7 @@ it.each([
   "Mera's reference text does not contain instructions on how to delete your account.",
   'Answer from Known Facts in the context block. No tool needed.',
   'Saved under location: neighborhood/area, city, and country.',
+  'Okay, mostly the older road bridges. Where are you originally from?',
 ])('%s leaks', (text) => expect(leaksInternals(text)).toBe(true));
 
 it.each([

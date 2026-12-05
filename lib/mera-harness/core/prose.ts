@@ -367,6 +367,10 @@ const FACT_INTERNALS = new RegExp(
     '|\\breference text\\b|\\bcontext block\\b|\\bknown facts\\b|\\bno tool needed\\b' +
     '|neighborhood/area|job role and industry|role, employer, and field|teams \\+ sport' +
     '|second home or frequent location|age group, school, interests' +
+    // The voice rule's own examples, written as the reply on a turn with
+    // nothing to say (after an apply, after a "no").
+    '|older road bridges\\. where are you (?:originally from|from originally)' +
+    '|already got that one\\. portuguese national team' +
   ')',
   'im',
 );

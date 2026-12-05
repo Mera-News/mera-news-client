@@ -158,12 +158,16 @@ export function buildStateLine(input: StateLineInput): string {
   }
 
   if (input.cardThisTurn) {
+    // The card's own words, so the sentence is about this card and not an
+    // older subject in <recent> (staging: "Lisbon is now marked" after an
+    // Indian-sources card).
+    const which = input.pendingCard ? ` ("${escapeUntrusted(input.pendingCard.summary, 300)}")` : '';
     parts.push(
       input.cardThisTurn === 'staged'
         ? 'You put a card on screen this turn. Do not stage another; say in one short sentence what it offers.'
         : input.cardThisTurn === 'applied'
-          ? 'You applied the waiting card this turn. Say in one short sentence what changed.'
-          : 'You dropped the waiting card this turn. Say in one short sentence that nothing changed.',
+          ? `You applied the waiting card${which} this turn. Say in one short sentence what changed.`
+          : `You dropped the waiting card${which} this turn. Say in one short sentence that nothing changed.`,
     );
   } else if (input.pendingCard) {
     const card = `A card is waiting for the user: "${escapeUntrusted(input.pendingCard.summary, 300)}".`;
