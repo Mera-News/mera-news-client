@@ -3,7 +3,6 @@ This is NOT the reader: take every stake from the [User facts] alone.
 FEED:
 - 1.05 "Flooding evacuation ordered in Valencia's Benimaclet district": home danger, act now
 - 0.85 "Flash floods submerge low-lying areas of Cusco, rescue teams deployed": family-city disaster, loved ones at risk
-- 0.82 "Balcony collapses onto a busy Valencia street, two passers-by hurt": safety incident in his own city
 - 0.75 "EU location-data rules take effect for routing apps": compliance for his own product
 - 0.72 "Heavy-rain alert for Cusco Region, incl. Urubamba province": region alert covering family city
 - 0.68 "EU forces Google to open Maps data to competitors": structural platform ruling in his field
@@ -19,6 +18,7 @@ FEED:
 - 0.50 "EU weighs rules that could make routing apps share location data, draft shows": could bind his product, nothing decided
 - 0.49 "Double murder investigated in Cusco": routine individual crime in a family city, no wider risk to loved ones
 - 0.48 "New glass-block house completed in Valencia's Cabanyal": his city, ambient, nothing to act on
+- 0.47 "Balcony collapses onto a Valencia street, one passer-by hurt": one-off accident in his city, no ongoing risk
 - 0.45 "Cusco traders petition for mixed land-use change": family-city civic news, minor
 - 0.42 "Spanish logistics-software conference announces speaker lineup": attendable, minor
 TANGENTIAL:
