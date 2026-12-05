@@ -363,6 +363,22 @@ describe('buildFactRows visibility', () => {
     expect(shown).not.toContain('pending');
   });
 
+  it('with includeReasonPending, a scored row shows before its note, and a noted member fronts its story', () => {
+    const shared = [{ clusterId: 'c1', stableClusterId: null, confidence: 1 }] as ForYouSuggestion['clusters'];
+    const topic = { matchedTopics: [{ topicId: 't1', text: 'x' }] };
+    const pending = sugg({ _id: 'pending', ...topic, status: ArticleSuggestionStatus.ReasonPending, reason: '' });
+    const lowPending = sugg({ _id: 'low', ...topic, status: ArticleSuggestionStatus.ReasonPending, reason: '', relevance: 0.2 });
+    const copyPending = sugg({ _id: 'copy-pending', ...topic, clusters: shared, status: ArticleSuggestionStatus.ReasonPending, reason: '', relevance: 0.9 });
+    const copyNoted = sugg({ _id: 'copy-noted', ...topic, clusters: shared, relevance: 0.6 });
+    const unscored = sugg({ _id: 'unscored', ...topic, status: ArticleSuggestionStatus.Unscored, reason: '' });
+    const { rows } = buildFactRows(
+      [pending, lowPending, copyPending, copyNoted, unscored], snap, new Set(), NOW,
+      DEFAULT_HARNESS_CONFIG, null, null, undefined, { includeReasonPending: true },
+    );
+    const shown = rows.flatMap((r) => r.groups.map((g) => g.data._id)).sort();
+    expect(shown).toEqual(['copy-noted', 'pending']);
+  });
+
   it('a reasonSkipped row (complete, empty reason) renders immediately', () => {
     const skipped = sugg({
       _id: 'skip',

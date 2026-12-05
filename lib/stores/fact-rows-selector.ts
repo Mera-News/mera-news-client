@@ -92,6 +92,7 @@ import { type UserGeoLanguageContext } from '@/lib/algorithms/geo-language-prior
 import { isMutedPublication } from '@/lib/feed-ordering/publication-tags';
 import { makeRepCompare } from '@/lib/algorithms/representative-compare';
 import { isReadStory, type ReadSnapshot } from '@/lib/feed-ordering/read-snapshot';
+import { isNoteHeld } from '@/lib/feed-ordering/note-hold';
 import type { ForYouSuggestion } from './for-you-store';
 
 /**
@@ -577,10 +578,29 @@ export function buildFactRows(
   lastProcessingRunFinishedAt: number | null = null,
   /** Who has read what, for the 7-day keep. Absent = plain 48h window. */
   readSnapshot?: ReadSnapshot,
+  /** `includeReasonPending`: also show a scored row whose note is still being
+   *  written (render gate and window as `isVisible`, never a row held for its
+   *  own note), so a fact's list fills as soon as rows are scored. Inside a
+   *  story a member with its note still fronts. Default false. */
+  opts: { includeReasonPending?: boolean } = {},
 ): FactRowsResult {
   const cutoffMs = nowMs - FEED_WINDOW_MS;
   const hpMult = config.scoringEngine.HP_MULT;
-  const repCompareForGroups = makeRepCompare(userCtx);
+  const includePending = opts.includeReasonPending === true;
+  const baseRepCompare = makeRepCompare(userCtx);
+  const repCompareForGroups: (a: ReturnType<typeof groupableOf>, b: ReturnType<typeof groupableOf>) => number = includePending
+    ? (a, b) => {
+        const pa = a.s.status === ArticleSuggestionStatus.Complete ? 0 : 1;
+        const pb = b.s.status === ArticleSuggestionStatus.Complete ? 0 : 1;
+        return pa !== pb ? pa - pb : baseRepCompare(a, b);
+      }
+    : baseRepCompare;
+  const pendingShown = (s: ForYouSuggestion) =>
+    includePending &&
+    s.status === ArticleSuggestionStatus.ReasonPending &&
+    passesRenderGate(s) &&
+    isWithinWindow(s, cutoffMs) &&
+    !isNoteHeld(s._id);
 
   // 0. Headline DENOMINATORS — "how many headlines did Mera read for this
   //    scope". Counted over the RAW pool inside the publication window, with no
@@ -631,7 +651,9 @@ export function buildFactRows(
   //    publication's rows leave here, not at each surface: its purge waits for
   //    the Undo toast and dies with the app, so rows can outlive the mute.
   const visible = suggestions.filter(
-    (s) => isVisible(s, cutoffMs, readSnapshot) && !isMutedPublication(s.publication_name, userCtx),
+    (s) =>
+      (isVisible(s, cutoffMs, readSnapshot) || pendingShown(s)) &&
+      !isMutedPublication(s.publication_name, userCtx),
   );
   if (visible.length === 0) {
     return {
