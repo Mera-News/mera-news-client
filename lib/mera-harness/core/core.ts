@@ -351,6 +351,9 @@ export function formatKnownFacts(facts: AgentPersonaFact[]): string {
     .join('\n');
 }
 
+/** The calls that put a change on screen for the user to confirm. */
+const STAGING_TOOLS = new Set(['saveExtractedFacts', 'deleteUserFacts', 'proposeChanges', 'proposeTrack']);
+
 /** A follow card's labels with a word the model wrote twice in a row dropped. */
 function withoutRepeatedWords(card: Record<string, unknown>): Record<string, unknown> {
   if (!Array.isArray(card.options)) return card;
@@ -1382,6 +1385,13 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       // for a route like any other leg that produced none.
       if (index === 0 && !resumedSkill && enforceRoute && call.name !== 'load_skill' && !declared.has(call.name)) {
         leg.toolResults.push({ name: call.name, result: { error: 'Not on this step. Call load_skill.', refused: true } });
+        continue;
+      }
+      // A PLAIN NO STAGES NOTHING: "no" to "replace your role?" came back as a
+      // card adding the new role beside the old one.
+      if (plainAnswer === 'no' && !turn.resolvedChoice && STAGING_TOOLS.has(call.name)) {
+        leg.toolResults.push({ name: call.name, result: { error: 'They said no. Offer nothing; say in one short line that nothing changes.', refused: true } });
+        noOfferIsTheAnswer = true;
         continue;
       }
 
