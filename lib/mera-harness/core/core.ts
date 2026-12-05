@@ -554,6 +554,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   const turn = state.turn;
   let saveAllOptions: string[] | null = null;
   if (params.forcedSkill) turn.pendingChoice = null;
+  /** A chip question was on screen when this message came, answered or not. */
+  const choiceWasWaiting = turn.pendingChoice !== null;
   if (turn.pendingChoice) {
     // EXACT match only, and the chips are the only thing that can consume a
     // pending choice. Anything else is a new turn, and the stale choice is
@@ -581,8 +583,10 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       const texts = turn.pendingChoice.options.map((o) => o.text);
       if (isFactPickChoice(texts) && userMessage.trim() === joinFactPick(texts)) {
         saveAllOptions = texts;
-        turn.pendingChoice = null;
       }
+      // No chip answered: the choice is stale, as said above. Kept, its
+      // question went back as `lastQuestion` on every later turn.
+      turn.pendingChoice = null;
     }
   }
   // A PLAIN YES to the last question continues that question's subject, the
@@ -609,7 +613,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   const scriptedAsked = turn.scriptedAsked === true;
   turn.scriptedAsked = false;
   const cardIsNewest =
-    pendingCard !== null && !impactAsked && !scriptedAsked && (turn.pendingChoice === null || cardTurn > (turn.choiceTurn ?? 0));
+    pendingCard !== null && !impactAsked && !scriptedAsked && (!choiceWasWaiting || cardTurn > (turn.choiceTurn ?? 0));
   /** The skill a route-leg answer to the card resumes. */
   const cardSkill =
     pendingCard && turn.lastCard && turn.lastCard.proposalId === pendingCard.id
