@@ -71,3 +71,31 @@ it('"keep me updated on that" refers back to a story and gets its card', async (
   const { proposeTrack } = await turn('Keep me updated on that');
   expect(proposeTrack).toHaveBeenCalledTimes(1);
 });
+
+it.each(['yes', 'Thanks'])('"%s" never drops the waiting follow card', async (message) => {
+  const cancelProposal = jest.fn(async () => ({ cancelled: true }));
+  let i = 0;
+  const script = [
+    res({ content: 'Okay.', toolCalls: [tc('cancelProposal', {})] }),
+    res({ content: 'Tick the ones you want on the card above, then tap Follow.' }),
+  ];
+  const deps: AgentDeps = {
+    callModel: async () => script[Math.min(i++, script.length - 1)],
+    tools: {
+      findSimilarFacts: async () => ({ candidates: [] }),
+      lookupPlace: async () => ({ status: 'no_match', query: '' }) as never,
+      saveExtractedFacts: async () => ({ staged: true }),
+      deleteUserFacts: async () => ({ deleted: [] }),
+      proposeTrack: async () => ({ staged: true }),
+      proposeChanges: async () => ({ staged: true }),
+      cancelProposal,
+    },
+    loadSkill: (id) => (id === 'conversation/follow-story' ? 'FOLLOW BODY' : null),
+    skillIds: () => ['conversation/follow-story'],
+  };
+  const state = createAgentState(PERSONA);
+  state.pendingProposal = { id: 'track-1', summary: 'Schiphol Expansion Plans', chooseOne: false, appliable: false, multiSelect: true };
+  state.turn.lastCard = { proposalId: 'track-1', skill: 'conversation/follow-story', turn: 0 };
+  await runAgentTurn({ state, userMessage: message, deps });
+  expect(cancelProposal).not.toHaveBeenCalled();
+});

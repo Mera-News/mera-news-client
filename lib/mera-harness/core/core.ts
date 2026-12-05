@@ -2274,7 +2274,11 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         const run = applying ? deps.tools.applyProposal : deps.tools.cancelProposal;
         const out: Record<string, unknown> = !run || !pendingCard || cardThisTurn !== null
           ? { error: 'No card is waiting.' }
-          : applying && !pendingCard.appliable
+          // Agreement or thanks never drops a card: "yes" and "Thanks" dropped the
+          // waiting follow card, where cancel was its one card tool.
+          : !applying && (isPlainYes(userMessage) || isAcknowledgement(userMessage))
+            ? { error: 'They did not decline. Leave the card; it stays on screen for them to tap.', refused: true }
+            : applying && !pendingCard.appliable
             ? { error: 'Only a tap on the card applies it. Tell them to tap the one they want on the card above.' }
             : await run();
         leg.toolResults.push({ name: call.name, result: out });
