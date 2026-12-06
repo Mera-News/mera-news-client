@@ -104,7 +104,7 @@ function planSizesSentence() {
   if (!plans) return '';
   const less = (0, _readingPlans.planRatio)(plans.individual, plans.starter);
   const more = (0, _readingPlans.planRatio)(plans.professional, plans.individual);
-  return ` Today they are: Individual ${(0, _readingPlans.formatMb)(plans.individual)}, Starter ${(0, _readingPlans.formatMb)(plans.starter)}` + (less ? ` (${less} times less than Individual)` : '') + ` and Professional ${(0, _readingPlans.formatMb)(plans.professional)}` + (more ? ` (${more} times more than Individual)` : '') + '.';
+  return ` Today they are: Individual ${(0, _readingPlans.formatMb)(plans.individual)}, Basic ${(0, _readingPlans.formatMb)(plans.starter)}` + (less ? ` (${less} times less than Individual)` : '') + ` and Professional ${(0, _readingPlans.formatMb)(plans.professional)}` + (more ? ` (${more} times more than Individual)` : '') + '.';
 }
 
 /** Resolves userId from Zustand store (warm) or WatermelonDB (cold). */
