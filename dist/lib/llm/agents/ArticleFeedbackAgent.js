@@ -67,10 +67,12 @@ class ArticleFeedbackAgent {
    *  only when the chat was opened from a Track tap; absent for a plain
    *  thumbs-down feedback chat (then the tool falls back to a minimal subject
    *  built from the target + article title, or refuses if it can't). */
-  trackSubject) {
+  trackSubject, /** The article as the host read it, used only when the device has no suggestion row for it. */
+  article) {
     this.userId = userId;
     this.target = target;
     this.trackSubject = trackSubject;
+    this.article = article;
     this.id = void 0;
     /** Thinking OFF. Measured 2026-10-22 (run-singleshot-corpus, article
      *  fixtures): off kept the pass rate on both Qwen3.8 and Qwen3.6, and article
@@ -153,7 +155,7 @@ class ArticleFeedbackAgent {
    *  something false about where they came from. */
   async loadArticleContext() {
     const ctx = await (0, _articleSuggestionReads.getSuggestionFeedbackContext)(this.target);
-    if (!ctx) return null;
+    if (!ctx) return this.snapshotContext();
     return {
       suggestion: {
         title_en: brandNullable(ctx.suggestion.title_en),
@@ -168,6 +170,29 @@ class ArticleFeedbackAgent {
       linkedFacts: ctx.linkedFacts,
       entities: ctx.entities?.map(entity => (0, _untrustedText.asUntrusted)(entity, entity.length)),
       category: brandNullable(ctx.category)
+    };
+  }
+
+  /** The host's snapshot as an article context: not scored, no topics, facts or entities. */
+  snapshotContext() {
+    const a = this.article;
+    if (!a) return null;
+    return {
+      suggestion: {
+        title_en: brandNullable(a.titleEn ?? null),
+        title_original: brandNullable(a.title),
+        publication_name: brandNullable(a.publicationName ?? null),
+        // The default 500-character cap: a snapshot's description has no row-side cap.
+        description_en: a.description ? (0, _untrustedText.asUntrusted)(a.description) : null,
+        isScored: false,
+        relevance: 0,
+        reason: null,
+        notSuggested: true
+      },
+      matchedTopicTexts: [],
+      linkedFacts: [],
+      entities: [],
+      category: null
     };
   }
 
@@ -204,11 +229,21 @@ class ArticleFeedbackAgent {
     if (!articleId) return null;
     const storeContext = _floatingChatStore.useFloatingChatStore.getState().context;
     const title = storeContext.kind === 'article-suggestion' ? storeContext.articleTitle : undefined;
-    return {
+    const a = this.article;
+    if (!a) return {
       origin: 'suggestion',
       surface: 'detail',
       articleId,
       title: title ?? ''
+    };
+    return {
+      origin: 'suggestion',
+      surface: 'detail',
+      articleId,
+      title: title ?? a.titleEn ?? a.title,
+      pubDate: a.pubDate ?? null,
+      stableClusterId: a.stableClusterId ?? null,
+      publicationName: a.publicationName ?? null
     };
   }
   async buildSystemPrompt(needsToolFormat) {

@@ -51,6 +51,7 @@ Object.defineProperty(exports, "authFetch", {
     return _gatewayFetch.authFetch;
   }
 });
+exports.chatGoesToOwnAiService = chatGoesToOwnAiService;
 exports.cloudBatchComplete = cloudBatchComplete;
 exports.cloudChatStream = cloudChatStream;
 exports.cloudComplete = cloudComplete;
@@ -110,6 +111,11 @@ function transport() {
 /** False when the host brings its own transport: nothing then goes to Mera's gateway. Read at call time. */
 function usesGateway() {
   return (0, _platform.platform)('llm-transport').llmTransport === undefined;
+}
+
+/** True when the host says chat goes to an AI service the person chose. Read at call time. */
+function chatGoesToOwnAiService() {
+  return (0, _platform.platform)('llm-transport').chatGoesToOwnAiService === true;
 }
 
 /** Whether scoring may submit async inference jobs to the active transport. */

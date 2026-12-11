@@ -31,7 +31,7 @@ function createAgentForContext(context, userId, surface, kind = 'cloud') {
       return new _ArticleFeedbackAgent.ArticleFeedbackAgent(userId, {
         articleId: context.articleId,
         suggestionId: context.suggestionId
-      }, context.trackSubject ?? null);
+      }, context.trackSubject ?? null, context.article ?? null);
     case 'follow-story':
       // Article-less "follow a story" chat (Followed-stories FAB). Falling
       // through to the persona agent would be silently wrong: it has no

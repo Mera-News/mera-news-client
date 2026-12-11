@@ -279,6 +279,12 @@ Object.defineProperty(exports, "normalizeTopicText", {
     return _topicCall.normalizeTopicText;
   }
 });
+Object.defineProperty(exports, "ownAiServiceSkill", {
+  enumerable: true,
+  get: function () {
+    return _skillLoader.ownAiServiceSkill;
+  }
+});
 Object.defineProperty(exports, "parseTopics", {
   enumerable: true,
   get: function () {

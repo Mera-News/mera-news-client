@@ -85,6 +85,9 @@ const SUPPRESSION_KINDS = exports.SUPPRESSION_KINDS = ['keyword', 'category', 'e
  *  imported from components/) so the harness stays RN-free; structurally
  *  assignable from a full FeedbackSubject. */
 
+/** An article as a host read it from the news server, for an article chat with no suggestion row
+ *  on the device. Publisher text: the agent brands every field before a prompt sees it. */
+
 /** Serializable article snapshot for a `fact_check_claim` action — the minimal
  *  subset the on-device fact-check runner needs, with field names that map 1:1
  *  onto `enqueueFactCheck`'s parameters so the executor forwards it unchanged.

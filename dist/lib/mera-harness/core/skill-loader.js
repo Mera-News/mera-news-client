@@ -7,6 +7,7 @@ exports.hasSkill = hasSkill;
 exports.isGenericId = isGenericId;
 exports.isRoutableId = isRoutableId;
 exports.loadSkill = loadSkill;
+exports.ownAiServiceSkill = ownAiServiceSkill;
 exports.renderSkillIndex = renderSkillIndex;
 exports.skillIds = skillIds;
 exports.skillIndexRows = skillIndexRows;
@@ -75,6 +76,16 @@ function loadSkill(id) {
   const preamble = _index.PERSONA_SKILLS[genericId] ?? '';
   if (!preamble) return body;
   return `${preamble.trimEnd()}\n\n${body.trimStart()}`;
+}
+
+/**
+ * A loaded skill body for a host whose chat goes to an AI service the person chose: the
+ * about-Mera rule that chat "goes out encrypted" names that service instead. Every other body
+ * comes back unchanged.
+ */
+function ownAiServiceSkill(id, body) {
+  if (id !== 'conversation/about-mera') return body;
+  return body.replace('what the person writes to Mera goes out encrypted for the AI to process,', 'what the person writes to Mera goes to the AI service they chose,');
 }
 /**
  * Groups a USER TURN can route to. Everything else is reachable, just not from

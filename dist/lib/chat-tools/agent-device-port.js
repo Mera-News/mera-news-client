@@ -583,7 +583,10 @@ stop, cards, onTool) {
       }
     },
     tools: stop ? haltable(tools, stop) : tools,
-    loadSkill: _meraHarness.loadSkill,
+    loadSkill: id => {
+      const body = (0, _meraHarness.loadSkill)(id);
+      return body !== null && (0, _cloudComplete.chatGoesToOwnAiService)() ? (0, _meraHarness.ownAiServiceSkill)(id, body) : body;
+    },
     skillIds: _meraHarness.skillIds,
     now: () => Date.now()
   };

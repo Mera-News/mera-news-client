@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.PLAN_SIZES_TOKEN = exports.MERA_EXPLAINER_SECTIONS = void 0;
+exports.PLAN_SIZES_TOKEN = exports.OWN_AI_SERVICE_SECTIONS = exports.MERA_EXPLAINER_SECTIONS = void 0;
 // mera-explainer-content — the reference text the `explainMera` chat tool returns.
 //
 // WHY THIS FILE EXISTS. The onboarding intro invites the user to "ask me how
@@ -193,4 +193,13 @@ There has been no independent third-party security assessment yet.
 Hardening against prompt injection in AI-processed content is ongoing.
 
 Mera is built by a very small team. These gaps are real, they are published rather than waited on until someone catches them, and the honest ask is that you trust Mera to close them, not that you believe they are already closed.`
+});
+
+// ---------------------------------------------------------------------------
+// Chat that goes to an AI service the person chose (the host sets
+// `chatGoesToOwnAiService`): these sections replace the two above that describe
+// chat going encrypted to a confidential model, which is not where it goes then.
+const OWN_AI_SERVICE_SECTIONS = exports.OWN_AI_SERVICE_SECTIONS = Object.freeze({
+  privacy_what_leaves_device: MERA_EXPLAINER_SECTIONS.privacy_what_leaves_device.replace('When you chat with Mera in the cloud, your message and the facts it needs travel encrypted to a confidential AI model, are used for that answer and are then discarded.', "When you chat with Mera, your message and the facts it needs go to the AI service you chose for this pod, under that service's own terms. Mera Labs does not see them.").replace('Ask about encryption for how the chat is protected.', 'Ask where the AI runs for what that service receives.'),
+  encryption_and_inference: `On this pod, all of Mera's AI work runs on the AI service you chose in the pod's settings: ranking your news, writing the reason for each story, making topics from your facts, and this chat. Each request goes from the pod straight to that service, with the message and the facts it needs, and that service's own terms decide what it keeps. No Mera server sits in between, so Mera Labs never sees it, and Mera cannot vouch for how that service handles it. If you want nothing to leave your own hardware, choose an AI service that runs on your own computer. If asked which AI Mera uses, say the AI service chosen in the pod's settings; never guess a model or a company.`
 });
