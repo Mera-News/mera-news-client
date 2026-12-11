@@ -173,7 +173,7 @@ describe('buildBatchScoringUserMessage', () => {
       userContext,
       articles: [{ title: 'A', description: 'B' }, { title: 'C', description: 'D' }],
     });
-    expect(msg).toContain('Return a JSON array of 2 numbers');
+    expect(msg).toContain('Return a JSON array of 2 objects ({"k","s"})');
   });
 
   it('sanitizes title and description (strips <context> tags)', () => {
@@ -186,7 +186,7 @@ describe('buildBatchScoringUserMessage', () => {
 
   it('handles empty articles array', () => {
     const msg = buildBatchScoringUserMessage({ userContext, articles: [] });
-    expect(msg).toContain('Return a JSON array of 0 numbers');
+    expect(msg).toContain('Return a JSON array of 0 objects');
   });
 });
 
