@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { HARNESS_FILES, loadHarness } from '@/lib/harnesses';
 import { ON_DEVICE_HARNESS, resolveSlots } from '@/lib/harnesses/slots';
-import { buildRouterPrompt, factRemovedPrompt, loadSkill } from '@/lib/mera-harness';
+import { buildRouterPrompt, factRemovedPrompt, loadSkill, ownAiServiceSkill } from '@/lib/mera-harness';
 import { meraIdentity, meraRouteIdentity } from '@/lib/mera-harness/core/identity';
 import { brandRule, voiceRules } from '@/lib/mera-harness/core/router-prompt';
 import { PERSONA_SKILLS, PERSONA_SKILL_IDS } from '@/lib/mera-harness/skills/index.generated';
@@ -27,7 +27,7 @@ import { PLAN_SYSTEM_PROMPT } from '@/lib/news-harness/optimisation-plan/prompt'
 import { SYNTHESIS_SYSTEM } from '@/lib/news-harness/fact-check/synthesis-prompt';
 import { SUBSCRIPTION_READ_SYSTEM_PROMPT } from '@/lib/news-harness/subscription-read/prompt';
 import { READINESS_PING_PROMPT, READINESS_PING_SYSTEM } from '@/lib/news-harness/readiness-ping/prompt';
-import { MERA_EXPLAINER_SECTIONS, PLAN_SIZES_TOKEN } from '@/lib/news-harness/prompts/mera-explainer-content';
+import { MERA_EXPLAINER_SECTIONS, OWN_AI_SERVICE_SECTIONS, PLAN_SIZES_TOKEN } from '@/lib/news-harness/prompts/mera-explainer-content';
 import {
   REQUIRED_TOOL_REASK,
   renderToolsBlock,
@@ -140,6 +140,7 @@ function cloudProducers(): Record<string, Producer> {
   };
   for (const [name, value] of Object.entries(strays)) p[`const:${name}`] = () => value;
   for (const [id, text] of Object.entries(MERA_EXPLAINER_SECTIONS)) p[`explainer:${id}`] = () => text;
+  for (const [id, text] of Object.entries(OWN_AI_SERVICE_SECTIONS)) p[`explainer:own-ai-service/${id}`] = () => text;
   for (const format of TOOL_FORMATS) {
     for (const choice of ['auto', 'required'] as const) p[`toolsBlock:${format}/${choice}`] = () => renderToolsBlock(TOOLS, choice, format);
     p[`toolMessages:${format}`] = () => toTextToolMessages(TOOL_CONVERSATION, TOOLS, 'auto', format);
@@ -231,6 +232,8 @@ function cloudProducers(): Record<string, Producer> {
     p[`skillBody:${id}`] = () => PERSONA_SKILLS[id];
     p[`skillLoaded:${id}`] = () => loadSkill(id);
   }
+  p['skillLoaded:own-ai-service/conversation/about-mera'] = () =>
+    ownAiServiceSkill('conversation/about-mera', loadSkill('conversation/about-mera') ?? '');
   for (const surface of ['ONBOARDING', 'CONFIG'] as const)
     for (const languageName of langs)
       for (const webSearch of bools)

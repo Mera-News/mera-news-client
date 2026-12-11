@@ -63,6 +63,11 @@ export function usesGateway(): boolean {
   return platform('llm-transport').llmTransport === undefined;
 }
 
+/** True when the host says chat goes to an AI service the person chose. Read at call time. */
+export function chatGoesToOwnAiService(): boolean {
+  return platform('llm-transport').chatGoesToOwnAiService === true;
+}
+
 /** Whether scoring may submit async inference jobs to the active transport. */
 export function transportServesJobs(): boolean {
   return transport().asyncJobs !== false;

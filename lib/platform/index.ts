@@ -246,6 +246,12 @@ export interface PlatformHost {
    * any prompt module loads. One per process; a host that serves several models leaves it out.
    */
   harness?: HostHarness;
+  /**
+   * True when chat goes to an AI service the person chose (their own transport, no confidential
+   * model behind Mera's gateway). Chat's answers about privacy then say so instead of describing
+   * encrypted cloud chat. Left out, false. Read at every call.
+   */
+  chatGoesToOwnAiService?: boolean;
 
   /**
    * Present only while a phone is paired to a pod. Every registered writer (lib/sync/commands) then

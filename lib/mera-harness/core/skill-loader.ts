@@ -75,6 +75,19 @@ export function loadSkill(id: string): string | null {
   return `${preamble.trimEnd()}\n\n${body.trimStart()}`;
 }
 
+/**
+ * A loaded skill body for a host whose chat goes to an AI service the person chose: the
+ * about-Mera rule that chat "goes out encrypted" names that service instead. Every other body
+ * comes back unchanged.
+ */
+export function ownAiServiceSkill(id: string, body: string): string {
+  if (id !== 'conversation/about-mera') return body;
+  return body.replace(
+    'what the person writes to Mera goes out encrypted for the AI to process,',
+    'what the person writes to Mera goes to the AI service they chose,',
+  );
+}
+
 export interface SkillIndexRow {
   id: SkillId;
   when: readonly string[];
