@@ -46,6 +46,7 @@ export function createAgentForContext(
         userId,
         { articleId: context.articleId, suggestionId: context.suggestionId },
         context.trackSubject ?? null,
+        context.article ?? null,
       );
 
     case 'follow-story':

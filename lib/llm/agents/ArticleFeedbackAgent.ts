@@ -50,6 +50,7 @@ import {
 } from '../../news-harness/core/proposals';
 import type {
   ActiveSuppressionView,
+  ArticleSnapshot,
   FactCheckSubject,
   SuggestionFeedbackContext,
   TrackFeedbackSubject,
@@ -96,6 +97,8 @@ export class ArticleFeedbackAgent implements IAgent {
      *  thumbs-down feedback chat (then the tool falls back to a minimal subject
      *  built from the target + article title, or refuses if it can't). */
     private readonly trackSubject?: TrackFeedbackSubject | null,
+    /** The article as the host read it, used only when the device has no suggestion row for it. */
+    private readonly article?: ArticleSnapshot | null,
   ) {
     this.id = `article-feedback-${target.suggestionId ?? target.articleId}`;
   }
@@ -170,7 +173,7 @@ export class ArticleFeedbackAgent implements IAgent {
    *  something false about where they came from. */
   private async loadArticleContext(): Promise<SuggestionFeedbackContext | null> {
     const ctx = await getSuggestionFeedbackContext(this.target);
-    if (!ctx) return null;
+    if (!ctx) return this.snapshotContext();
     return {
       suggestion: {
         title_en: brandNullable(ctx.suggestion.title_en),
@@ -185,6 +188,29 @@ export class ArticleFeedbackAgent implements IAgent {
       linkedFacts: ctx.linkedFacts,
       entities: ctx.entities?.map((entity) => asUntrusted(entity, entity.length)),
       category: brandNullable(ctx.category),
+    };
+  }
+
+  /** The host's snapshot as an article context: not scored, no topics, facts or entities. */
+  private snapshotContext(): SuggestionFeedbackContext | null {
+    const a = this.article;
+    if (!a) return null;
+    return {
+      suggestion: {
+        title_en: brandNullable(a.titleEn ?? null),
+        title_original: brandNullable(a.title),
+        publication_name: brandNullable(a.publicationName ?? null),
+        // The default 500-character cap: a snapshot's description has no row-side cap.
+        description_en: a.description ? asUntrusted(a.description) : null,
+        isScored: false,
+        relevance: 0,
+        reason: null,
+        notSuggested: true,
+      },
+      matchedTopicTexts: [],
+      linkedFacts: [],
+      entities: [],
+      category: null,
     };
   }
 
@@ -224,7 +250,17 @@ export class ArticleFeedbackAgent implements IAgent {
     const storeContext = useFloatingChatStore.getState().context;
     const title =
       storeContext.kind === 'article-suggestion' ? storeContext.articleTitle : undefined;
-    return { origin: 'suggestion', surface: 'detail', articleId, title: title ?? '' };
+    const a = this.article;
+    if (!a) return { origin: 'suggestion', surface: 'detail', articleId, title: title ?? '' };
+    return {
+      origin: 'suggestion',
+      surface: 'detail',
+      articleId,
+      title: title ?? a.titleEn ?? a.title,
+      pubDate: a.pubDate ?? null,
+      stableClusterId: a.stableClusterId ?? null,
+      publicationName: a.publicationName ?? null,
+    };
   }
 
   // --- IAgent: system prompt (static — cacheable by KV cache) ---
