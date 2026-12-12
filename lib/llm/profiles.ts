@@ -53,6 +53,9 @@ export const CHAT_MODELS: ProfileId[] = ['near/qwen3.6-35b-a3b', 'redpill/qwen3.
  */
 export const SCORING_MODELS: ProfileId[] = ['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b', 'redpill/qwen3.8-27b', 'redpill/gemma-4-31b'];
 
+/** Browser page translation: NEAR only (routeLane drops any other provider here), best translator first. */
+export const TRANSLATE_MODELS: ProfileId[] = ['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b'];
+
 /** The gateway's seed ranking, used whenever /v1/routing has not answered. Mirrors
  *  mera-inference-gateway src/routing/profiles.ts. */
 export const DEFAULT_TABLE: Record<Lane, ProfileId[]> = {
@@ -61,6 +64,7 @@ export const DEFAULT_TABLE: Record<Lane, ProfileId[]> = {
   scoring: SCORING_MODELS,
   topics: SCORING_MODELS,
   background: SCORING_MODELS,
+  translate: TRANSLATE_MODELS,
 };
 
 /**
