@@ -1,8 +1,8 @@
 import { normPublicationName } from '@/lib/algorithms/geo-language-priority';
 import { FORBIDDEN_SETTING_KEYS } from '@/lib/backup/allowlist';
 import {
-  BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_KEPT_SITES_KEY, BROWSER_RESUME_KEY,
-  containerFor, parseCookieMode, parseGpc, parseProtections, parseCookieSiteModes, parseKeptSites, parseResume, reconcile, settleProvisional,
+  BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_KEPT_SITES_KEY, BROWSER_RESUME_KEY, BROWSER_TRANSLATION_MODE_KEY,
+  containerFor, parseBrowserTranslationMode, parseCookieMode, parseGpc, parseProtections, parseCookieSiteModes, parseKeptSites, parseResume, reconcile, settleProvisional,
 } from '@/lib/browser/site-keep';
 
 const star = (...n: string[]) => new Set(n);
@@ -93,8 +93,14 @@ describe('site keep rule', () => {
     });
   });
 
-  it('keeps all six settings off backups', () => {
-    for (const k of [BROWSER_KEPT_SITES_KEY, BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_RESUME_KEY]) {
+  it('reads the translation mode, null when never set or unreadable', () => {
+    expect(parseBrowserTranslationMode('device')).toBe('device');
+    expect(parseBrowserTranslationMode('cloud')).toBe('cloud');
+    for (const raw of [null, undefined, '', 'Cloud', 'on', 1]) expect(parseBrowserTranslationMode(raw)).toBeNull();
+  });
+
+  it('keeps all seven settings off backups', () => {
+    for (const k of [BROWSER_KEPT_SITES_KEY, BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_RESUME_KEY, BROWSER_TRANSLATION_MODE_KEY]) {
       expect(FORBIDDEN_SETTING_KEYS[k]).toBeTruthy();
     }
   });
