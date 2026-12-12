@@ -36,12 +36,18 @@ describe('profiles and the default table', () => {
     expect(DEFAULT_HARNESS_CONFIG.articlePipeline.model).toBe(PROFILES[SCORING_MODELS[0]].model);
   });
 
-  it('gives chat lanes 30s to a first token, translate 20s and the rest 120s', () => {
+  it('gives chat lanes 30s to a first token and the rest 120s', () => {
     for (const p of Object.values(PROFILES)) {
       expect(firstTokenDeadlineMs(p, 'chat-tools')).toBe(30_000);
       expect(firstTokenDeadlineMs(p, 'chat-single')).toBe(30_000);
       expect(firstTokenDeadlineMs(p, 'scoring')).toBe(120_000);
-      expect(firstTokenDeadlineMs(p, 'translate')).toBe(20_000);
+    }
+  });
+
+  it("gives translate a deadline past the browser's 20s batch abort, so the abort wins and marks no profile, and inside the native 60s reply window", () => {
+    for (const p of Object.values(PROFILES)) {
+      expect(firstTokenDeadlineMs(p, 'translate')).toBeGreaterThan(20_000);
+      expect(firstTokenDeadlineMs(p, 'translate')).toBeLessThan(60_000);
     }
   });
 });
