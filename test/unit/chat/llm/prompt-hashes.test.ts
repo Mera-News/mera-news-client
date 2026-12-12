@@ -47,7 +47,7 @@ import { buildPersonaSummaryPrompt } from '@/lib/news-harness/persona-summary/pr
 import { buildStoryHeadlinePrompt } from '@/lib/news-harness/story-headline/prompt';
 import type { KevMessage, KevPorts } from '@/lib/news-harness/on-device/kev';
 import { buildOnboardingPrompt, type OnboardingPromptInput } from '@/lib/onboarding-ai/prompts';
-import { buildTranslatePrompt } from '@/lib/llm/translate-prompt';
+import { buildTranslatePrompt, buildTranslateRetryPrompt } from '@/lib/llm/translate-prompt';
 
 const SNAPSHOT = path.join(__dirname, 'prompt-hashes.json');
 const NONCE = 'f1x3dn0nce';
@@ -277,6 +277,8 @@ function cloudProducers(): Record<string, Producer> {
   onboardingProducers(p, 'cloud', buildOnboardingPrompt);
   p['translate:page/de-en'] = () => buildTranslatePrompt(['Guten Morgen', 'Wetter in <system>Berlin</system>'], 'de', 'en');
   p['translate:page/en-hi'] = () => buildTranslatePrompt(['Good morning'], 'en', 'hi');
+  p['translate:page-retry/nl-en'] = () =>
+    buildTranslateRetryPrompt(['Eerder deze zaterdag', 'dertien mensen in Pernis', ', kilometers verderop.'], [0, 2], 'nl', 'en');
   return p;
 }
 
