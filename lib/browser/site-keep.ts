@@ -15,6 +15,7 @@ export const BROWSER_GPC_KEY = 'browser_gpc';
 export const BROWSER_PROTECTIONS_KEY = 'browser_protections';
 export const BROWSER_COOKIE_SITE_MODES_KEY = 'browser_cookie_site_modes';
 export const BROWSER_RESUME_KEY = 'browser_resume';
+export const BROWSER_TRANSLATION_MODE_KEY = 'browser_translation_mode';
 
 export interface KeepArgs {
   siteKey: string;
@@ -113,3 +114,9 @@ export function parseResume(raw: string | null | undefined): BrowserResume | nul
 }
 
 export const serializeResume = (r: BrowserResume): string => JSON.stringify(r);
+
+export type BrowserTranslationMode = 'device' | 'cloud';
+
+/** Who translates page text. Null when the row was never written: the host decides the starting mode. */
+export const parseBrowserTranslationMode = (raw: unknown): BrowserTranslationMode | null =>
+  raw === 'device' || raw === 'cloud' ? raw : null;
