@@ -127,3 +127,34 @@ it('routes on the scoring chain, before and after the gateway reorders scoring',
   expect(ids('translate')).toEqual(['redpill/qwen3.8-27b', 'near/qwen3.8-27b']);
   expect(ids('translate')).toEqual(ids('scoring'));
 });
+
+describe('the follow-up for lost pieces', () => {
+  const PIECES = ['Eerder deze zaterdag waren', 'dertien mensen in Pernis', ', kilometers verderop. Na een paar uur vertrok het merendeel van de groep weer.'];
+  const FIRST = { 0: 'Earlier this Saturday,', 1: 'thirteen people in Pernis' };
+  const translateNl = (signal = new AbortController().signal) => translatePageCloud(PIECES, 'nl', 'en', { signal });
+
+  it('asks again for a dropped piece, with its neighbours, and fills it', async () => {
+    server.use(...mockGateway((call) =>
+      JSON.stringify(call.index === 0 ? FIRST : { 2: { text: ', kilometres away. After a few hours most of the group left again.' } })));
+    expect(await run(translateNl())).toEqual([...Object.values(FIRST), ', kilometres away. After a few hours most of the group left again.']);
+    const calls = gatewayCalls('chat');
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(calls[1].messages[1].content)).toEqual({ 2: { before: PIECES[1], text: PIECES[2], after: '' } });
+  });
+
+  it('sends no follow-up once the caller aborted', async () => {
+    const controller = new AbortController();
+    server.use(...mockGateway((call) => {
+      if (call.index === 0) setTimeout(() => controller.abort(), 300);
+      return JSON.stringify(call.index === 0 ? FIRST : { 2: 'too late' });
+    }));
+    expect(await run(translateNl(controller.signal))).toEqual([...Object.values(FIRST), null]);
+    expect(gatewayCalls('chat')).toHaveLength(1);
+  });
+
+  it('a follow-up that fails too leaves the piece null and does not throw', async () => {
+    server.use(...mockGateway((call) => (call.index === 0 ? JSON.stringify(FIRST) : 'Sorry, I cannot help with that.')));
+    expect(await run(translateNl())).toEqual([...Object.values(FIRST), null]);
+    expect(gatewayCalls('chat')).toHaveLength(2);
+  });
+});

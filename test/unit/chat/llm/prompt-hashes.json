@@ -631,8 +631,9 @@
       "onboarding:clean-fact/Hindi": "bcc20573a9480efa57bec83bde26d12b3a5b45c1aa470586e6ab5fb48cc79309",
       "onboarding:clean-fact/no-place/English": "52d97e7ddab742e0e684a8f731559c96d3e73ba8ed8f7472ace85dd04f6e7f9a",
       "onboarding:clean-fact/no-place/Hindi": "df559df799bd5aa2f63b47d016d36bd6809e204d3d74573bb30285e0738a3dda",
-      "translate:page/de-en": "634c181351dbebd9b18ecdc8c0064ef7007cc1d3ddc0552dafa8f6d4636b351e",
-      "translate:page/en-hi": "72f9fb187dc4036765d5f8aa2b90a247cf4f4ee46d61c64e8a0e21ff82272acf"
+      "translate:page/de-en": "da10f7647ab89ea35c7e92d2d7056f008293feedf80e7d7cf592ba286b2aa3de",
+      "translate:page/en-hi": "a111a56fe8c8c4558f735c5b4db61adcf873f6c2c61a2a04709b5fba8f9db6d4",
+      "translate:page-retry/nl-en": "77effa9a49c4f00de9f669f88a3b9d5f0bc58c7851be283eaa9856921619c4a3"
     },
     "device-base": {
       "const:shared#IDENTITY_LINE": "28325fa59d5d62734e3a12afcd6e62d8e16ef9b1310fdf715e49af4e5cac923a",
