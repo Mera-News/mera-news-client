@@ -633,7 +633,9 @@
       "onboarding:clean-fact/English": "2ac373ad39d5bf865ef31fbc4f7aa3ae00c27024393ebb2ecd774cca13a8897c",
       "onboarding:clean-fact/Hindi": "bcc20573a9480efa57bec83bde26d12b3a5b45c1aa470586e6ab5fb48cc79309",
       "onboarding:clean-fact/no-place/English": "52d97e7ddab742e0e684a8f731559c96d3e73ba8ed8f7472ace85dd04f6e7f9a",
-      "onboarding:clean-fact/no-place/Hindi": "df559df799bd5aa2f63b47d016d36bd6809e204d3d74573bb30285e0738a3dda"
+      "onboarding:clean-fact/no-place/Hindi": "df559df799bd5aa2f63b47d016d36bd6809e204d3d74573bb30285e0738a3dda",
+      "translate:page/de-en": "5f361a40150149e91ebf44a2d364fc2e3526b01f4b9ceb94f49543b04630abc9",
+      "translate:page/en-hi": "967758b89901d6c7489a45d27a988ad70b2e7c88577de6014c9d8e5d7c780b47"
     },
     "device-base": {
       "const:shared#IDENTITY_LINE": "28325fa59d5d62734e3a12afcd6e62d8e16ef9b1310fdf715e49af4e5cac923a",

@@ -15,12 +15,13 @@ describe('profiles and the default table', () => {
   });
 
   it('ranks every lane per the contract, every profile once', () => {
-    // Same lists as mera-inference-gateway src/routing/profiles.ts LANES.
+    // Same lists as mera-inference-gateway src/routing/profiles.ts LANES; translate is client-only (NEAR).
     const chat = ['near/qwen3.6-35b-a3b', 'redpill/qwen3.8-27b', 'redpill/gemma-4-31b', 'near/qwen3.8-27b'];
     const bulk = ['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b', 'redpill/qwen3.8-27b', 'redpill/gemma-4-31b'];
     expect(DEFAULT_TABLE).toEqual({
       'chat-tools': chat, 'chat-single': chat,
       scoring: bulk, topics: bulk, background: bulk,
+      translate: ['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b'],
     });
     for (const lane of LANES) expect(new Set(DEFAULT_TABLE[lane]).size).toBe(DEFAULT_TABLE[lane].length);
   });
@@ -35,11 +36,12 @@ describe('profiles and the default table', () => {
     expect(DEFAULT_HARNESS_CONFIG.articlePipeline.model).toBe(PROFILES[SCORING_MODELS[0]].model);
   });
 
-  it('gives chat lanes 30s to a first token and the rest 120s', () => {
+  it('gives chat lanes 30s to a first token, translate 20s and the rest 120s', () => {
     for (const p of Object.values(PROFILES)) {
       expect(firstTokenDeadlineMs(p, 'chat-tools')).toBe(30_000);
       expect(firstTokenDeadlineMs(p, 'chat-single')).toBe(30_000);
       expect(firstTokenDeadlineMs(p, 'scoring')).toBe(120_000);
+      expect(firstTokenDeadlineMs(p, 'translate')).toBe(20_000);
     }
   });
 });
