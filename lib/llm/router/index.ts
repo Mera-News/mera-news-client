@@ -10,7 +10,8 @@
 // Mode-aware: in on-device mode the cloud lanes route nothing, except the chat lanes while the
 // reader has chat in the cloud on. assertCloudAllowed stays the backstop at every entry point.
 //
-// Sentry: an absorbed failure is a breadcrumb; a lane whose whole chain failed is ONE error event.
+// Sentry: an absorbed failure is a breadcrumb; a lane whose whole chain failed is ONE error event
+// (the translate lane only leaves a breadcrumb).
 // Stores are required lazily: their modules build collections at import time.
 
 import { useMemo } from 'react';
@@ -136,6 +137,8 @@ export function routeLane(lane: Lane, opts: RouteOptions = {}): Profile[] {
     .map((id) => PROFILES[id])
     // A harness names the lanes its model qualified for; a table listing it elsewhere is ignored.
     .filter((p) => loadHarness(p.harness).lanes.includes(lane))
+    // Page text may go to NEAR's TEE models only, whatever a table lists.
+    .filter((p) => lane !== 'translate' || p.provider === 'near')
     .filter((p) => !opts.batch || servesBatch(p));
 }
 
@@ -178,6 +181,11 @@ export class LaneExhaustedError extends Error {
 
 /** Every profile on `lane` failed: the lane is out, and Sentry gets its one error event. */
 export function reportLaneExhausted(lane: Lane, profile: Profile | null, failureClass: FailureClass): void {
+  // A page that did not translate says so on the page; one event per batch would flood Sentry.
+  if (lane === 'translate') {
+    logger.addBreadcrumb('translate lane exhausted', 'router', { profile: profile?.id ?? 'none', failure_class: failureClass }, 'warning');
+    return;
+  }
   setLaneOutage(lane, { since: Date.now() });
   logger.captureException(new LaneExhaustedError(lane), {
     level: 'error',
