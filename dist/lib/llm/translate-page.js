@@ -76,11 +76,17 @@ function plausible(source, out) {
   return out.length <= source.length * 6 + 40;
 }
 
+/** A long source that came back as itself was left untranslated (a name or a short label may stay). */
+const untranslated = (source, out) => out !== null && out.trim() === source.trim() && source.length >= 20 && source.trim().split(/\s+/).length >= 3;
+const tokensFor = prompt => Math.min(MAX_TOKENS, Math.max(MIN_TOKENS, prompt.length));
+
 /**
  * Translates page text nodes from `source` to `target`, one result per input: the translation, or
  * null to keep the original. Throws CloudTranslateError only when not one node came back:
  * 'offline' (no network, or the readiness ping failed; no call is made), 'busy' (throttled),
- * else 'failed'. An abort of `opts.signal` is 'failed' with the abort as its cause.
+ * else 'failed'. An abort of `opts.signal` is 'failed' with the abort as its cause. Keys the first
+ * reply lost or left untranslated get ONE follow-up call with their neighbours as context; a
+ * follow-up that fails leaves them null.
  */
 async function translatePageCloud(texts, source, target, opts) {
   const results = texts.map(() => null);
@@ -111,7 +117,7 @@ async function translatePageCloud(texts, source, target, opts) {
       prompt,
       route: 'translate',
       temperature: 0.2,
-      maxTokens: Math.min(MAX_TOKENS, Math.max(MIN_TOKENS, prompt.length))
+      maxTokens: tokensFor(prompt)
     }, {
       lane: 'interactive',
       signal: opts.signal
@@ -130,7 +136,48 @@ async function translatePageCloud(texts, source, target, opts) {
       translated++;
     }
   }
-  log(translated === 0 ? 'unreadable' : 'ok', translated, reply.length);
-  if (translated === 0) throw new CloudTranslateError('failed');
+  if (translated === 0) {
+    log('unreadable', 0, reply.length);
+    throw new CloudTranslateError('failed');
+  }
+
+  // Pieces of a sentence split around a link come back merged or empty; asked again beside their neighbours, they translate.
+  const lost = head.map((_, i) => i).filter(i => results[i] === null || untranslated(head[i], results[i]));
+  let retried = 0;
+  if (lost.length > 0 && !opts.signal.aborted) {
+    try {
+      const again = (0, _translatePrompt.buildTranslateRetryPrompt)(head, lost, source, target);
+      const reply2 = await (0, _cloudComplete.cloudComplete)({
+        systemPrompt: again.system,
+        prompt: again.prompt,
+        route: 'translate',
+        temperature: 0.2,
+        maxTokens: tokensFor(again.prompt)
+      }, {
+        lane: 'interactive',
+        signal: opts.signal
+      });
+      for (const [i, raw] of readKeyed(reply2)) {
+        // The model sometimes echoes the {"text": ...} shape back.
+        const value = raw !== null && typeof raw === 'object' ? raw.text : raw;
+        if (!lost.includes(i) || !plausible(head[i], value) || results[i] !== null && untranslated(head[i], value)) continue;
+        if (results[i] === null) translated++;
+        results[i] = value;
+        retried++;
+      }
+    } catch {
+      // The first reply stands.
+    }
+  }
+  _logger.default.info('[translate-page] batch', {
+    items: texts.length,
+    sent: n,
+    outcome: 'ok',
+    translated,
+    retried: lost.length,
+    recovered: retried,
+    length: reply.length,
+    ms: Date.now() - started
+  });
   return results;
 }

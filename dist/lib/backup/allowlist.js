@@ -150,6 +150,7 @@ const FORBIDDEN_SETTING_KEYS = exports.FORBIDDEN_SETTING_KEYS = {
   browser_cookie_site_modes: 'Browsing data stays on this phone: per-site cookie choices name sites the reader visited.',
   browser_resume: 'Browsing data stays on this phone: a pending page to reopen is never backed up.',
   browser_translation_mode: 'Browsing data stays on this phone: who translates pages is a choice for this phone.',
+  browser_translation_default_v2: 'Browsing data stays on this phone: the one-time move to cloud translation ran here, and pairing must not run it again.',
   translation_models_bulk: 'Language downloads stay on this phone: the Download all choice is never backed up.',
   translation_cache_wiped_v2: 'Marks the one-time wipe of THIS device\'s translation cache; a restored mark would skip it on another.',
   [_types.RESTORE_IN_PROGRESS_KEY]: 'Torn-restore marker for THIS device. Backing it up would restore a permanent "a restore is in progress" state onto the next device.'
