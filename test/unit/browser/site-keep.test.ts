@@ -1,5 +1,6 @@
 import { normPublicationName } from '@/lib/algorithms/geo-language-priority';
 import { FORBIDDEN_SETTING_KEYS } from '@/lib/backup/allowlist';
+import { PAIRING_KEEP_SETTING_KEYS } from '@/lib/sync/tables';
 import {
   BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_KEPT_SITES_KEY, BROWSER_RESUME_KEY, BROWSER_TRANSLATION_MODE_KEY,
   containerFor, parseBrowserTranslationMode, parseCookieMode, parseGpc, parseProtections, parseCookieSiteModes, parseKeptSites, parseResume, reconcile, settleProvisional,
@@ -99,9 +100,11 @@ describe('site keep rule', () => {
     for (const raw of [null, undefined, '', 'Cloud', 'on', 1]) expect(parseBrowserTranslationMode(raw)).toBeNull();
   });
 
-  it('keeps all seven settings off backups', () => {
-    for (const k of [BROWSER_KEPT_SITES_KEY, BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_RESUME_KEY, BROWSER_TRANSLATION_MODE_KEY]) {
+  it('keeps all seven settings and the app\'s cloud-default marker off backups', () => {
+    for (const k of [BROWSER_KEPT_SITES_KEY, BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_RESUME_KEY, BROWSER_TRANSLATION_MODE_KEY, 'browser_translation_default_v2']) {
       expect(FORBIDDEN_SETTING_KEYS[k]).toBeTruthy();
+      // A pairing wipe keeps them, so it never re-runs the cloud default on a reader who chose the phone.
+      expect(PAIRING_KEEP_SETTING_KEYS).toContain(k);
     }
   });
 });
