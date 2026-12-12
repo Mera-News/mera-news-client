@@ -124,21 +124,21 @@ export const isProfileMarked = (id: ProfileId): boolean => isMarked(id, Date.now
 /** The profiles to try for `lane`, healthy first. Empty only when the mode keeps the lane off the cloud. */
 export function routeLane(lane: Lane, opts: RouteOptions = {}): Profile[] {
   if (!laneRoutes(lane)) return [];
-  const entry = table.lanes[lane];
+  // Page text goes to the models that score relevance, in the order the gateway gives scoring.
+  const source: Lane = lane === 'translate' ? 'scoring' : lane;
+  const entry = table.lanes[source];
   const listed = (entry?.profiles ?? []).filter(isProfileId);
   // The table lists only healthy profiles, so a down lane has nothing to try: no attestation and no
   // send, the caller fails as chain-exhausted. refreshRoutingSoon() is how it finds the way back.
   if (entry?.state === 'down' && listed.length === 0) return [];
-  const ranked = listed.length > 0 ? listed : DEFAULT_TABLE[lane];
+  const ranked = listed.length > 0 ? listed : DEFAULT_TABLE[source];
   const now = Date.now();
   const healthy = ranked.filter((id) => !isMarked(id, now));
   const sick = ranked.filter((id) => isMarked(id, now));
   return [...healthy, ...sick]
     .map((id) => PROFILES[id])
     // A harness names the lanes its model qualified for; a table listing it elsewhere is ignored.
-    .filter((p) => loadHarness(p.harness).lanes.includes(lane))
-    // Page text may go to NEAR's TEE models only, whatever a table lists.
-    .filter((p) => lane !== 'translate' || p.provider === 'near')
+    .filter((p) => loadHarness(p.harness).lanes.includes(source))
     .filter((p) => !opts.batch || servesBatch(p));
 }
 
