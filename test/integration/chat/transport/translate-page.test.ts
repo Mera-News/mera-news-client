@@ -2,7 +2,7 @@
 // What the model saw comes from the mock's decrypted call log.
 import { isCallerAbort } from '@/lib/llm/cloudComplete';
 import { useChatReadiness } from '@/lib/llm/prewarm';
-import { PROFILES, TRANSLATE_MODELS } from '@/lib/llm/profiles';
+import { PROFILES, SCORING_MODELS } from '@/lib/llm/profiles';
 import { applyRoutingTable, isProfileMarked, routeLane } from '@/lib/llm/router';
 import {
   CloudTranslateError,
@@ -31,11 +31,11 @@ afterEach(() => {
   server.events.removeAllListeners();
 });
 
-it('sends a keyed object to the NEAR head and reads every key back', async () => {
+it('sends a keyed object to the scoring head and reads every key back', async () => {
   server.use(...mockGateway(reply(ENGLISH)));
   expect(await run(translate(GERMAN))).toEqual(Object.values(ENGLISH));
   const [call] = gatewayCalls('chat');
-  expect(call.model).toBe(PROFILES[TRANSLATE_MODELS[0]].model);
+  expect(call.model).toBe(PROFILES[SCORING_MODELS[0]].model);
   expect(call.messages[0].content).toContain('from German to English');
   expect(JSON.parse(call.messages[1].content)).toEqual({ 0: GERMAN[0], 1: GERMAN[1], 2: GERMAN[2] });
 });
@@ -85,7 +85,7 @@ it('a caller abort marks no profile, so chat keeps its head', async () => {
   const err = await run(errorOf(translate(GERMAN, controller.signal)), 60_000, 250);
   expect((err as CloudTranslateError).reason).toBe('failed');
   expect(isCallerAbort((err as CloudTranslateError).cause)).toBe(true);
-  for (const id of TRANSLATE_MODELS) expect(isProfileMarked(id)).toBe(false);
+  for (const id of SCORING_MODELS) expect(isProfileMarked(id)).toBe(false);
   expect(routeLane('chat-tools')[0].id).toBe('near/qwen3.6-35b-a3b');
   expect(sentryCalls.exceptions).toHaveLength(0);
 });
@@ -94,7 +94,9 @@ it('an exhausted lane raises no chat outage and no Sentry event', async () => {
   server.use(...mockGateway(respond({ status: 503, body: 'model_unavailable' })));
   const err = await run(errorOf(translate(GERMAN)));
   expect((err as CloudTranslateError).reason).toBe('failed');
-  expect(gatewayCalls('chat').map((c) => c.model)).toEqual(TRANSLATE_MODELS.map((id) => PROFILES[id].model));
+  // The mock attests NEAR only, so the RedPill profiles fail their key fetch before any chat call.
+  expect(gatewayCalls('chat').map((c) => c.model)).toEqual(
+    SCORING_MODELS.filter((id) => PROFILES[id].provider === 'near').map((id) => PROFILES[id].model));
   expect(sentryCalls.exceptions).toHaveLength(0);
   expect(useForYouStore.getState().laneOutage).toEqual({});
 });
@@ -114,7 +116,14 @@ it('sends only the head that fits the caps', async () => {
   expect(Object.keys(JSON.parse(gatewayCalls('chat')[1].messages[1].content) as object)).toEqual(['0', '1']);
 });
 
-it('routes NEAR profiles only, whatever the table lists', () => {
-  applyRoutingTable({ version: 7, lanes: { translate: { state: 'ok', profiles: ['redpill/qwen3.8-27b', 'near/qwen3.8-27b'] } } });
-  expect(routeLane('translate').map((p) => p.id)).toEqual(['near/qwen3.8-27b']);
+it('routes on the scoring chain, before and after the gateway reorders scoring', () => {
+  const ids = (lane: 'translate' | 'scoring') => routeLane(lane).map((p) => p.id);
+  expect(ids('translate')).toEqual(ids('scoring'));
+  expect(ids('translate')).toEqual(SCORING_MODELS);
+  applyRoutingTable({ version: 7, lanes: {
+    scoring: { state: 'ok', profiles: ['redpill/qwen3.8-27b', 'near/qwen3.8-27b'] },
+    translate: { state: 'ok', profiles: ['near/qwen3.6-35b-a3b'] },
+  } });
+  expect(ids('translate')).toEqual(['redpill/qwen3.8-27b', 'near/qwen3.8-27b']);
+  expect(ids('translate')).toEqual(ids('scoring'));
 });
