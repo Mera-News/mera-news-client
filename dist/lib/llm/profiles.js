@@ -52,7 +52,9 @@ const DEFAULT_TABLE = exports.DEFAULT_TABLE = {
   'chat-single': CHAT_MODELS,
   scoring: SCORING_MODELS,
   topics: SCORING_MODELS,
-  background: SCORING_MODELS
+  background: SCORING_MODELS,
+  // routeLane serves translate from scoring's entry; listed so the table covers every lane.
+  translate: SCORING_MODELS
 };
 
 /**

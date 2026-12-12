@@ -58,7 +58,8 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 // Mode-aware: in on-device mode the cloud lanes route nothing, except the chat lanes while the
 // reader has chat in the cloud on. assertCloudAllowed stays the backstop at every entry point.
 //
-// Sentry: an absorbed failure is a breadcrumb; a lane whose whole chain failed is ONE error event.
+// Sentry: an absorbed failure is a breadcrumb; a lane whose whole chain failed is ONE error event
+// (the translate lane only leaves a breadcrumb).
 // Stores are required lazily: their modules build collections at import time.
 
 /** What a model failure was. Everything else (401, 429, offline, a stop, the app leaving) is not one. */
@@ -119,18 +120,20 @@ const isProfileMarked = id => isMarked(id, Date.now());
 exports.isProfileMarked = isProfileMarked;
 function routeLane(lane, opts = {}) {
   if (!laneRoutes(lane)) return [];
-  const entry = table.lanes[lane];
+  // Page text goes to the models that score relevance, in the order the gateway gives scoring.
+  const source = lane === 'translate' ? 'scoring' : lane;
+  const entry = table.lanes[source];
   const listed = (entry?.profiles ?? []).filter(_profiles.isProfileId);
   // The table lists only healthy profiles, so a down lane has nothing to try: no attestation and no
   // send, the caller fails as chain-exhausted. refreshRoutingSoon() is how it finds the way back.
   if (entry?.state === 'down' && listed.length === 0) return [];
-  const ranked = listed.length > 0 ? listed : _profiles.DEFAULT_TABLE[lane];
+  const ranked = listed.length > 0 ? listed : _profiles.DEFAULT_TABLE[source];
   const now = Date.now();
   const healthy = ranked.filter(id => !isMarked(id, now));
   const sick = ranked.filter(id => isMarked(id, now));
   return [...healthy, ...sick].map(id => _profiles.PROFILES[id])
   // A harness names the lanes its model qualified for; a table listing it elsewhere is ignored.
-  .filter(p => (0, _harnesses.loadHarness)(p.harness).lanes.includes(lane)).filter(p => !opts.batch || (0, _profiles.servesBatch)(p));
+  .filter(p => (0, _harnesses.loadHarness)(p.harness).lanes.includes(source)).filter(p => !opts.batch || (0, _profiles.servesBatch)(p));
 }
 function setLaneOutage(lane, info) {
   try {
@@ -173,6 +176,14 @@ class LaneExhaustedError extends Error {
 /** Every profile on `lane` failed: the lane is out, and Sentry gets its one error event. */
 exports.LaneExhaustedError = LaneExhaustedError;
 function reportLaneExhausted(lane, profile, failureClass) {
+  // A page that did not translate says so on the page; one event per batch would flood Sentry.
+  if (lane === 'translate') {
+    _logger.default.addBreadcrumb('translate lane exhausted', 'router', {
+      profile: profile?.id ?? 'none',
+      failure_class: failureClass
+    }, 'warning');
+    return;
+  }
   setLaneOutage(lane, {
     since: Date.now()
   });

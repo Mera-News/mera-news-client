@@ -3,9 +3,9 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.PROTECTION_NAMES = exports.BROWSER_RESUME_KEY = exports.BROWSER_PROTECTIONS_KEY = exports.BROWSER_KEPT_SITES_KEY = exports.BROWSER_GPC_KEY = exports.BROWSER_COOKIE_SITE_MODES_KEY = exports.BROWSER_COOKIE_MODE_KEY = void 0;
+exports.PROTECTION_NAMES = exports.BROWSER_TRANSLATION_MODE_KEY = exports.BROWSER_RESUME_KEY = exports.BROWSER_PROTECTIONS_KEY = exports.BROWSER_KEPT_SITES_KEY = exports.BROWSER_GPC_KEY = exports.BROWSER_COOKIE_SITE_MODES_KEY = exports.BROWSER_COOKIE_MODE_KEY = void 0;
 exports.containerFor = containerFor;
-exports.parseCookieMode = void 0;
+exports.parseCookieMode = exports.parseBrowserTranslationMode = void 0;
 exports.parseCookieSiteModes = parseCookieSiteModes;
 exports.parseGpc = void 0;
 exports.parseKeptSites = parseKeptSites;
@@ -27,6 +27,7 @@ const BROWSER_GPC_KEY = exports.BROWSER_GPC_KEY = 'browser_gpc';
 const BROWSER_PROTECTIONS_KEY = exports.BROWSER_PROTECTIONS_KEY = 'browser_protections';
 const BROWSER_COOKIE_SITE_MODES_KEY = exports.BROWSER_COOKIE_SITE_MODES_KEY = 'browser_cookie_site_modes';
 const BROWSER_RESUME_KEY = exports.BROWSER_RESUME_KEY = 'browser_resume';
+const BROWSER_TRANSLATION_MODE_KEY = exports.BROWSER_TRANSLATION_MODE_KEY = 'browser_translation_mode';
 function containerFor(a) {
   const name = (0, _geoLanguagePriority.normPublicationName)(a.publicationName);
   const known = a.kept[a.siteKey] ?? [];
@@ -123,3 +124,6 @@ function parseResume(raw) {
 }
 const serializeResume = r => JSON.stringify(r);
 exports.serializeResume = serializeResume;
+/** Who translates page text. Null when the row was never written: the host decides the starting mode. */
+const parseBrowserTranslationMode = raw => raw === 'device' || raw === 'cloud' ? raw : null;
+exports.parseBrowserTranslationMode = parseBrowserTranslationMode;
