@@ -3,7 +3,7 @@
 import { isCallerAbort } from '@/lib/llm/cloudComplete';
 import { useChatReadiness } from '@/lib/llm/prewarm';
 import { PROFILES, SCORING_MODELS } from '@/lib/llm/profiles';
-import { applyRoutingTable, isProfileMarked, routeLane } from '@/lib/llm/router';
+import { applyRoutingTable, isProfileMarked, profilesToPreattest, routeLane } from '@/lib/llm/router';
 import {
   CloudTranslateError,
   TRANSLATE_MAX_ITEMS,
@@ -116,16 +116,40 @@ it('sends only the head that fits the caps', async () => {
   expect(Object.keys(JSON.parse(gatewayCalls('chat')[1].messages[1].content) as object)).toEqual(['0', '1']);
 });
 
-it('routes on the scoring chain, before and after the gateway reorders scoring', () => {
+it('leads with the translate-only model, then follows the scoring chain before and after the gateway reorders scoring', () => {
   const ids = (lane: 'translate' | 'scoring') => routeLane(lane).map((p) => p.id);
-  expect(ids('translate')).toEqual(ids('scoring'));
-  expect(ids('translate')).toEqual(SCORING_MODELS);
+  expect(ids('translate')).toEqual(['redpill/qwen4-35b-a3b', ...ids('scoring')]);
+  expect(ids('translate')).toEqual(['redpill/qwen4-35b-a3b', ...SCORING_MODELS]);
   applyRoutingTable({ version: 7, lanes: {
     scoring: { state: 'ok', profiles: ['redpill/qwen3.8-27b', 'near/qwen3.8-27b'] },
     translate: { state: 'ok', profiles: ['near/qwen3.6-35b-a3b'] },
   } });
-  expect(ids('translate')).toEqual(['redpill/qwen3.8-27b', 'near/qwen3.8-27b']);
-  expect(ids('translate')).toEqual(ids('scoring'));
+  expect(ids('translate')).toEqual(['redpill/qwen4-35b-a3b', 'redpill/qwen3.8-27b', 'near/qwen3.8-27b']);
+});
+
+it('keeps the translate-only model out of every other lane, even when the table lists it', () => {
+  applyRoutingTable({ version: 8, lanes: {
+    scoring: { state: 'ok', profiles: ['redpill/qwen4-35b-a3b', 'near/qwen3.8-27b'] },
+    'chat-tools': { state: 'ok', profiles: ['redpill/qwen4-35b-a3b', 'near/qwen3.6-35b-a3b'] },
+  } });
+  expect(routeLane('scoring').map((p) => p.id)).toEqual(['near/qwen3.8-27b']);
+  expect(routeLane('chat-tools').map((p) => p.id)).toEqual(['near/qwen3.6-35b-a3b']);
+  expect(routeLane('translate').map((p) => p.id)).toEqual(['redpill/qwen4-35b-a3b', 'near/qwen3.8-27b']);
+});
+
+it('still offers the translate-only model when the gateway has scoring down', () => {
+  applyRoutingTable({ version: 9, lanes: { scoring: { state: 'down', profiles: [] } } });
+  expect(routeLane('scoring')).toEqual([]);
+  expect(routeLane('translate').map((p) => p.id)).toEqual(['redpill/qwen4-35b-a3b']);
+});
+
+it('attests nothing at launch for page translation alone: the first page fetches its key', () => {
+  expect(profilesToPreattest().map((p) => p.id)).not.toContain('redpill/qwen4-35b-a3b');
+});
+
+it('reads the answer after a reasoning trace the model leaked into its reply', async () => {
+  server.use(...mockGateway(respond(`<think>{"0": "draft"}</think>${JSON.stringify(ENGLISH)}`)));
+  expect(await run(translate(GERMAN))).toEqual(Object.values(ENGLISH));
 });
 
 describe('the follow-up for lost pieces', () => {

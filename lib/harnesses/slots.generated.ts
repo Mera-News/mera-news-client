@@ -331,6 +331,10 @@ export const QWEN3_6_35B_A3B_SLOTS: Record<string, string> = {
 export const QWEN3_8_27B_SLOTS: Record<string, string> = {
 };
 
+/** qwen4-35b-a3b: only the slots whose text differs from its base. */
+export const QWEN4_35B_A3B_SLOTS: Record<string, string> = {
+};
+
 /** Cloud base slot -> the cloud base slots that include it directly: an override of an included slot would not reach them. */
 export const CLOUD_BASE_INCLUDED_BY: Record<string, string[]> = {
   "scoring/cloud-feed-verifier-system-prompt": ["scoring/cloud-v3-note-system-prompt"],
@@ -386,4 +390,5 @@ export const HARNESS_SLOTS: Record<string, Record<string, string>> = {
   "gemma-4-31b": GEMMA_4_31B_SLOTS,
   "qwen3.6-35b-a3b": QWEN3_6_35B_A3B_SLOTS,
   "qwen3.8-27b": QWEN3_8_27B_SLOTS,
+  "qwen4-35b-a3b": QWEN4_35B_A3B_SLOTS,
 };

@@ -166,6 +166,9 @@ export interface AuthFetchOptions {
    *  here: a 5xx comes back as the response, a timeout as the throw. 401, 429 and plain
    *  network errors keep their handling. */
   failFast?: boolean;
+  /** A routed call to a model only one lane uses: a 429 is the router's to answer by moving on,
+   *  so it comes back as the response, with no limiter pause and no retry. */
+  throttleIsModel?: boolean;
 }
 
 /** One chat attempt's handle on the gateway's turn store. */
@@ -457,6 +460,7 @@ export async function authFetch(
       // so chat/complete/batch neither paused the limiter nor retried, while
       // every other gateway caller in the app did pause. The user got
       // `E2EE chat failed: 429` and the device kept re-storming.
+      if (response.status === 429 && options.throttleIsModel) return response;
       if (response.status === 429) {
         const retryAfterMs = retryAfterMsFrom(response.headers);
         gatewayRateLimiter.pauseFor(retryAfterMs);

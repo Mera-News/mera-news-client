@@ -34,6 +34,7 @@ import {
   isProfileId,
   servesBatch,
   PROFILES,
+  TRANSLATE_MODELS,
   type Profile,
   type ProfileId,
   type Provider,
@@ -44,13 +45,14 @@ import { loadHarness } from '../../harnesses';
 export type { Lane } from './lanes';
 export { LANES, CHAT_LANES } from './lanes';
 
-/** What a model failure was. Everything else (401, 429, offline, a stop, the app leaving) is not one. */
+/** What a model failure was. Everything else (401, a 429 on a shared model, offline, a stop, the app leaving) is not one. */
 export type FailureClass =
   | 'attestation' // attestation 5xx, timeout, empty body, or a key that fails verification
   | 'upstream' // the gateway answered 5xx for the model
   | 'model_unavailable' // the gateway's own fast-fail: the profile is down in its table
   | 'empty' // a 2xx with no reply in it
   | 'deadline' // no first token within the harness deadline, or the stream went idle
+  | 'throttled' // a 429 for a translate-only model: no other lane uses it, so it is model evidence there
   | 'unparseable'; // the reply could not be read as what the caller asked for
 
 export type LaneState = 'ok' | 'degraded' | 'down';
@@ -124,21 +126,24 @@ export const isProfileMarked = (id: ProfileId): boolean => isMarked(id, Date.now
 /** The profiles to try for `lane`, healthy first. Empty only when the mode keeps the lane off the cloud. */
 export function routeLane(lane: Lane, opts: RouteOptions = {}): Profile[] {
   if (!laneRoutes(lane)) return [];
-  // Page text goes to the models that score relevance, in the order the gateway gives scoring.
+  // Page text goes to its own models first, then to the models that score relevance, in the order the
+  // gateway gives scoring. The gateway does not know the translate-only models, so scoring's state says nothing of them.
   const source: Lane = lane === 'translate' ? 'scoring' : lane;
+  const lead = lane === 'translate' ? TRANSLATE_MODELS : [];
   const entry = table.lanes[source];
   const listed = (entry?.profiles ?? []).filter(isProfileId);
   // The table lists only healthy profiles, so a down lane has nothing to try: no attestation and no
   // send, the caller fails as chain-exhausted. refreshRoutingSoon() is how it finds the way back.
-  if (entry?.state === 'down' && listed.length === 0) return [];
-  const ranked = listed.length > 0 ? listed : DEFAULT_TABLE[source];
+  const down = entry?.state === 'down' && listed.length === 0;
+  if (down && lead.length === 0) return [];
+  const ranked = [...new Set([...lead, ...(down ? [] : listed.length > 0 ? listed : DEFAULT_TABLE[source])])];
   const now = Date.now();
   const healthy = ranked.filter((id) => !isMarked(id, now));
   const sick = ranked.filter((id) => isMarked(id, now));
   return [...healthy, ...sick]
     .map((id) => PROFILES[id])
     // A harness names the lanes its model qualified for; a table listing it elsewhere is ignored.
-    .filter((p) => loadHarness(p.harness).lanes.includes(source))
+    .filter((p) => loadHarness(p.harness).lanes.includes(lane))
     .filter((p) => !opts.batch || servesBatch(p));
 }
 
@@ -281,10 +286,14 @@ export function noteRoutingVersion(header: string | null | undefined): void {
 
 export const routingVersion = (): number => table.version;
 
-/** The top two profiles of every lane that routes, once each: what a launch attests ahead of use. */
+/** The top two profiles of every lane that routes, once each: what a launch attests ahead of use.
+ *  Not translate: most launches open no page, so its own model's key is fetched by the first page. */
 export function profilesToPreattest(): Profile[] {
   const seen = new Map<ProfileId, Profile>();
-  for (const lane of LANES) for (const p of routeLane(lane).slice(0, 2)) seen.set(p.id, p);
+  for (const lane of LANES) {
+    if (lane === 'translate') continue;
+    for (const p of routeLane(lane).slice(0, 2)) seen.set(p.id, p);
+  }
   return [...seen.values()];
 }
 
