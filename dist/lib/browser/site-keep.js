@@ -123,7 +123,12 @@ function parseResume(raw) {
   return resume;
 }
 const serializeResume = r => JSON.stringify(r);
+
+/** 'hybrid': the article's own text goes to Private cloud, the rest of the page to the phone's models. */
 exports.serializeResume = serializeResume;
-/** Who translates page text. Null when the row was never written: the host decides the starting mode. */
-const parseBrowserTranslationMode = raw => raw === 'device' || raw === 'cloud' ? raw : null;
+/**
+ * Who translates page text. Null when the row was never written: the host decides the starting mode.
+ * 'cloud' is what earlier builds stored for the all-cloud mode, and it reads as 'hybrid'.
+ */
+const parseBrowserTranslationMode = raw => raw === 'device' ? 'device' : raw === 'hybrid' || raw === 'cloud' ? 'hybrid' : null;
 exports.parseBrowserTranslationMode = parseBrowserTranslationMode;
