@@ -424,6 +424,7 @@ async function authFetch(url, init, options = {}) {
       // so chat/complete/batch neither paused the limiter nor retried, while
       // every other gateway caller in the app did pause. The user got
       // `E2EE chat failed: 429` and the device kept re-storming.
+      if (response.status === 429 && options.throttleIsModel) return response;
       if (response.status === 429) {
         const retryAfterMs = retryAfterMsFrom(response.headers);
         gatewayRateLimiter.pauseFor(retryAfterMs);

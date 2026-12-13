@@ -15,7 +15,7 @@ Object.defineProperty(exports, "LANES", {
     return _lanes.LANES;
   }
 });
-exports.MARK_MS = exports.LaneExhaustedError = void 0;
+exports.SLOW_MARK_MS = exports.MARK_MS = exports.LaneExhaustedError = void 0;
 exports.__resetRouterForTests = __resetRouterForTests;
 exports.applyRoutingTable = applyRoutingTable;
 exports.failureClassOf = failureClassOf;
@@ -62,13 +62,16 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 // (the translate lane only leaves a breadcrumb).
 // Stores are required lazily: their modules build collections at import time.
 
-/** What a model failure was. Everything else (401, 429, offline, a stop, the app leaving) is not one. */
+/** What a model failure was. Everything else (401, a 429 on a shared model, offline, a stop, the app leaving) is not one. */
 
 // the reply could not be read as what the caller asked for
 
 /** A profile marked failed stays at the end of the order this long, unless a newer table or a success clears it.
  *  Longer than a background lane's 120s deadline, or a slow chain would forget its first mark before its last try. */
 const MARK_MS = exports.MARK_MS = 300_000;
+/** A translate-only model that missed its deadline or was throttled is slow at the tail, not unwell:
+ *  benched this long, so one slow batch does not send every page to the fallback for five minutes. */
+const SLOW_MARK_MS = exports.SLOW_MARK_MS = 30_000;
 /** A failed table fetch is not retried sooner than this, however many replies name a new version. */
 const REFRESH_FLOOR_MS = 10_000;
 const ROUTING_URL = `${_endpoints.INFERENCE_ENDPOINT}/v1/routing`;
@@ -78,6 +81,7 @@ const defaultTable = () => ({
   lanes: {}
 });
 let table = defaultTable();
+/** Profile -> when its mark lifts. */
 const marks = new Map();
 let refreshing = null;
 let lastRefreshAt = 0;
@@ -107,9 +111,9 @@ function laneRoutes(lane) {
   return _lanes.CHAT_LANES.includes(lane) && s.chatInCloud === true;
 }
 const isMarked = (id, now) => {
-  const at = marks.get(id);
-  if (at === undefined) return false;
-  if (now - at < MARK_MS) return true;
+  const until = marks.get(id);
+  if (until === undefined) return false;
+  if (now < until) return true;
   marks.delete(id);
   return false;
 };
@@ -120,20 +124,23 @@ const isProfileMarked = id => isMarked(id, Date.now());
 exports.isProfileMarked = isProfileMarked;
 function routeLane(lane, opts = {}) {
   if (!laneRoutes(lane)) return [];
-  // Page text goes to the models that score relevance, in the order the gateway gives scoring.
+  // Page text goes to its own models first, then to the models that score relevance, in the order the
+  // gateway gives scoring. The gateway does not know the translate-only models, so scoring's state says nothing of them.
   const source = lane === 'translate' ? 'scoring' : lane;
+  const lead = lane === 'translate' ? _profiles.TRANSLATE_MODELS : [];
   const entry = table.lanes[source];
   const listed = (entry?.profiles ?? []).filter(_profiles.isProfileId);
   // The table lists only healthy profiles, so a down lane has nothing to try: no attestation and no
   // send, the caller fails as chain-exhausted. refreshRoutingSoon() is how it finds the way back.
-  if (entry?.state === 'down' && listed.length === 0) return [];
-  const ranked = listed.length > 0 ? listed : _profiles.DEFAULT_TABLE[source];
+  const down = entry?.state === 'down' && listed.length === 0;
+  if (down && lead.length === 0) return [];
+  const ranked = [...new Set([...lead, ...(down ? [] : listed.length > 0 ? listed : _profiles.DEFAULT_TABLE[source])])];
   const now = Date.now();
   const healthy = ranked.filter(id => !isMarked(id, now));
   const sick = ranked.filter(id => isMarked(id, now));
   return [...healthy, ...sick].map(id => _profiles.PROFILES[id])
   // A harness names the lanes its model qualified for; a table listing it elsewhere is ignored.
-  .filter(p => (0, _harnesses.loadHarness)(p.harness).lanes.includes(source)).filter(p => !opts.batch || (0, _profiles.servesBatch)(p));
+  .filter(p => (0, _harnesses.loadHarness)(p.harness).lanes.includes(lane)).filter(p => !opts.batch || (0, _profiles.servesBatch)(p));
 }
 function setLaneOutage(lane, info) {
   try {
@@ -148,7 +155,8 @@ function setLaneOutage(lane, info) {
 
 /** A model-class failure on `profile`: it sinks to the end of every lane's order. Breadcrumb only. */
 function reportProfileFailure(profile, lane, failureClass) {
-  marks.set(profile.id, Date.now());
+  const slow = (0, _profiles.translateOnly)(profile) && (failureClass === 'deadline' || failureClass === 'throttled');
+  marks.set(profile.id, Date.now() + (slow ? SLOW_MARK_MS : MARK_MS));
   _logger.default.addBreadcrumb('model profile failed, next profile', 'router', {
     lane,
     profile: profile.id,
@@ -295,11 +303,15 @@ function noteRoutingVersion(header) {
 }
 const routingVersion = () => table.version;
 
-/** The top two profiles of every lane that routes, once each: what a launch attests ahead of use. */
+/** The top two profiles of every lane that routes, once each: what a launch attests ahead of use.
+ *  Not translate: most launches open no page, so its own model's key is fetched by the first page. */
 exports.routingVersion = routingVersion;
 function profilesToPreattest() {
   const seen = new Map();
-  for (const lane of _lanes.LANES) for (const p of routeLane(lane).slice(0, 2)) seen.set(p.id, p);
+  for (const lane of _lanes.LANES) {
+    if (lane === 'translate') continue;
+    for (const p of routeLane(lane).slice(0, 2)) seen.set(p.id, p);
+  }
   return [...seen.values()];
 }
 function outageOf(lane) {

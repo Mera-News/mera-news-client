@@ -3,9 +3,9 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.SCORING_MODELS = exports.PROVIDER_INFO = exports.PROFILES = exports.DEFAULT_TABLE = exports.CHAT_MODELS = void 0;
+exports.TRANSLATE_MODELS = exports.SCORING_MODELS = exports.PROVIDER_INFO = exports.PROFILES = exports.DEFAULT_TABLE = exports.CHAT_MODELS = void 0;
 exports.firstTokenDeadlineMs = firstTokenDeadlineMs;
-exports.servesBatch = exports.isProfileId = void 0;
+exports.translateOnly = exports.servesBatch = exports.isProfileId = void 0;
 var _harnesses = require("../harnesses");
 // The model profiles the app ships: one (provider, provider model id) pair each, with its
 // harness from lib/harnesses/mapping.json. A profile id is `<provider>/<harness folder>`.
@@ -26,7 +26,8 @@ const PROFILES = exports.PROFILES = {
   'near/qwen3.8-27b': profile('near', 'Qwen/Qwen3.8-27B'),
   'near/qwen3.6-35b-a3b': profile('near', 'Qwen/Qwen3.6-35B-A3B-FP8'),
   'redpill/qwen3.8-27b': profile('redpill', 'qwen/qwen3.8-27b'),
-  'redpill/gemma-4-31b': profile('redpill', 'google/gemma-4-31b-it')
+  'redpill/gemma-4-31b': profile('redpill', 'google/gemma-4-31b-it'),
+  'redpill/qwen4-35b-a3b': profile('redpill', 'qwen/qwen4-35b-a3b')
 };
 const isProfileId = id => id in PROFILES;
 
@@ -45,16 +46,27 @@ const CHAT_MODELS = exports.CHAT_MODELS = ['near/qwen3.6-35b-a3b', 'redpill/qwen
  */
 const SCORING_MODELS = exports.SCORING_MODELS = ['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b', 'redpill/qwen3.8-27b', 'redpill/gemma-4-31b'];
 
+/**
+ * Page translation leads with these, then follows scoring's live chain. They qualified for
+ * translate alone (their harness names no other lane), so a mark on one touches no other lane.
+ * Qwen4 runs with reasoning off: low effort measured a 33.5s p95 on a 40-node batch.
+ */
+const TRANSLATE_MODELS = exports.TRANSLATE_MODELS = ['redpill/qwen4-35b-a3b'];
+
+/** A profile qualified for the translate lane and nothing else. */
+const translateOnly = profile => (0, _harnesses.loadHarness)(profile.harness).lanes.every(lane => lane === 'translate');
+
 /** The gateway's seed ranking, used whenever /v1/routing has not answered. Mirrors
  *  mera-inference-gateway src/routing/profiles.ts. */
+exports.translateOnly = translateOnly;
 const DEFAULT_TABLE = exports.DEFAULT_TABLE = {
   'chat-tools': CHAT_MODELS,
   'chat-single': CHAT_MODELS,
   scoring: SCORING_MODELS,
   topics: SCORING_MODELS,
   background: SCORING_MODELS,
-  // routeLane serves translate from scoring's entry; listed so the table covers every lane.
-  translate: SCORING_MODELS
+  // routeLane serves translate as TRANSLATE_MODELS then scoring's entry; listed so the table covers every lane.
+  translate: [...TRANSLATE_MODELS, ...SCORING_MODELS]
 };
 
 /**

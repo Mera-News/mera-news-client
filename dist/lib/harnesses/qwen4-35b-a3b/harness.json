@@ -1,0 +1,11 @@
+{
+  "extends": "cloud-base",
+  "params": {
+    "firstTokenDeadlineMs": {
+      "translate": 12000
+    }
+  },
+  "lanes": [
+    "translate"
+  ]
+}

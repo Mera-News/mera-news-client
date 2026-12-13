@@ -20,8 +20,8 @@ var _router = require("./router");
 // A model-class failure (lib/llm/router failureClassOf: a 5xx, the gateway's model_unavailable,
 // an attestation failure, an empty reply, a missed first-token deadline) marks the profile and the
 // next one is sent AT ONCE: no backoff, no jitter wait. Everything else surfaces untouched: 401
-// keeps its one re-mint and 429 its pause inside authFetch, a stop and the app leaving are never
-// evidence. When every profile failed, the lane is out: one error event, then the last profile's
+// keeps its one re-mint and 429 its pause inside authFetch (except a translate-only model's 429,
+// which is model evidence), a stop and the app leaving are never evidence. When every profile failed, the lane is out: one error event, then the last profile's
 // FIRST failure surfaces (the head's, as the old fallback did: a later profile must never mask
 // the real error), so callers see the same errors they always did.
 
@@ -50,13 +50,24 @@ async function sendToProfile(url, lane, profile, build, options) {
       signal: options.signal
     } : {})
   };
+  // A model no other lane uses: its 429 moves the call on and pauses nothing chat or scoring share.
+  const throttleIsModel = (0, _profiles.translateOnly)(profile);
   const response = await (0, _gatewayFetch.authFetch)(url, init, {
     ...options,
     requestTimeoutMs: options.requestTimeoutMs ?? (0, _profiles.firstTokenDeadlineMs)(profile, lane),
     failFast: true,
+    throttleIsModel,
     turn: built.turn
   });
   (0, _router.noteRoutingVersion)(response.headers?.get('X-Mera-Routing'));
+  if (response.status === 429 && throttleIsModel) return {
+    leg: {
+      response,
+      ctx: built.ctx,
+      profile
+    },
+    failure: 'throttled'
+  };
   if (response.status < 500) return {
     leg: {
       response,
