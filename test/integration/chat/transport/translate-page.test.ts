@@ -116,15 +116,19 @@ it('sends only the head that fits the caps', async () => {
   expect(Object.keys(JSON.parse(gatewayCalls('chat')[1].messages[1].content) as object)).toEqual(['0', '1']);
 });
 
-it('leads with the translate-only model, then follows the scoring chain before and after the gateway reorders scoring', () => {
+it('leads with the translate-only model, then follows the scoring chain, until the table carries its own translate entry', () => {
   const ids = (lane: 'translate' | 'scoring') => routeLane(lane).map((p) => p.id);
   expect(ids('translate')).toEqual(['redpill/qwen4-35b-a3b', ...ids('scoring')]);
   expect(ids('translate')).toEqual(['redpill/qwen4-35b-a3b', ...SCORING_MODELS]);
   applyRoutingTable({ version: 7, lanes: {
     scoring: { state: 'ok', profiles: ['redpill/qwen3.8-27b', 'near/qwen3.8-27b'] },
-    translate: { state: 'ok', profiles: ['near/qwen3.6-35b-a3b'] },
   } });
   expect(ids('translate')).toEqual(['redpill/qwen4-35b-a3b', 'redpill/qwen3.8-27b', 'near/qwen3.8-27b']);
+  applyRoutingTable({ version: 8, lanes: {
+    scoring: { state: 'ok', profiles: ['redpill/qwen3.8-27b', 'near/qwen3.8-27b'] },
+    translate: { state: 'ok', profiles: ['near/qwen3.6-35b-a3b'] },
+  } });
+  expect(ids('translate')).toEqual(['near/qwen3.6-35b-a3b']);
 });
 
 it('keeps the translate-only model out of every other lane, even when the table lists it', () => {
