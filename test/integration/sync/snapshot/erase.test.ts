@@ -2,6 +2,7 @@
 // list does not name, and keeps only the device's own settings. All or nothing.
 import database from '@/lib/database';
 import appSchema from '@/lib/database/schema';
+import { BROWSER_TRANSLATION_MODE_KEY, parseBrowserTranslationMode } from '@/lib/browser/site-keep';
 import { applySnapshot } from '@/lib/sync/apply';
 import { PAIRING_ERASED_KEY, PAIRING_KEEP_SETTING_KEYS } from '@/lib/sync/tables';
 import { resetDatabase } from '@/test/helpers';
@@ -74,6 +75,18 @@ it('keeps the identity, session and display settings by default', () => {
     expect(PAIRING_KEEP_SETTING_KEYS).toContain(key);
   }
   for (const key of ['app_language', 'feed_card_state_v1', 'onboarding_done']) expect(PAIRING_KEEP_SETTING_KEYS).not.toContain(key);
+});
+
+it('keeps an earlier all-cloud translation row through the erase, and it reads as hybrid', async () => {
+  const snap = await podSnapshot();
+  await plantPhone();
+  await setAll({ [BROWSER_TRANSLATION_MODE_KEY]: 'cloud' });
+
+  await applySnapshot(snap, { local: LOCAL, erase });
+
+  const kept = await settings();
+  expect(kept[BROWSER_TRANSLATION_MODE_KEY]).toBe('cloud');
+  expect(parseBrowserTranslationMode(kept[BROWSER_TRANSLATION_MODE_KEY])).toBe('hybrid');
 });
 
 it('changes nothing when the write fails part way', async () => {

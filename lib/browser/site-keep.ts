@@ -115,8 +115,12 @@ export function parseResume(raw: string | null | undefined): BrowserResume | nul
 
 export const serializeResume = (r: BrowserResume): string => JSON.stringify(r);
 
-export type BrowserTranslationMode = 'device' | 'cloud';
+/** 'hybrid': the article's own text goes to Private cloud, the rest of the page to the phone's models. */
+export type BrowserTranslationMode = 'device' | 'hybrid';
 
-/** Who translates page text. Null when the row was never written: the host decides the starting mode. */
+/**
+ * Who translates page text. Null when the row was never written: the host decides the starting mode.
+ * 'cloud' is what earlier builds stored for the all-cloud mode, and it reads as 'hybrid'.
+ */
 export const parseBrowserTranslationMode = (raw: unknown): BrowserTranslationMode | null =>
-  raw === 'device' || raw === 'cloud' ? raw : null;
+  raw === 'device' ? 'device' : raw === 'hybrid' || raw === 'cloud' ? 'hybrid' : null;
