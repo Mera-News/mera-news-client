@@ -124,10 +124,11 @@ const isProfileMarked = id => isMarked(id, Date.now());
 exports.isProfileMarked = isProfileMarked;
 function routeLane(lane, opts = {}) {
   if (!laneRoutes(lane)) return [];
-  // Page text goes to its own models first, then to the models that score relevance, in the order the
-  // gateway gives scoring. The gateway does not know the translate-only models, so scoring's state says nothing of them.
-  const source = lane === 'translate' ? 'scoring' : lane;
-  const lead = lane === 'translate' ? _profiles.TRANSLATE_MODELS : [];
+  // A table with a translate entry orders page text itself. An older one has none: page text then goes to its
+  // own models first, then to the models that score relevance, in the order the gateway gives scoring.
+  const ownEntry = lane !== 'translate' || table.lanes.translate !== undefined;
+  const source = ownEntry ? lane : 'scoring';
+  const lead = ownEntry ? [] : _profiles.TRANSLATE_MODELS;
   const entry = table.lanes[source];
   const listed = (entry?.profiles ?? []).filter(_profiles.isProfileId);
   // The table lists only healthy profiles, so a down lane has nothing to try: no attestation and no
@@ -254,7 +255,8 @@ function applyRoutingTable(body) {
   // The gateway re-probed since our marks: its word is fresher.
   marks.clear();
   for (const lane of _lanes.LANES) {
-    if (t.lanes[lane]?.state === 'down') setLaneOutage(lane, {
+    // A page that did not translate says so on the page: translate has no lane outage.
+    if (lane !== 'translate' && t.lanes[lane]?.state === 'down') setLaneOutage(lane, {
       since: Date.now()
     });
   }

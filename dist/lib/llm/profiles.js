@@ -47,7 +47,8 @@ const CHAT_MODELS = exports.CHAT_MODELS = ['near/qwen3.6-35b-a3b', 'redpill/qwen
 const SCORING_MODELS = exports.SCORING_MODELS = ['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b', 'redpill/qwen3.8-27b', 'redpill/gemma-4-31b'];
 
 /**
- * Page translation leads with these, then follows scoring's live chain. They qualified for
+ * Page translation leads with these, then follows scoring's live chain, unless the gateway's table
+ * carries its own translate entry. They qualified for
  * translate alone (their harness names no other lane), so a mark on one touches no other lane.
  * Qwen4 runs with reasoning off: low effort measured a 33.5s p95 on a 40-node batch.
  */
@@ -65,7 +66,7 @@ const DEFAULT_TABLE = exports.DEFAULT_TABLE = {
   scoring: SCORING_MODELS,
   topics: SCORING_MODELS,
   background: SCORING_MODELS,
-  // routeLane serves translate as TRANSLATE_MODELS then scoring's entry; listed so the table covers every lane.
+  // Today's order when the gateway is unreachable; a table without a translate entry still gets it as TRANSLATE_MODELS then scoring's entry.
   translate: [...TRANSLATE_MODELS, ...SCORING_MODELS]
 };
 
