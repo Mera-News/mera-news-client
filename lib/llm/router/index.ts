@@ -35,6 +35,7 @@ import {
   servesBatch,
   PROFILES,
   TRANSLATE_MODELS,
+  translateOnly,
   type Profile,
   type ProfileId,
   type Provider,
@@ -74,6 +75,9 @@ export interface RoutingState {
 /** A profile marked failed stays at the end of the order this long, unless a newer table or a success clears it.
  *  Longer than a background lane's 120s deadline, or a slow chain would forget its first mark before its last try. */
 export const MARK_MS = 300_000;
+/** A translate-only model that missed its deadline or was throttled is slow at the tail, not unwell:
+ *  benched this long, so one slow batch does not send every page to the fallback for five minutes. */
+export const SLOW_MARK_MS = 30_000;
 /** A failed table fetch is not retried sooner than this, however many replies name a new version. */
 const REFRESH_FLOOR_MS = 10_000;
 const ROUTING_URL = `${INFERENCE_ENDPOINT}/v1/routing`;
@@ -82,6 +86,7 @@ const ROUTING_TIMEOUT_MS = 10_000;
 const defaultTable = (): RoutingTable => ({ version: 0, lanes: {} });
 
 let table: RoutingTable = defaultTable();
+/** Profile -> when its mark lifts. */
 const marks = new Map<ProfileId, number>();
 let refreshing: Promise<void> | null = null;
 let lastRefreshAt = 0;
@@ -108,9 +113,9 @@ export function laneRoutes(lane: Lane): boolean {
 }
 
 const isMarked = (id: ProfileId, now: number): boolean => {
-  const at = marks.get(id);
-  if (at === undefined) return false;
-  if (now - at < MARK_MS) return true;
+  const until = marks.get(id);
+  if (until === undefined) return false;
+  if (now < until) return true;
   marks.delete(id);
   return false;
 };
@@ -159,7 +164,8 @@ function setLaneOutage(lane: Lane, info: { since: number } | null): void {
 
 /** A model-class failure on `profile`: it sinks to the end of every lane's order. Breadcrumb only. */
 export function reportProfileFailure(profile: Profile, lane: Lane, failureClass: FailureClass): void {
-  marks.set(profile.id, Date.now());
+  const slow = translateOnly(profile) && (failureClass === 'deadline' || failureClass === 'throttled');
+  marks.set(profile.id, Date.now() + (slow ? SLOW_MARK_MS : MARK_MS));
   logger.addBreadcrumb('model profile failed, next profile', 'router', {
     lane,
     profile: profile.id,
