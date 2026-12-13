@@ -1,4 +1,4 @@
-// Page text for the in-app browser, translated by a NEAR TEE model over the gateway's E2EE path.
+// Page text for the in-app browser, translated by a TEE model over the gateway's E2EE path.
 // One call per batch on the `translate` lane. The caller's signal is the only deadline, so a page
 // that is closed or slow never counts against a model. Logs carry counts and lengths, never text.
 import logger from '../logger';

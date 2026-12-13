@@ -4,11 +4,14 @@
 // against the gateway mock; the mock serves NEAR only, so a RedPill leg is seen at its key fetch.
 import { http, HttpResponse } from 'msw';
 import { cloudChatStream, cloudComplete } from '@/lib/llm/cloudComplete';
-import { MIN_INTERACTIVE_INTERVAL_MS } from '@/lib/llm/gateway-rate-limiter';
+import { INFERENCE_ENDPOINT } from '@/lib/config/endpoints';
+import { MIN_INTERACTIVE_INTERVAL_MS, msUntilNextGrant } from '@/lib/llm/gateway-rate-limiter';
+import { sendOnLane, type Build, type Leg } from '@/lib/llm/routed-send';
 import { PROFILES } from '@/lib/llm/profiles';
 import { attestProfile } from '@/lib/llm/provider-e2ee';
 import {
   applyRoutingTable,
+  isProfileMarked,
   LANES,
   LaneExhaustedError,
   noteRoutingVersion,
@@ -190,6 +193,48 @@ describe('failures that are not the model never switch', () => {
     expect(await outcome).not.toBeNull();
     expect(gatewayCalls('chat').map((c) => c.model)).toEqual([QWEN36]);
     expect(routeLane('chat-tools')[0].id).toBe('near/qwen3.6-35b-a3b');
+  });
+});
+
+describe('a 429 on the translate lane', () => {
+  // The mock speaks NEAR attestation only, so these legs go out unsealed: the throttle is all that is under test.
+  const QWEN4 = PROFILES['redpill/qwen4-35b-a3b']?.model;
+  const build: Build<null> = async (profile) => ({
+    init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: profile.model }) },
+    ctx: null,
+  });
+  const read = async ({ response, profile }: Leg<null>) => {
+    if (!response.ok) throw Object.assign(new Error(`status ${response.status}`), { statusCode: response.status });
+    return profile.id;
+  };
+  const answer = (throttled: (model: string) => boolean): string[] => {
+    const sent: string[] = [];
+    server.use(http.post('*/v1/chat/completions', async ({ request }) => {
+      const { model } = (await request.json()) as { model: string };
+      sent.push(model);
+      return throttled(model)
+        ? new HttpResponse('slow down', { status: 429, headers: { 'Retry-After': '30' } })
+        : HttpResponse.json({ ok: true });
+    }));
+    return sent;
+  };
+  const send = () => sendOnLane(`${INFERENCE_ENDPOINT}/v1/chat/completions`, 'translate', build, read, { lane: 'interactive' });
+
+  it('from a translate-only model marks it and moves on at once, with no pause on the shared limiter', async () => {
+    const sent = answer((model) => model === QWEN4);
+    expect(await send()).toBe('near/qwen3.6-35b-a3b');
+    expect(sent).toEqual([QWEN4, QWEN36]);
+    expect(isProfileMarked('redpill/qwen4-35b-a3b')).toBe(true);
+    expect(msUntilNextGrant()).toBeLessThanOrEqual(MIN_INTERACTIVE_INTERVAL_MS);
+  });
+
+  it('from a model other lanes share still pauses the device, surfaces and marks nothing shared', async () => {
+    const sent = answer(() => true);
+    const err = await fail(send());
+    expect(err?.name).toBe('RateLimitedError');
+    expect(sent).toEqual([QWEN4, QWEN36]);
+    expect(isProfileMarked('near/qwen3.6-35b-a3b')).toBe(false);
+    expect(msUntilNextGrant()).toBeGreaterThan(20_000);
   });
 });
 
