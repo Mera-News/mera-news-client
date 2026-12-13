@@ -7,7 +7,7 @@ import { cloudChatStream, cloudComplete } from '@/lib/llm/cloudComplete';
 import { INFERENCE_ENDPOINT } from '@/lib/config/endpoints';
 import { MIN_INTERACTIVE_INTERVAL_MS, msUntilNextGrant } from '@/lib/llm/gateway-rate-limiter';
 import { sendOnLane, type Build, type Leg } from '@/lib/llm/routed-send';
-import { PROFILES } from '@/lib/llm/profiles';
+import { DEFAULT_TABLE, PROFILES, SCORING_MODELS, TRANSLATE_MODELS } from '@/lib/llm/profiles';
 import { attestProfile } from '@/lib/llm/provider-e2ee';
 import {
   applyRoutingTable,
@@ -237,6 +237,63 @@ describe('a 429 on the translate lane', () => {
     expect(sent).toEqual([QWEN4, QWEN36]);
     expect(isProfileMarked('near/qwen3.6-35b-a3b')).toBe(false);
     expect(msUntilNextGrant()).toBeGreaterThan(20_000);
+  });
+});
+
+describe("the translate lane's order", () => {
+  const QWEN4_ID = 'redpill/qwen4-35b-a3b' as const;
+  const translateTable = (profiles: string[]): RoutingTable => ({
+    version: 21,
+    lanes: { scoring: { state: 'ok', profiles: [...SCORING_MODELS] }, translate: { state: 'ok', profiles } },
+  });
+  const order = () => routeLane('translate').map((p) => p.id);
+
+  it("follows the table's translate entry when it has one", () => {
+    applyRoutingTable(translateTable(['near/qwen3.8-27b', QWEN4_ID, 'near/qwen3.6-35b-a3b']));
+    expect(order()).toEqual(['near/qwen3.8-27b', QWEN4_ID, 'near/qwen3.6-35b-a3b']);
+  });
+
+  it('never calls qwen4 when the entry drops it, even with every listed model failing', async () => {
+    applyRoutingTable(translateTable(['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b']));
+    const sent: string[] = [];
+    server.use(http.post('*/v1/chat/completions', async ({ request }) => {
+      sent.push(((await request.json()) as { model: string }).model);
+      return new HttpResponse('down', { status: 503 });
+    }));
+    const build: Build<null> = async (profile) => ({
+      init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: profile.model }) },
+      ctx: null,
+    });
+    const read = async ({ response }: Leg<null>) => {
+      if (!response.ok) throw Object.assign(new Error(`status ${response.status}`), { statusCode: response.status });
+      return null;
+    };
+    await fail(sendOnLane(`${INFERENCE_ENDPOINT}/v1/chat/completions`, 'translate', build, read, { lane: 'interactive' }));
+    expect(sent).toEqual([QWEN36, QWEN38]);
+    expect(order()).not.toContain(QWEN4_ID);
+  });
+
+  it('keeps a profile whose harness does not name translate out, and marks still sink to the end', () => {
+    applyRoutingTable(translateTable(['redpill/kimi-k2.6', QWEN4_ID, 'near/qwen3.6-35b-a3b']));
+    reportProfileFailure(PROFILES[QWEN4_ID], 'translate', 'deadline');
+    expect(order()).toEqual(['near/qwen3.6-35b-a3b', QWEN4_ID]);
+  });
+
+  it("without a translate key, leads with its own models then scoring's live chain", () => {
+    applyRoutingTable({ version: 22, lanes: { scoring: { state: 'degraded', profiles: ['near/qwen3.8-27b', 'redpill/gemma-4-31b'] } } });
+    expect(order()).toEqual([QWEN4_ID, 'near/qwen3.8-27b', 'redpill/gemma-4-31b']);
+  });
+
+  it('with no table, matches the built-in translate entry, which is that same order', () => {
+    expect(routingVersion()).toBe(0);
+    expect(order()).toEqual(DEFAULT_TABLE.translate);
+    expect(DEFAULT_TABLE.translate).toEqual([...TRANSLATE_MODELS, ...DEFAULT_TABLE.scoring]);
+  });
+
+  it('raises no lane outage when the table says translate is down', () => {
+    applyRoutingTable({ version: 23, lanes: { translate: { state: 'down', profiles: [] } } });
+    expect(useForYouStore.getState().laneOutage.translate).toBeUndefined();
+    expect(order()).toEqual([]);
   });
 });
 
