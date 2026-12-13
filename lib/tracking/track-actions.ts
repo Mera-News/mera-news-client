@@ -19,6 +19,9 @@ import {
   findActiveTrackedId,
   getTrackedStoryById,
   getLegacyTrackedForMigration,
+  getActiveWithUnstampedLabel,
+  setLlmHeadline,
+  type UnstampedLabelRow,
   listTrackedMemberArticleIds,
   removeMemberSnapshot,
   type TrackedStoryMemberSnapshot,
@@ -35,7 +38,9 @@ import {
   handleTrackedStoryMigrateJob,
   type TrackedStoryMigratePayload,
 } from '../inference/handlers/tracked-story-migrate-handler';
+import type { StoryHeadlinePayload } from '../inference/handlers/story-headline-handler';
 import { inferenceQueue } from '../inference/InferenceQueue';
+import { platform } from '../platform';
 import { useMeraProtocolStore } from '../stores/mera-protocol-store';
 import { ProcessingMode } from '../generated/graphql-types';
 import type { FeedbackSubject } from './feedback-subject';
@@ -172,13 +177,20 @@ async function trackStoryWithProposalLocal(
       storyKey: row?.storyKey || undefined,
     },
   };
+  let created: { id: string };
   try {
-    await trackStory(story);
+    created = await trackStory(story);
   } catch (err) {
     // A topic with no story row is an orphan: retry once, and the feed-sync rebuild heals the rest.
     if (!topicId) throw err;
     logger.warn('[track-actions] story write failed, retrying', { error: String(err) });
-    await trackStory(story);
+    created = await trackStory(story);
+  }
+
+  // A label not known to be English is put into English once, so the app can
+  // translate it into whatever language the reader picks later.
+  if (story.labelLanguage !== 'en') {
+    await queueEnglishLabel({ id: created.id, label: story.llmHeadline, searchText });
   }
 
   // 3. Retain the seed article on device, the way a save does.
@@ -407,6 +419,71 @@ export async function backfillTrackedStoryRetention(): Promise<number> {
     logger.warn('[track-actions] retention backfill failed', { error: String(err) });
     return 0;
   }
+}
+
+/** Settings key set once the English-label sweep has made a clean pass on this install. */
+const ENGLISH_LABEL_SWEEP_KEY = 'story_labels_english_swept';
+
+/**
+ * Queue one story_headline job that puts a follow's label into English (deduped
+ * per story). Sends the label and its search text only. Returns whether a job
+ * was queued. Never throws.
+ */
+async function queueEnglishLabel(row: UnstampedLabelRow): Promise<boolean> {
+  try {
+    if (await hasPendingJob('story_headline', 'trackedStoryId', row.id)) return false;
+    const payload: StoryHeadlinePayload = {
+      trackedStoryId: row.id,
+      label: row.label,
+      searchText: row.searchText ?? '',
+      useCloud: useMeraProtocolStore.getState().processingMode === ProcessingMode.Cloud,
+    };
+    await enqueueJob('story_headline', payload as unknown as Record<string, unknown>);
+    inferenceQueue.notify();
+    return true;
+  } catch (err) {
+    logger.warn('[track-actions] english label enqueue failed', { id: row.id, error: String(err) });
+    return false;
+  }
+}
+
+let englishLabelSweep: Promise<number> | null = null;
+
+/**
+ * Put every active followed story's label into English, stamped 'en', so the
+ * display translation can follow any app language. A headline equal to the
+ * story's search text is English already and is only stamped; any other
+ * unstamped label gets one queued job. Runs once per install after hydration,
+ * and again (`force`) on every app-language change, which catches a job that
+ * failed. Skipped on a paired phone: its stories come from the pod. Returns the
+ * number of jobs queued. Never throws.
+ */
+export function ensureEnglishStoryLabels(opts: { force?: boolean } = {}): Promise<number> {
+  if (englishLabelSweep) return englishLabelSweep;
+  const run = (async () => {
+    try {
+      if (platform('lib/tracking/track-actions').podCommand) return 0;
+      if (!opts.force && (await getSetting(ENGLISH_LABEL_SWEEP_KEY))) return 0;
+      let queued = 0;
+      for (const row of await getActiveWithUnstampedLabel()) {
+        if (row.searchText && row.label === row.searchText) {
+          await setLlmHeadline(row.id, row.label, 'en');
+        } else if (await queueEnglishLabel(row)) {
+          queued++;
+        }
+      }
+      await setSetting(ENGLISH_LABEL_SWEEP_KEY, String(Date.now()));
+      return queued;
+    } catch (err) {
+      logger.warn('[track-actions] english label sweep failed', { error: String(err) });
+      return 0;
+    }
+  })();
+  englishLabelSweep = run;
+  void run.finally(() => {
+    if (englishLabelSweep === run) englishLabelSweep = null;
+  });
+  return run;
 }
 
 /**

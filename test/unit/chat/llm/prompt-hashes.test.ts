@@ -44,7 +44,7 @@ import {
 } from '@/lib/news-harness/scoring-engine/calibration';
 import { STORY_SCOPE_SYSTEM_PROMPT, buildStoryScopePrompt } from '@/lib/news-harness/story-scope';
 import { buildPersonaSummaryPrompt } from '@/lib/news-harness/persona-summary/prompt';
-import { buildStoryHeadlinePrompt } from '@/lib/news-harness/story-headline/prompt';
+import { buildStoryHeadlinePrompt, buildStoryLabelEnglishPrompt } from '@/lib/news-harness/story-headline/prompt';
 import type { KevMessage, KevPorts } from '@/lib/news-harness/on-device/kev';
 import { buildOnboardingPrompt, type OnboardingPromptInput } from '@/lib/onboarding-ai/prompts';
 import { buildTranslatePrompt, buildTranslateRetryPrompt } from '@/lib/llm/translate-prompt';
@@ -160,6 +160,7 @@ function cloudProducers(): Record<string, Producer> {
       { factId: 'f2', statement: 'Commutes by train', weight: 1, topicIds: [] },
     ] as never);
   p['storyHeadline'] = () => buildStoryHeadlinePrompt(SCOPE_TITLES);
+  p['storyLabelEnglish'] = () => buildStoryLabelEnglishPrompt('रूस-यूक्रेन युद्ध', 'russia ukraine war ceasefire talks');
 
   for (const surface of ['ONBOARDING', 'CONFIG'] as const)
     for (const mode of ['CLOUD', 'LOCAL'] as const)

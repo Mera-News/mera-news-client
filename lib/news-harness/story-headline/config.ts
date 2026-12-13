@@ -12,3 +12,9 @@ export const MAX_TITLE_CHARS = 140;
 
 /** Target ceiling on the generated headline length (prompt guidance). */
 export const MAX_HEADLINE_WORDS = 10;
+
+/** Target ceiling on an English follow label (the follow card's own label cap). */
+export const MAX_LABEL_WORDS = 5;
+
+/** The label and its search text are each truncated to this many chars. */
+export const MAX_LABEL_CHARS = 120;

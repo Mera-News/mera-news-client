@@ -188,6 +188,8 @@ async function rebuildOrphanedFollows(): Promise<void> {
         topicId: topic.id,
         topicText: topic.text,
         llmHeadline: topic.text,
+        // A followed topic's text is the English search query.
+        labelLanguage: 'en',
         initialSnapshot: null,
       });
       rebuilt++;

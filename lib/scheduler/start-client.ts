@@ -27,6 +27,12 @@ export function startClient({ afterHydrate }: { afterHydrate?: () => void } = {}
         afterHydrate?.();
 
         AppScheduler.onStoresHydrated();
+
+        // Once per install: followed-story labels into English (call-time require keeps the
+        // tracking graph out of this module's imports).
+        const { ensureEnglishStoryLabels } =
+          require('@/lib/tracking/track-actions') as typeof import('@/lib/tracking/track-actions');
+        void ensureEnglishStoryLabels();
       })
       .catch((error) =>
         logger.captureException(error, {

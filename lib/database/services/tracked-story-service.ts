@@ -685,6 +685,26 @@ export async function setLlmHeadline(id: string, headline: string, labelLanguage
   }
 }
 
+/** An active story whose label is not stamped English: what the English-label sweep reads. */
+export interface UnstampedLabelRow {
+  id: string;
+  label: string;
+  searchText: string | null;
+}
+
+/** Active stories with a headline whose stamp is not 'en'. Never throws (empty on error). */
+export async function getActiveWithUnstampedLabel(): Promise<UnstampedLabelRow[]> {
+  try {
+    const rows = await collection.query(Q.where('status', 'active')).fetch();
+    return rows
+      .filter((r) => r.status === 'active' && !!r.llmHeadline?.trim() && r.labelLanguage !== 'en')
+      .map((r) => ({ id: r.id, label: (r.llmHeadline as string).trim(), searchText: r.topicText?.trim() || null }));
+  } catch (err) {
+    logger.warn('[tracked-story] unstamped label read failed', { error: String(err) });
+    return [];
+  }
+}
+
 /**
  * Active TOPIC-linked stories (v40) — the topic reconcile path's work list.
  * A story is topic-linked once it carries a `topic_id`; the reconcile matches
