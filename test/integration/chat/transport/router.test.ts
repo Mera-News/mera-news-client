@@ -17,6 +17,8 @@ import {
   noteRoutingVersion,
   profilesToPreattest,
   refreshRouting,
+  MARK_MS,
+  reportProfileFailure,
   routeLane,
   routingSnapshot,
   routingVersion,
@@ -235,6 +237,36 @@ describe('a 429 on the translate lane', () => {
     expect(sent).toEqual([QWEN4, QWEN36]);
     expect(isProfileMarked('near/qwen3.6-35b-a3b')).toBe(false);
     expect(msUntilNextGrant()).toBeGreaterThan(20_000);
+  });
+});
+
+describe('how long a failure keeps a profile marked', () => {
+  // A translate-only model is slow at the tail, not unwell: a missed deadline or a 429 benches it briefly.
+  const QWEN4_ID = 'redpill/qwen4-35b-a3b' as const;
+  const markedAfter = (id: Parameters<typeof isProfileMarked>[0], ms: number) => {
+    jest.setSystemTime(Date.now() + ms);
+    return isProfileMarked(id);
+  };
+
+  it.each(['deadline', 'throttled'] as const)('a translate-only model is out for 30s after %s', (failure) => {
+    useStrictClock('2026-12-13T00:00:00Z');
+    reportProfileFailure(PROFILES[QWEN4_ID], 'translate', failure);
+    expect(markedAfter(QWEN4_ID, 29_000)).toBe(true);
+    expect(markedAfter(QWEN4_ID, 1_500)).toBe(false);
+    expect(routeLane('translate')[0].id).toBe(QWEN4_ID);
+  });
+
+  it.each(['attestation', 'upstream'] as const)('a translate-only model is out for the full mark after %s', (failure) => {
+    useStrictClock('2026-12-13T00:00:00Z');
+    reportProfileFailure(PROFILES[QWEN4_ID], 'translate', failure);
+    expect(markedAfter(QWEN4_ID, MARK_MS - 1_000)).toBe(true);
+    expect(markedAfter(QWEN4_ID, 2_000)).toBe(false);
+  });
+
+  it('a shared model keeps the full mark after a deadline, on the translate lane too', () => {
+    useStrictClock('2026-12-13T00:00:00Z');
+    reportProfileFailure(PROFILES['near/qwen3.6-35b-a3b'], 'translate', 'deadline');
+    expect(markedAfter('near/qwen3.6-35b-a3b', 60_000)).toBe(true);
   });
 });
 
