@@ -94,10 +94,11 @@ describe('site keep rule', () => {
     });
   });
 
-  it('reads the translation mode, null when never set or unreadable', () => {
+  it('reads the translation mode, an earlier all-cloud row as hybrid, null when never set or unreadable', () => {
     expect(parseBrowserTranslationMode('device')).toBe('device');
-    expect(parseBrowserTranslationMode('cloud')).toBe('cloud');
-    for (const raw of [null, undefined, '', 'Cloud', 'on', 1]) expect(parseBrowserTranslationMode(raw)).toBeNull();
+    expect(parseBrowserTranslationMode('hybrid')).toBe('hybrid');
+    expect(parseBrowserTranslationMode('cloud')).toBe('hybrid');
+    for (const raw of [null, undefined, '', 'Cloud', 'Hybrid', 'on', 1]) expect(parseBrowserTranslationMode(raw)).toBeNull();
   });
 
   it('keeps all seven settings and the app\'s cloud-default marker off backups', () => {
