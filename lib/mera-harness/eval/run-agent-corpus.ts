@@ -223,6 +223,7 @@ function personaFor(script: AgentScript): AgentPersona {
       id: f.id,
       statement: f.statement,
       attribute: f.questionnaireAttribute,
+      ...(f.placeParts ? { placeParts: f.placeParts } : {}),
     })),
     surface: 'CONFIG',
     languageName: script.persona.languageName,

@@ -296,6 +296,13 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
             noAnswer: noAnswerLine(),
             followCard: i18nInstance().t('trackedStories.followCardLine'),
           },
+          tripCopy: {
+            when: i18nInstance().t('chat.tripWhen'),
+            how: i18nInstance().t('chat.tripHow'),
+            flight: i18nInstance().t('chat.tripFlight'),
+            train: i18nInstance().t('chat.tripTrain'),
+            car: i18nInstance().t('chat.tripCar'),
+          },
         });
         if (stopRef.current.signal.aborted) {
           // STOPPED: the partial acknowledgement stays as the reply, and nothing

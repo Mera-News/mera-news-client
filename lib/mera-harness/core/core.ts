@@ -57,7 +57,6 @@ import {
   sameHome,
   speaksOfCommuteNotHome,
   speaksOfStayNotMove,
-  fromHomeEntry,
   statesHome,
   withHomeVerb,
   placeRungs,
@@ -65,6 +64,7 @@ import {
   withExactKey,
 } from './fact-normalise';
 import { contentJaccard, isSubsetTopic, namesFact } from './topic-similarity';
+import { departureEntry, isDepartureStatement, isPastTrip, isTripEntry, readTripAnswer, travelModeOf, whenOf, withWhen, type TravelMode } from './trip';
 
 /** A forced offer's grounding: a shared subject word, or a number the text
  *  carries. `namesFact` ignores numbers, and "Age: 34" from "I'm 34" is the
@@ -282,6 +282,14 @@ export const REPLY_NO_ANSWER_FALLBACK = "I couldn't do that. Try asking another 
 /** Beside a handover's follow card when the leg wrote nothing. Never about the
  *  profile. The app passes the reader-language line. */
 export const REPLY_FOLLOW_CARD_FALLBACK = 'This one is good to follow. Tick what you want and new articles land in Followed stories.';
+/** The loop's own trip questions, in English; the app passes them translated. */
+export const TRIP_COPY = {
+  when: 'When are you going?',
+  how: 'How are you getting there?',
+  flight: 'Flight',
+  train: 'Train',
+  car: 'Car',
+};
 
 /** The closing leg of a turn that would otherwise end with no reply, no card
  *  and no question. Nothing was staged on such a turn by definition. */
@@ -304,6 +312,8 @@ export interface AgentPersonaFact {
   attribute?: string | null;
   /** Place names the fact's news comes from ("India; Mumbai"), shown beside the statement only. */
   places?: string;
+  /** The same places as names by level, for code that must not parse the prose above. */
+  placeParts?: { city: string | null; country: string | null }[];
 }
 
 export interface AgentPersona {
@@ -484,6 +494,8 @@ export interface RunAgentTurnParams {
    *  language. The harness cannot import i18n, so the app translates them at the
    *  call site; omitted (the eval), the English constants are used. */
   fallbacks?: { leak: string; process: string; noAnswer?: string; followCard?: string };
+  /** The trip questions and chips, in the reader's language. Omitted (the eval), TRIP_COPY. */
+  tripCopy?: typeof TRIP_COPY;
   /** 'moreOptions': "More options" on a follow card. No route leg, one forced
    *  proposeTrack leg on conversation/follow-story, prose discarded, no closing
    *  leg and no end-of-turn offers. The driver passes a COPY of its state and
@@ -554,6 +566,119 @@ export function withAppQuestion(turn: AgentTurnState, question: string): void {
   turn.lastRoute = null;
 }
 
+/** A leg the loop wrote itself; the thread draws its card or chips like any call. */
+function syntheticLeg(index: number, name: string, args: unknown, result: unknown): AgentLeg {
+  const call = { name, argumentsRaw: JSON.stringify(args) };
+  return {
+    index,
+    role: 'tool',
+    systemPrompt: '',
+    messages: [],
+    toolCalls: [call],
+    toolResults: [{ name, result }],
+    rawOutput: '',
+    result: { content: '', toolCalls: [call], finishReason: 'synthetic', truncated: false, usage: null, modelSent: null, latencyMs: 0, error: null },
+    inputTokens: 0,
+    synthetic: true,
+  };
+}
+
+/** "How are you getting there?" with one chip per mode; the payload carries the mode. */
+function tripHowChoice(copy: typeof TRIP_COPY): NonNullable<AgentTurnState['pendingChoice']> {
+  return {
+    question: copy.how,
+    options: (['flight', 'train', 'car'] as const).map((m) => ({ text: copy[m], payload: { travelMode: m } })),
+  };
+}
+
+/** Puts the how question on screen as the loop's own ask_choice. */
+function askTripHow(params: RunAgentTurnParams, legs: AgentLeg[], trip: Record<string, unknown>): void {
+  const turn = params.state.turn;
+  const choice = tripHowChoice(params.tripCopy ?? TRIP_COPY);
+  const leg = syntheticLeg(legs.length, 'ask_choice', { question: choice.question, options: choice.options.map((o) => o.text) }, { awaiting: 'user' });
+  legs.push(leg);
+  params.onLeg?.(leg);
+  turn.pendingChoice = choice;
+  turn.choiceTurn = turn.turnNumber;
+  turn.tripAsk = { stage: 'how', trip, mode: null };
+}
+
+/**
+ * The reader answered the loop's trip question. No model call: the trip gets
+ * its time words, the departure its mode, and only a departure still missing
+ * its mode is asked how (once, so a trip costs two questions at most).
+ */
+async function answerTripQuestion(
+  params: RunAgentTurnParams,
+  ask: NonNullable<AgentTurnState['tripAsk']>,
+  answer: { when: string | null; mode: TravelMode | null },
+): Promise<AgentTurnResult> {
+  const { state, userMessage, deps } = params;
+  const turn = state.turn;
+  turn.turnNumber += 1;
+  turn.impactAsked = false;
+  turn.scriptedAsked = false;
+  const legs: AgentLeg[] = [];
+  const trip = ask.stage === 'when' ? withWhen(ask.trip, answer.when) : ask.trip;
+  const mode = answer.mode ?? ask.mode;
+  const departure = departureEntry(trip, state.persona.facts, mode);
+  const askHow = ask.stage === 'when' && departure !== null && mode === null;
+  const onFile = new Set(state.persona.facts.map((f) => comparableStatement(f.statement)));
+  const entries = [...(ask.stage === 'when' ? [trip] : []), ...(departure && !askHow ? [departure] : [])]
+    .filter((e) => !onFile.has(comparableStatement(String(e.statement))));
+  const proposals: AgentProposal[] = entries.map((e) => ({ statement: String(e.statement), kind: 'interest', place: null, replaces: null }));
+  if (entries.length > 0) {
+    const out = await deps.tools.saveExtractedFacts({ extracted_user_information: entries, proposals });
+    const leg = syntheticLeg(legs.length, 'saveExtractedFacts', { extracted_user_information: entries }, out);
+    legs.push(leg);
+    params.onLeg?.(leg);
+  }
+  if (askHow) askTripHow(params, legs, trip);
+  turn.turnActive = false;
+  turn.offeredStatements = proposals.map((p) => p.statement.toLowerCase());
+  turn.lastTurnAskedQuestion = turn.pendingChoice !== null;
+  turn.lastQuestion = turn.pendingChoice?.question ?? null;
+  turn.lastRoute = 'interest';
+  turn.lastSkill = 'facts/interest';
+  if (turn.pendingChoice === null) turn.choiceTurn = null;
+  turn.lastUserMessage = userMessage;
+  turn.lastReply = null;
+  turn.recentExchanges = withExchange(turn.recentExchanges, userMessage, '');
+  turn.lastSubjects = subjectsOf(proposals.map((p) => p.statement));
+  turn.resolvedChoice = null;
+  return {
+    legs,
+    reply: '',
+    acknowledgement: '',
+    closingLegFired: false,
+    noAnswerFallbackUsed: false,
+    closingClaim: false,
+    stagedSomething: entries.length > 0 || askHow,
+    processRetries: 0,
+    replyProcessUnfixed: false,
+    typedYesResume: false,
+    combinedRewriteOffered: null,
+    terminalReason: askHow ? 'awaiting-user' : 'settled',
+    unknownTools: [],
+    routeKind: 'interest',
+    skillLoaded: 'facts/interest',
+    skillsLoaded: ['facts/interest'],
+    proposals,
+    legBudgetHit: false,
+    legCapped: false,
+    rerouteAttempts: 0,
+    forcedProposal: false,
+    formatRetries: 0,
+    replyRetries: 0,
+    replyClaimUnfixed: false,
+    replyLeakUnfixed: false,
+    reProposals: 0,
+    refusedReplaces: 0,
+    resumedSkill: true,
+    state: turn,
+  };
+}
+
 export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTurnResult> {
   const { state, userMessage, deps } = params;
   let maxLegsThisTurn = params.maxLegs ?? MAX_AGENT_LEGS;
@@ -583,6 +708,23 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   const turn = state.turn;
   let saveAllOptions: string[] | null = null;
   if (params.forcedSkill) turn.pendingChoice = null;
+  // THE LOOP'S OWN TRIP QUESTION, read once. An answer finishes the trip with no
+  // model call; any other message leaves what it held to the end of this turn.
+  // A how chip never becomes `resolvedChoice`, which authorises deletes.
+  const tripAsk = params.mode === 'moreOptions' || params.forcedSkill ? null : turn.tripAsk ?? null;
+  if (params.mode !== 'moreOptions') turn.tripAsk = null;
+  if (tripAsk) {
+    const said = userMessage.trim().toLowerCase();
+    const chip = tripAsk.stage === 'how'
+      ? turn.pendingChoice?.options.find((o) => o.text.trim().toLowerCase() === said)
+      : undefined;
+    const tapped = (chip?.payload as { travelMode?: TravelMode } | null | undefined)?.travelMode;
+    const answer = tapped ? { when: null, mode: tapped } : readTripAnswer(tripAsk.stage, userMessage);
+    if (answer) {
+      turn.pendingChoice = null;
+      return answerTripQuestion(params, tripAsk, answer);
+    }
+  }
   /** A chip question was on screen when this message came, answered or not. */
   const choiceWasWaiting = turn.pendingChoice !== null;
   if (turn.pendingChoice) {
@@ -856,6 +998,11 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   let heldBackUnverifiedHome = false;
   /** The loop put the "Save as I wrote it" chip on screen. */
   let saveAsWrittenOffered = false;
+  /** An undated trip, held so the turn asks when it is (facts/interest's own
+   *  rule, which the model skipped on device). */
+  let heldTrip: Record<string, unknown> | null = null;
+  /** A dated trip whose departure waits for how they travel. */
+  let tripToAskHow: Record<string, unknown> | null = null;
   /** Entries the model marked as having no stake: out of the save, on their way
    *  to a follow card, and back as a fact card if no card comes. */
   let noStakeEntries: Record<string, unknown>[] = [];
@@ -2163,18 +2310,60 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           proposedStatements.add(statement.toLowerCase());
           offeredThisTurn.push(statement.toLowerCase());
         }
-        // A TRIP ABROAD ALSO LEAVES FROM HOME, as its own card. Left to the
-        // prompt, it was offered 0 times in 9.
+        // A TRIP CARRIES ITS DATES AND LEAVES FROM HOME. An undated trip is
+        // held and the turn asks when; a dated one brings "Travelling from
+        // <home> to <destination>" as its own card (topics come from one fact
+        // alone, so news about getting there needs its own fact), narrowed when
+        // the message says how, else asked how at the end of the turn. Left to
+        // the prompt, the departure came 0 times in 9 and the when question
+        // was skipped. Only the first trip, and never after the loop already
+        // asked about one last turn.
         for (const e of [...sanitised]) {
-          const from = fromHomeEntry(e, state.persona.facts, placeCandidates);
+          if (!isTripEntry(e) || heldTrip !== null || tripToAskHow !== null) continue;
+          const tripStatement = String(e.statement);
+          const when = whenOf(tripStatement) ?? whenOf(userMessage);
+          // shortcut: the time words are English, so only an English message in an English chat is judged undated; upgrade with time words per language.
+          const timeReadable = (state.persona.languageName ?? 'English') === 'English' && /\p{Script=Latin}/u.test(userMessage);
+          if (!when && timeReadable && tripAsk === null && !isPastTrip(`${userMessage} ${tripStatement}`)) {
+            sanitised.splice(sanitised.indexOf(e), 1);
+            const at = proposals.findIndex((p) => p.statement === tripStatement);
+            if (at >= 0) proposals.splice(at, 1);
+            proposedStatements.delete(tripStatement.toLowerCase());
+            const o = offeredThisTurn.indexOf(tripStatement.toLowerCase());
+            if (o >= 0) offeredThisTurn.splice(o, 1);
+            heldTrip = e;
+            continue;
+          }
+          // The message's own time words, when the model left them out of the trip.
+          if (when && !whenOf(tripStatement)) {
+            e.statement = String(withWhen(e, when).statement);
+            const p = proposals.find((x) => x.statement === tripStatement);
+            if (p) p.statement = String(e.statement);
+            proposedStatements.add(String(e.statement).toLowerCase());
+            offeredThisTurn.push(String(e.statement).toLowerCase());
+          }
+          if (sanitised.some((x) => isDepartureStatement(String(x.statement)))) continue;
+          const mode = travelModeOf(`${userMessage} ${String(e.statement)}`);
+          const from = departureEntry(e, state.persona.facts, mode);
           if (!from) continue;
+          if (mode === null && tripAsk === null) {
+            tripToAskHow = e;
+            continue;
+          }
           const statement = String(from.statement);
           if (proposedStatements.has(statement.toLowerCase()) || existingStatements.has(comparableStatement(statement))) continue;
-          if (sanitised.some((x) => /^travel\w*\s+from\b/i.test(String(x.statement)))) continue;
-          sanitised.push({ ...from, ...(typeof e.topic_skill_id === 'string' ? { topic_skill_id: e.topic_skill_id } : {}) });
+          sanitised.push(from);
           proposals.push({ statement, kind: routeKind, place: null, replaces: null });
           proposedStatements.add(statement.toLowerCase());
           offeredThisTurn.push(statement.toLowerCase());
+        }
+        // ONLY A HELD TRIP: nothing to stage, and the port's empty-list answer
+        // reads as staged. The loop writes the question after this leg.
+        if (sanitised.length === 0 && heldTrip !== null) {
+          const out = { staged: false, note: 'The app asks when the trip is. Write nothing.' };
+          leg.toolResults.push({ name: call.name, result: out });
+          toolResultsThisTurn.push({ name: call.name, result: out });
+          continue;
         }
         // EVERYTHING WENT TO THE FOLLOW CARD. The port is not called (its
         // empty-list answer reads as staged), and `factsSaved: 0` keeps the
@@ -2488,6 +2677,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       break;
     }
 
+    // A HELD TRIP ENDS THE TURN: the loop asks when, and a later leg would only
+    // be forced to offer the same undated trip again.
+    if (heldTrip !== null && !terminatedByChoice && !terminatedByCard) break;
     if (terminatedByChoice || terminatedByCard) {
       if (terminalReason === 'settled') terminalReason = 'awaiting-user';
       // THE SENTENCE BESIDE A CARD IS THE REPLY, and the card ends the turn
@@ -3046,6 +3238,63 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     params.onLeg?.(leg);
   }
 
+  // ---- A TRIP: asked when, asked how, or what an unanswered question held --
+  if (!moreOptionsMode && terminalReason !== 'transport-error') {
+    const copy = params.tripCopy ?? TRIP_COPY;
+    const tripOffered = proposals.some((p) => isTripEntry({ statement: p.statement }));
+    const departureOffered = proposals.some((p) => isDepartureStatement(p.statement));
+    const late: Record<string, unknown>[] = [];
+    // The reader moved on from last turn's question: what it held, as it stands.
+    if (tripAsk?.stage === 'when' && !tripOffered) late.push(tripAsk.trip);
+    if (tripAsk && !departureOffered) {
+      const from = departureEntry(tripAsk.trip, state.persona.facts, tripAsk.mode);
+      if (from) late.push(from);
+    }
+    let askWhen = false;
+    if (heldTrip !== null) {
+      // One question per turn: beside a chip question the trip goes as it stands.
+      if (turn.pendingChoice === null) askWhen = true;
+      else late.push(heldTrip, ...[departureEntry(heldTrip, state.persona.facts, travelModeOf(userMessage))].filter((e) => e !== null));
+    }
+    let askHow = false;
+    if (tripToAskHow !== null && !departureOffered) {
+      if (turn.pendingChoice === null && !askWhen) askHow = true;
+      else {
+        const from = departureEntry(tripToAskHow, state.persona.facts, null);
+        if (from) late.push(from);
+      }
+    }
+    const entries = late.filter((e) => {
+      const statement = String(e.statement);
+      return !existingStatements.has(comparableStatement(statement)) && !proposedStatements.has(statement.toLowerCase());
+    });
+    if (entries.length > 0) {
+      const lateProposals: AgentProposal[] = entries.map((e) => ({ statement: String(e.statement), kind: 'interest', place: null, replaces: null }));
+      const out = await deps.tools.saveExtractedFacts({ extracted_user_information: entries, proposals: lateProposals });
+      const leg = syntheticLeg(legs.length, 'saveExtractedFacts', { extracted_user_information: entries }, out);
+      legs.push(leg);
+      params.onLeg?.(leg);
+      proposals.push(...lateProposals);
+      for (const p of lateProposals) {
+        proposedStatements.add(p.statement.toLowerCase());
+        offeredThisTurn.push(p.statement.toLowerCase());
+      }
+      proposedSomething = true;
+    }
+    if (askWhen) {
+      reply = copy.when;
+      turn.tripAsk = { stage: 'when', trip: heldTrip!, mode: travelModeOf(userMessage) };
+    }
+    if (askHow) {
+      askTripHow(params, legs, tripToAskHow!);
+      proposedSomething = true;
+      terminalReason = 'awaiting-user';
+      // The chips ask; a question in the bubble above them would ask twice.
+      if (/\?\s*$/.test(cleanProse(reply))) reply = '';
+    }
+    if ((entries.length > 0 || askWhen) && (terminalReason === 'no-proposal' || terminalReason === 'leg-cap')) terminalReason = 'settled';
+  }
+
   // ---- A RESOLVED PLACE THE TURN NEVER OFFERED -----------------------------
   await offerResolvedPlaceAtEnd();
 
@@ -3056,6 +3305,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   if (
     (sawNoMatch || heldBackUnverifiedHome)
     && (!proposedSomething || heldBackUnverifiedHome)
+    && heldTrip === null
     && turn.pendingChoice === null
     && terminalReason !== 'transport-error'
     && skillsLoaded.some((id) => id.startsWith('facts/'))

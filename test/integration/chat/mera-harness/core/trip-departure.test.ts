@@ -1,0 +1,199 @@
+// A trip leaves from home. With a home on file, a trip also gets the departure as
+// its own fact, so news about getting there shows at once. A trip with no time is
+// asked when first; a departure with no mode is asked how, with three chips.
+
+import { createAgentState, runAgentTurn, type AgentPersona, type AgentState } from '@/lib/mera-harness/core/core';
+import { departureEntry, readTripAnswer, whenOf, travelModeOf } from '@/lib/mera-harness/core/trip';
+import type { AgentDeps, AgentModelResult, AgentTurnResult } from '@/lib/mera-harness/core/types';
+
+const HOME_KEY = 'location: neighborhood/area, city, and country (preserve specifics)';
+const TRIP_KEY = 'planned_travel: upcoming trips';
+const LONDON = { id: 'h', statement: 'Lives in London', attribute: HOME_KEY, placeParts: [{ city: 'London', country: 'United Kingdom' }] };
+const CANARY = { id: 'h', statement: 'Lives in Canary Wharf', attribute: HOME_KEY, placeParts: [{ city: 'London', country: 'United Kingdom' }] };
+
+function res(over: Partial<AgentModelResult> = {}): AgentModelResult {
+  return { content: '', toolCalls: [], finishReason: 'stop', truncated: false, usage: null, modelSent: 'fake', latencyMs: 1, error: null, ...over };
+}
+const tc = (name: string, args: unknown) => ({ name, argumentsRaw: JSON.stringify(args) });
+const trip = (statement: string) => ({ statement, questionnaire_attribute: TRIP_KEY });
+
+/** Route to facts/interest, save what the model writes, then one closing line. */
+function interestTurn(entries: Record<string, unknown>[]): AgentModelResult[] {
+  return [
+    res({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
+    res({ content: '', toolCalls: [tc('saveExtractedFacts', { extracted_user_information: entries })] }),
+    res({ content: 'Here it is.' }),
+  ];
+}
+
+function harness(persona: AgentPersona) {
+  const state: AgentState = createAgentState(persona);
+  const saved: string[][] = [];
+  let script: AgentModelResult[] = [];
+  let calls = 0;
+  const deps: AgentDeps = {
+    callModel: async () => {
+      calls++;
+      return script.shift() ?? res({ content: 'Okay.' });
+    },
+    tools: {
+      findSimilarFacts: async () => ({ candidates: [] }),
+      lookupPlace: async () => ({ status: 'no_match', query: 'x' }),
+      saveExtractedFacts: async (args) => {
+        const list = (args as { extracted_user_information: Record<string, unknown>[] }).extracted_user_information;
+        saved.push(list.map((e) => String(e.statement)));
+        return { staged: true, pendingFacts: list.map(() => ({})) };
+      },
+      deleteUserFacts: async () => ({ deleted: [] }),
+    },
+    loadSkill: (id) => (id === 'facts/interest' ? 'INTEREST BODY' : id === 'conversation/question' ? 'QUESTION BODY' : null),
+    skillIds: () => ['facts/interest', 'topics/interest', 'conversation/question'],
+  };
+  const turn = async (message: string, next: AgentModelResult[] = []): Promise<AgentTurnResult & { calls: number }> => {
+    script = next;
+    calls = 0;
+    const out = await runAgentTurn({ state, userMessage: message, deps });
+    return { ...out, calls };
+  };
+  return { state, saved, turn };
+}
+
+describe('the departure fact', () => {
+  it.each([
+    ['Trip to Amsterdam next week', null, 'Travelling from London to Amsterdam, next week'],
+    ['Traveling to Amsterdam', null, 'Travelling from London to Amsterdam'],
+    ['Trip to Paris next week', 'train', 'Taking the train from London to Paris, next week'],
+    ['Trip to Amsterdam next week', 'flight', 'Flying from London to Amsterdam, next week'],
+    ['Trip to Manchester next month', 'car', 'Driving from London to Manchester, next month'],
+    ['Trip to Gothenburg for a book fair, 3 to 5 May', null, 'Travelling from London to Gothenburg, 3 to 5 May'],
+  ] as const)('%s (%s) -> %s', (statement, mode, from) => {
+    expect(departureEntry(trip(statement), [LONDON], mode)?.statement).toBe(from);
+  });
+
+  it('leaves from the city in the place data, not the words of the home', () => {
+    expect(departureEntry(trip('Trip to Amsterdam next week'), [CANARY], null)?.statement)
+      .toBe('Travelling from London to Amsterdam, next week');
+  });
+
+  it('leaves from the home as written when the home has no place data', () => {
+    const bare = { id: 'h', statement: 'Lives in Canary Wharf', attribute: HOME_KEY };
+    expect(departureEntry(trip('Trip to Amsterdam next week'), [bare], null)?.statement)
+      .toBe('Travelling from Canary Wharf to Amsterdam, next week');
+  });
+
+  it('none without a home, or for a trip to the home city itself', () => {
+    expect(departureEntry(trip('Trip to Amsterdam next week'), [], null)).toBeNull();
+    expect(departureEntry(trip('Trip to London next week'), [LONDON], null)).toBeNull();
+    expect(departureEntry(trip('On holiday in London'), [LONDON], null)).toBeNull();
+  });
+
+  it('reads time and mode apart', () => {
+    expect(whenOf("I'm going to Paris next week by train")).toBe('next week');
+    expect(travelModeOf("I'm going to Paris next week by train")).toBe('train');
+    expect(travelModeOf('flying to Rome')).toBe('flight');
+    expect(travelModeOf("I'm travelling to Amsterdam")).toBeNull();
+  });
+
+  it('reads an answer, and a new subject as no answer', () => {
+    expect(readTripAnswer('when', 'next week')).toEqual({ when: 'next week', mode: null });
+    expect(readTripAnswer('when', "I'm going in March, by train")).toEqual({ when: 'in March', mode: 'train' });
+    expect(readTripAnswer('when', 'not sure yet')).toEqual({ when: null, mode: null });
+    expect(readTripAnswer('when', 'I also love jazz')).toBeNull();
+    expect(readTripAnswer('when', 'next week, and I work as a nurse at the Royal London Hospital')).toBeNull();
+    expect(readTripAnswer('how', 'by train')).toEqual({ when: null, mode: 'train' });
+    expect(readTripAnswer('how', 'I also love jazz')).toBeNull();
+  });
+});
+
+describe('a trip turn with a home on file', () => {
+  it('a dated trip that says how gets the narrowed departure and no question', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    const out = await h.turn("I'm going to Paris next week by train", interestTurn([trip('Trip to Paris next week')]));
+    expect(h.saved.flat()).toEqual(['Trip to Paris next week', 'Taking the train from London to Paris, next week']);
+    expect(h.state.turn.pendingChoice).toBeNull();
+    expect(out.terminalReason).not.toBe('awaiting-user');
+  });
+
+  it('a dated trip asks how, and the chip narrows the departure with no model call', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [CANARY] });
+    const first = await h.turn("I'm travelling to Amsterdam next week", interestTurn([trip('Trip to Amsterdam next week')]));
+    expect(h.saved.flat()).toEqual(['Trip to Amsterdam next week']);
+    expect(h.state.turn.pendingChoice?.question).toBe('How are you getting there?');
+    expect(h.state.turn.pendingChoice?.options.map((o) => o.text)).toEqual(['Flight', 'Train', 'Car']);
+    expect(first.terminalReason).toBe('awaiting-user');
+    const ask = first.legs.flatMap((l) => l.toolCalls).find((c) => c.name === 'ask_choice');
+    expect(JSON.parse(ask!.argumentsRaw).options).toEqual(['Flight', 'Train', 'Car']);
+
+    const second = await h.turn('Flight');
+    expect(second.calls).toBe(0);
+    expect(h.saved.flat()).toEqual(['Trip to Amsterdam next week', 'Flying from London to Amsterdam, next week']);
+    expect(h.state.turn.pendingChoice).toBeNull();
+    expect(h.state.turn.resolvedChoice).toBeNull();
+  });
+
+  it('a domestic trip still leaves from home', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn('Trip to Manchester next month', interestTurn([trip('Trip to Manchester next month')]));
+    await h.turn('Car');
+    expect(h.saved.flat()).toEqual(['Trip to Manchester next month', 'Driving from London to Manchester, next month']);
+  });
+
+  it('a reader who ignores the how question still gets the departure', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn("I'm travelling to Amsterdam next week", interestTurn([trip('Trip to Amsterdam next week')]));
+    await h.turn('I also love jazz', interestTurn([{ statement: 'Loves jazz', questionnaire_attribute: 'entertainment_genres: preferred genres' }]));
+    expect(h.saved.flat()).toEqual(['Trip to Amsterdam next week', 'Loves jazz', 'Travelling from London to Amsterdam, next week']);
+    expect(h.state.turn.pendingChoice).toBeNull();
+  });
+
+  it('a trip with no time is asked when first, then how, then carded', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    const first = await h.turn("I'm travelling to Amsterdam", interestTurn([trip('Traveling to Amsterdam')]));
+    expect(h.saved.flat()).toEqual([]);
+    expect(first.reply).toBe('When are you going?');
+    expect(h.state.turn.pendingChoice).toBeNull();
+
+    const second = await h.turn('next week');
+    expect(second.calls).toBe(0);
+    expect(h.saved.flat()).toEqual(['Traveling to Amsterdam, next week']);
+    expect(h.state.turn.pendingChoice?.question).toBe('How are you getting there?');
+
+    await h.turn('Train');
+    expect(h.saved.flat()).toEqual(['Traveling to Amsterdam, next week', 'Taking the train from London to Amsterdam, next week']);
+  });
+
+  it('an answer to when that also says how asks nothing more', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn("I'm travelling to Amsterdam", interestTurn([trip('Traveling to Amsterdam')]));
+    await h.turn('in March, flying');
+    expect(h.saved.flat()).toEqual(['Traveling to Amsterdam, in March', 'Flying from London to Amsterdam, in March']);
+    expect(h.state.turn.pendingChoice).toBeNull();
+  });
+
+  it('the when question is asked once: a reader who moves on keeps the trip', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn("I'm travelling to Amsterdam", interestTurn([trip('Traveling to Amsterdam')]));
+    await h.turn('I also love jazz', interestTurn([{ statement: 'Loves jazz', questionnaire_attribute: 'entertainment_genres: preferred genres' }]));
+    expect(h.saved.flat()).toEqual(['Loves jazz', 'Traveling to Amsterdam', 'Travelling from London to Amsterdam']);
+  });
+});
+
+describe('a trip turn with no home on file', () => {
+  it('offers the trip alone and asks nothing', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [] });
+    const out = await h.turn("I'm travelling to Amsterdam next week", interestTurn([trip('Trip to Amsterdam next week')]));
+    expect(h.saved.flat()).toEqual(['Trip to Amsterdam next week']);
+    expect(h.state.turn.pendingChoice).toBeNull();
+    expect(out.terminalReason).not.toBe('awaiting-user');
+  });
+
+  it('still asks when for an undated trip', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [] });
+    const out = await h.turn("I'm travelling to Amsterdam", interestTurn([trip('Traveling to Amsterdam')]));
+    expect(h.saved.flat()).toEqual([]);
+    expect(out.reply).toBe('When are you going?');
+    await h.turn('next week');
+    expect(h.saved.flat()).toEqual(['Traveling to Amsterdam, next week']);
+    expect(h.state.turn.pendingChoice).toBeNull();
+  });
+});

@@ -309,6 +309,24 @@ describe('buildAgentPersona pins the app language', () => {
   });
 });
 
+// A trip leaves from the home's city as the place data names it, never from a rewrite of the
+// statement, which keeps the reader's own words ("Lives in Canary Wharf").
+describe('buildAgentPersona carries place names by level', () => {
+  it('gives each fact the city and country of its places', async () => {
+    const { buildAgentPersona } = require('@/lib/chat-tools/agent-device-port') as typeof import('@/lib/chat-tools/agent-device-port');
+    const { setFactPlaces } = require('@/lib/database/services/fact-service') as typeof import('@/lib/database/services/fact-service');
+    const [home] = await seedFacts([{ statement: 'Lives in Canary Wharf', attribute: 'location: neighborhood/area, city, and country (preserve specifics)' }]);
+    await setFactPlaces(home.id, ['GB|England|London'], 'sweep', { regenerate: false });
+
+    const persona = await buildAgentPersona('persona-CONFIG');
+
+    expect(persona.facts[0]).toMatchObject({
+      statement: 'Lives in Canary Wharf',
+      placeParts: [{ city: 'London', country: 'United Kingdom' }],
+    });
+  });
+});
+
 // The live tool row: the port brackets every device tool with start and end, under the CONTRACT
 // name the step labels key on, so the strip can rest on the phone while the tool really runs.
 describe('onTool: the tool the phone is running', () => {

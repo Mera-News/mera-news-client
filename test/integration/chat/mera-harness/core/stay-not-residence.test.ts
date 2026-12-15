@@ -3,7 +3,7 @@
 // one; the loop runs such a turn as an interest instead.
 
 import { createAgentState, runAgentTurn, type AgentPersona } from '@/lib/mera-harness/core/core';
-import { fromHomeEntry, speaksOfStayNotMove } from '@/lib/mera-harness/core/fact-normalise';
+import { speaksOfStayNotMove } from '@/lib/mera-harness/core/fact-normalise';
 import type { AgentDeps, AgentModelRequest, AgentModelResult } from '@/lib/mera-harness/core/types';
 
 const HOME_KEY = 'location: neighborhood/area, city, and country (preserve specifics)';
@@ -70,37 +70,7 @@ describe('speaksOfStayNotMove', () => {
   ])('%s -> %s', (message, stay) => expect(speaksOfStayNotMove(message)).toBe(stay));
 });
 
-describe('fromHomeEntry: a trip also leaves from home', () => {
-  const TRIP_KEY = 'planned_travel: upcoming trips';
-  const trip = (statement: string) => ({ statement, questionnaire_attribute: TRIP_KEY });
-  const home = [{ id: 'h', statement: 'Lives in Amsterdam, North Holland, Netherlands, EU', attribute: HOME_KEY }];
-  const funchal = { locality: 'Funchal', admin1: 'Madeira', countryCode: 'PT', countryName: 'Portugal', bloc: 'EU' as const };
-
-  it.each([
-    ['Trip to China next month', 'Travelling from Netherlands, next month'],
-    ['Trip to Madeira in March', 'Travelling from Netherlands, in March'],
-    ['Trip to Gothenburg for a book fair, 3 to 5 May', 'Travelling from Netherlands, 3 to 5 May'],
-    ['Trip to Lyon next weekend', 'Travelling from Netherlands, next weekend'],
-  ])('%s -> %s', (statement, from) => {
-    expect(fromHomeEntry(trip(statement), home, [])).toEqual({ statement: from, questionnaire_attribute: TRIP_KEY });
-  });
-
-  it('nothing without time words, without a home, for a trip at home, or for another key', () => {
-    expect(fromHomeEntry(trip('Trip to China'), home, [])).toBeNull();
-    expect(fromHomeEntry(trip('Trip to China next month'), [], [])).toBeNull();
-    expect(fromHomeEntry(trip('Trip to Rotterdam, Netherlands, next week'), home, [])).toBeNull();
-    expect(fromHomeEntry(trip('Trip to Amsterdam next week'), home, [])).toBeNull();
-    expect(fromHomeEntry({ statement: 'Follows AI next month', questionnaire_attribute: 'topics: general interests' }, home, [])).toBeNull();
-  });
-
-  it('a destination in the home country, found by the lookup, is no departure', () => {
-    const lisbonHome = [{ id: 'h', statement: 'Lives in Lisbon, Lisbon, Portugal, EU', attribute: HOME_KEY }];
-    expect(fromHomeEntry(trip('Trip to Funchal in March'), lisbonHome, [funchal])).toBeNull();
-    expect(fromHomeEntry(trip('Trip to Funchal in March'), home, [funchal])).not.toBeNull();
-  });
-});
-
-it('a trip turn offers the departure from home beside the trip', async () => {
+it('a dated trip turn offers the departure from home beside the trip', async () => {
   const saved: Record<string, unknown>[] = [];
   let i = 0;
   const script = [
@@ -124,7 +94,7 @@ it('a trip turn offers the departure from home beside the trip', async () => {
     loadSkill: (id) => (id === 'facts/interest' ? 'INTEREST BODY' : null),
     skillIds: () => ['facts/interest', 'topics/interest'],
   };
-  await runAgentTurn({ state: createAgentState(PERSONA), userMessage: "I'm travelling to china next month", deps });
-  expect(saved.map((e) => e.statement)).toEqual(['Trip to China next month', 'Travelling from Netherlands, next month']);
+  await runAgentTurn({ state: createAgentState(PERSONA), userMessage: "I'm flying to china next month", deps });
+  expect(saved.map((e) => e.statement)).toEqual(['Trip to China next month', 'Flying from Amsterdam to China, next month']);
   expect(saved[1]).toMatchObject({ questionnaire_attribute: 'planned_travel: upcoming trips', topic_skill_id: 'topics/interest' });
 });

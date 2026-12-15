@@ -261,6 +261,14 @@ export function describeFactPlaces(fact: FactPlacesInput): string | null {
   return names.length > 0 ? names.join('; ') : null;
 }
 
+/** City and country names of each country-level or finer place, for code that must not parse prose. */
+export function factPlaceParts(fact: FactPlacesInput): { city: string | null; country: string | null }[] {
+  return factPlaces(fact)
+    .map(parsePlace)
+    .filter((p): p is ParsedPlace => !!p?.country)
+    .map((p) => ({ city: p.city ?? null, country: countryName(p.country as string) }));
+}
+
 /** The fact as every cloud prompt shows it: "<statement> (news from: <names>)". */
 export function factLineWithPlaces(fact: FactPlacesInput): string {
   const names = describeFactPlaces(fact);

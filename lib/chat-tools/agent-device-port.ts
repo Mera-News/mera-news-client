@@ -37,7 +37,7 @@ import { promptLanguageName } from '../supported-languages';
 import { canonicalizeLanguageCode } from '../algorithms/language-codes';
 import { withReaderPhrase } from '../news-harness/on-device/follow-story/reader-phrase';
 import type { AgentPersona } from '@/lib/mera-harness';
-import { describeFactPlaces } from '../news-harness/persona-management/fact-places';
+import { describeFactPlaces, factPlaceParts } from '../news-harness/persona-management/fact-places';
 import logger from '../logger';
 import { userTapOnlyRefusal } from '../news-harness/core/proposals';
 import type { ToolExecutionResult } from '../news-harness/core/types';
@@ -695,6 +695,7 @@ export async function buildAgentPersona(
       statement: f.statement,
       attribute: f.questionnaireAttribute ?? null,
       places: describeFactPlaces(f) ?? undefined,
+      placeParts: factPlaceParts(f),
     })),
     surface: agentId.endsWith('ONBOARDING') ? 'ONBOARDING' : 'CONFIG',
     languageName,

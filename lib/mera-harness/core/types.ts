@@ -227,6 +227,10 @@ export interface AgentTurnState {
   /** What the last turn was about: its web search queries, explainMera topics,
    *  offered statements and card subjects. Named first when a message points back. */
   lastSubjects: string[];
+  /** The loop's own trip question is waiting: when the trip is (one line), or how
+   *  they travel (chips). Holds the trip, so an answer finishes it with no model
+   *  call and a message about something else still gets what was held. */
+  tripAsk?: { stage: 'when' | 'how'; trip: Record<string, unknown>; mode: 'flight' | 'train' | 'car' | null } | null;
 }
 
 export function createAgentTurnState(): AgentTurnState {

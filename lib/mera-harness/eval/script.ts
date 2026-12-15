@@ -205,6 +205,7 @@ function parsePersona(scriptId: string, raw: unknown): ScriptPersona {
           typeof fr.questionnaireAttribute === 'string' ? fr.questionnaireAttribute : 'other',
         kind,
         placeChain: fr.placeChain as ScriptPersona['facts'][number]['placeChain'],
+        ...(Array.isArray(fr.placeParts) ? { placeParts: fr.placeParts as ScriptPersona['facts'][number]['placeParts'] } : {}),
       };
     }),
     topics: topics.map((t, i) => {

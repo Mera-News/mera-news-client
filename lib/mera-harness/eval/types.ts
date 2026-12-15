@@ -383,6 +383,8 @@ export interface ScriptPersona {
     questionnaireAttribute: string;
     kind?: FactKind;
     placeChain?: import('./contract').Place;
+    /** The fact's place data as the device reads it (`metadata.places` by level). */
+    placeParts?: { city: string | null; country: string | null }[];
   }[];
   topics: { id: string; text: string }[];
   /** Outlets `set_publication_pref` may name (case and spacing folded). The fake
