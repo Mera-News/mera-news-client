@@ -171,7 +171,9 @@ export const SAVE_INTEREST_FACTS_TOOL: ToolDefinition = {
     ...SAVE_FACTS_TOOL.function,
     description:
       `${SAVE_FACTS_TOOL.function.description} Set has_stake true when they said how this touches their life, work, money, health, family or travel, `
-      + 'false when they only said they like it. "I\'m into Formula 1" is false. "I\'m going to the Monaco GP" and "I coach a football club" are true. Unsure is false.',
+      + 'or when it ties to a fact already in Known Facts (their work, home or family); then the statement names that link. '
+      + 'false when they only said they like it and it ties to nothing known. "I\'m into Formula 1" is false. "I\'m going to the Monaco GP" and "I coach a football club" are true. '
+      + 'An architect saying "I\'m into 3D printing" is true: "Follows 3D printing in construction". Unsure is false.',
     parameters: {
       type: 'object',
       properties: {

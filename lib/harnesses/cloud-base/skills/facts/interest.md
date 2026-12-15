@@ -46,6 +46,12 @@ stapling it here produces topics about a place they did not mention in this brea
 
 - Bad: "Plays chess in Amsterdam".
 
+## Tied to a fact already known
+When the interest touches a fact in Known Facts (their work, their home, their family), it is a
+stake: `has_stake` true, and the statement names that link. An architect into 3D printing is
+"Follows 3D printing in construction". A club from their home city is a stake too. An interest
+that touches no known fact keeps `has_stake` false.
+
 ## The attribute key is one of six
 There is no single interests key. Pick the one that matches, exactly as written:
 
