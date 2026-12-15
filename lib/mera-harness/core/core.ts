@@ -1769,7 +1769,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       // most. Asked by the model, they were "Is this a trip or a move?" and "When
       // exactly next month?", and a chip question the reader typed past lost the trip.
       if (call.name === 'ask_choice' && skillLoaded === 'facts/interest' && speaksOfStayNotMove(userMessage)) {
-        const out = { error: 'Ask nothing. Offer the trip now with saveExtractedFacts, in their words; the app asks when and how.' };
+        const out = { error: 'Ask nothing. Offer the trip now with saveExtractedFacts, in their words.' };
         leg.toolResults.push({ name: call.name, result: out });
         toolResultsThisTurn.push({ name: call.name, result: out });
         sawContinuationTool = true;

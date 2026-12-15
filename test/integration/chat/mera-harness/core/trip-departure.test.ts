@@ -32,9 +32,11 @@ function harness(persona: AgentPersona) {
   let place: Place | null = null;
   let script: AgentModelResult[] = [];
   let calls = 0;
+  const sent: string[] = [];
   const deps: AgentDeps = {
-    callModel: async () => {
+    callModel: async (req) => {
       calls++;
+      sent.push(JSON.stringify(req));
       return script.shift() ?? res({ content: 'Okay.' });
     },
     tools: {
@@ -56,7 +58,7 @@ function harness(persona: AgentPersona) {
     const out = await runAgentTurn({ state, userMessage: message, deps });
     return { ...out, calls };
   };
-  return { state, saved, turn, resolve: (p: Place) => { place = p; } };
+  return { state, saved, sent, turn, resolve: (p: Place) => { place = p; } };
 }
 
 describe('the departure fact', () => {
@@ -185,6 +187,16 @@ describe('the loop owns the trip questions', () => {
     const out = await h.turn("I'm on holidays in Lisbon", interestTurn([trip('Trip to Lisbon for a holiday')]));
     expect(out.reply).not.toBe('When are you going?');
     expect(h.saved.flat()).toContain('Trip to Lisbon for a holiday');
+  });
+
+  it('a refused ask on a stay under way promises no question from the app', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn("I'm on holidays in Lisbon", [
+      res({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
+      res({ toolCalls: [tc('ask_choice', { question: 'When are you back?', options: ['Soon', 'Later'] })] }),
+    ]);
+    expect(h.sent.at(-1)).toContain('Ask nothing');
+    expect(h.sent.at(-1)).not.toMatch(/the app asks/i);
   });
 
   it('the model asking about a trip itself is refused, and the loop asks', async () => {
