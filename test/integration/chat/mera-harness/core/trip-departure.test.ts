@@ -26,12 +26,13 @@ function interestTurn(entries: Record<string, unknown>[]): AgentModelResult[] {
   ];
 }
 
-function harness(persona: AgentPersona) {
+function harness(persona: AgentPersona, opts: { follow?: boolean } = {}) {
   const state: AgentState = createAgentState(persona);
   const saved: string[][] = [];
   let place: Place | null = null;
   let script: AgentModelResult[] = [];
   let calls = 0;
+  let tracked = 0;
   const sent: string[] = [];
   const deps: AgentDeps = {
     callModel: async (req) => {
@@ -48,6 +49,12 @@ function harness(persona: AgentPersona) {
         return { staged: true, pendingFacts: list.map(() => ({})) };
       },
       deleteUserFacts: async () => ({ deleted: [] }),
+      ...(opts.follow
+        ? {
+            proposeTrack: async () => { tracked++; return { staged: true }; },
+            searchNews: async () => ({ results: [] }),
+          }
+        : {}),
     },
     loadSkill: (id) => (id === 'facts/interest' ? 'INTEREST BODY' : id === 'conversation/question' ? 'QUESTION BODY' : null),
     skillIds: () => ['facts/interest', 'topics/interest', 'conversation/question'],
@@ -58,7 +65,7 @@ function harness(persona: AgentPersona) {
     const out = await runAgentTurn({ state, userMessage: message, deps });
     return { ...out, calls };
   };
-  return { state, saved, sent, turn, resolve: (p: Place) => { place = p; } };
+  return { state, saved, sent, turn, get tracked() { return tracked; }, resolve: (p: Place) => { place = p; } };
 }
 
 describe('the departure fact', () => {
@@ -209,6 +216,22 @@ describe('the loop owns the trip questions', () => {
     expect(out.reply).toBe('When are you going?');
     expect(h.state.turn.pendingChoice).toBeNull();
     expect(h.state.turn.tripAsk?.stage).toBe('when');
+  });
+
+  it('a trip is a stake: one written without is still held and asked when, never a follow card', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] }, { follow: true });
+    const out = await h.turn("I'm travelling to Amsterdam", interestTurn([{ ...trip('Trip to Amsterdam'), has_stake: false }]));
+    expect(out.reply).toBe('When are you going?');
+    expect(h.tracked).toBe(0);
+    expect(h.saved.flat()).toEqual([]);
+  });
+
+  it('a time the reader never said is not the trip\'s: it is asked when', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    const out = await h.turn("I'm travelling to Amsterdam", interestTurn([trip('Trip to Amsterdam next weekend')]));
+    expect(out.reply).toBe('When are you going?');
+    await h.turn('in May');
+    expect(h.saved.flat()).toEqual(['Trip to Amsterdam, in May']);
   });
 
   it('a looked-up destination is never offered back as the home', async () => {

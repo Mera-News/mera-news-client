@@ -2130,7 +2130,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           // NO STAKE, BY THE MODEL'S SLOT AND THE LOOP'S HAND. Strictly false:
           // a missing or malformed value is today's fact card. Past every guard
           // above, so a duplicate or an invented forced offer never gets a card.
-          if (entry.has_stake === false && skillLoaded === 'facts/interest' && deps.tools.proposeTrack) {
+          // A trip is always a stake: it is the reader's own, and the loop asks when and how.
+          if (entry.has_stake === false && !isTripEntry(entry) && skillLoaded === 'facts/interest' && deps.tools.proposeTrack) {
             noStakeEntries.push({
               ...entry,
               statement,
@@ -2331,10 +2332,23 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         // asked about one last turn.
         for (const e of [...sanitised]) {
           if (!isTripEntry(e) || heldTrip !== null || tripToAskHow !== null) continue;
-          const tripStatement = String(e.statement);
-          const when = whenOf(tripStatement) ?? whenOf(userMessage);
           // shortcut: the time words are English, so only an English message in an English chat is judged undated; upgrade with time words per language.
           const timeReadable = (state.persona.languageName ?? 'English') === 'English' && /\p{Script=Latin}/u.test(userMessage);
+          // A time in the trip the message never gave was made up ("next weekend" for no time at all): it goes.
+          const said = whenOf(userMessage);
+          const written = whenOf(String(e.statement));
+          if (timeReadable && tripAsk === null && said === null && written !== null) {
+            const was = String(e.statement);
+            e.statement = was.replace(written, '').replace(/[\s,]+$/, '').replace(/\s{2,}/g, ' ').trim();
+            const p = proposals.find((x) => x.statement === was);
+            if (p) p.statement = String(e.statement);
+            proposedStatements.delete(was.toLowerCase());
+            proposedStatements.add(String(e.statement).toLowerCase());
+            const o = offeredThisTurn.indexOf(was.toLowerCase());
+            if (o >= 0) offeredThisTurn[o] = String(e.statement).toLowerCase();
+          }
+          const tripStatement = String(e.statement);
+          const when = whenOf(tripStatement) ?? said;
           if (!when && timeReadable && tripAsk === null && !isTripUnderWayOrPast(`${userMessage} ${tripStatement}`)) {
             sanitised.splice(sanitised.indexOf(e), 1);
             const at = proposals.findIndex((p) => p.statement === tripStatement);
