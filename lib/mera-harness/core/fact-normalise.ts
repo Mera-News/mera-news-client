@@ -291,3 +291,51 @@ export function speaksOfCommuteNotHome(message: string): boolean {
   return /\b(?:commut\w*|office|workplace|work(?:s|ing)?\s+(?:in|at|from))\b/i.test(t)
     && !/\b(?:live[sd]?|living|mov(?:e|ed|ing)|relocat\w*|based|home)\b/i.test(t);
 }
+
+/**
+ * The message speaks of a stay somewhere and says nothing of living there
+ * ("I'm travelling to China next month", "Going to Madeira in March").
+ * shortcut: English words only; another language falls through to the route the model chose.
+ */
+export function speaksOfStayNotMove(message: string): boolean {
+  const t = message ?? '';
+  return /\b(?:travel\w*|trip|holidays?|vacation|visit\w*|going\s+to|heading\s+to|flying\s+to|conference)\b/i.test(t)
+    && !/\b(?:live[sd]?|living|mov(?:e|ed|ing)|relocat\w*|emigrat\w*|settl(?:e|ed|ing))\b/i.test(t);
+}
+
+const TRAVEL_KEY = 'planned_travel: upcoming trips';
+const MONTH = '(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\b';
+const SPAN = '(?:week(?:end)?|month|year|spring|summer|autumn|fall|winter|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b';
+// shortcut: English time words only (statements are written in English); a trip with none gets no departure fact.
+const TRIP_WHEN = new RegExp(
+  `\\b(?:(?:next|this|coming)\\s+${SPAN}|tomorrow|tonight`
+    + `|(?:in|on|from|during|over|until)\\s+(?:early\\s+|mid\\s+|late\\s+)?(?:${MONTH}|${SPAN}|christmas|easter|\\d)`
+    + `|\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:to|-)\\s*\\d{1,2}(?:st|nd|rd|th)?)?\\s+${MONTH}|${MONTH})[^,;()]*`,
+  'i',
+);
+
+/**
+ * A trip abroad also leaves from home: "Travelling from <home country>, <the
+ * trip's own time words>", so the news about leaving reaches them and stops
+ * with the trip. Null for any other entry, a trip with no time words, no home
+ * on file, or a destination in the home country.
+ */
+export function fromHomeEntry(
+  entry: Record<string, unknown>,
+  facts: readonly AgentPersonaFact[],
+  known: readonly Place[],
+): Record<string, unknown> | null {
+  const trip = typeof entry.statement === 'string' ? entry.statement : '';
+  if (entry.questionnaire_attribute !== TRAVEL_KEY && !/^(?:trip|travel\w*)\b/i.test(trip)) return null;
+  if (/^travel\w*\s+from\b/i.test(trip)) return null;
+  const when = TRIP_WHEN.exec(trip)?.[0].trim();
+  const home = facts.find(isHomeFact);
+  if (!when || !home) return null;
+  const rungs = home.statement.replace(/^(?:lives|living|based|resides?)\s+in\s+/i, '').split(',').map((r) => r.trim()).filter(Boolean);
+  const country = countryOf(home.statement, known) ?? (rungs.length >= 3 ? rungs[rungs.length - 1] : null);
+  if (!country) return null;
+  const lower = trip.toLowerCase();
+  if (lower.includes(country.toLowerCase()) || lower.includes(rungs[0].toLowerCase())) return null;
+  if (sameCountry(countryOf(trip, known), country)) return null;
+  return { statement: `Travelling from ${country}, ${when}`, questionnaire_attribute: TRAVEL_KEY };
+}

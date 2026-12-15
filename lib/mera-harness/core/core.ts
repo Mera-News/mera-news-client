@@ -56,6 +56,8 @@ import {
   isHomeFact,
   sameHome,
   speaksOfCommuteNotHome,
+  speaksOfStayNotMove,
+  fromHomeEntry,
   statesHome,
   withHomeVerb,
   placeRungs,
@@ -1427,7 +1429,13 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       }
 
       if (call.name === 'load_skill') {
-        const id = typeof args.id === 'string' ? args.id : '';
+        let id = typeof args.id === 'string' ? args.id : '';
+        // A STAY IS NEVER RESIDENCE. "I'm travelling to china next month" was
+        // routed here even with the router's own line, then looked up as a home
+        // town and saved as "Lives in Chinautla".
+        if (id === 'facts/residence' && speaksOfStayNotMove(userMessage) && loadSkillFn('facts/interest') !== null) {
+          id = 'facts/interest';
+        }
         // ALREADY ACTIVE: answer, but do not buy a leg. Re-loading the skill
         // the loop is already running is a no-op, and treating it as progress
         // is what let the loop spin to the cap.
@@ -2152,6 +2160,19 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
               : {}),
           });
           proposals.push({ statement, kind: 'origin', place: null, replaces: expatFact.id });
+          proposedStatements.add(statement.toLowerCase());
+          offeredThisTurn.push(statement.toLowerCase());
+        }
+        // A TRIP ABROAD ALSO LEAVES FROM HOME, as its own card. Left to the
+        // prompt, it was offered 0 times in 9.
+        for (const e of [...sanitised]) {
+          const from = fromHomeEntry(e, state.persona.facts, placeCandidates);
+          if (!from) continue;
+          const statement = String(from.statement);
+          if (proposedStatements.has(statement.toLowerCase()) || existingStatements.has(comparableStatement(statement))) continue;
+          if (sanitised.some((x) => /^travel\w*\s+from\b/i.test(String(x.statement)))) continue;
+          sanitised.push({ ...from, ...(typeof e.topic_skill_id === 'string' ? { topic_skill_id: e.topic_skill_id } : {}) });
+          proposals.push({ statement, kind: routeKind, place: null, replaces: null });
           proposedStatements.add(statement.toLowerCase());
           offeredThisTurn.push(statement.toLowerCase());
         }
