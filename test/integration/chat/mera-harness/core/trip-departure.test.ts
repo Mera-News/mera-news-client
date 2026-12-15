@@ -4,7 +4,7 @@
 
 import { createAgentState, runAgentTurn, type AgentPersona, type AgentState } from '@/lib/mera-harness/core/core';
 import { departureEntry, readTripAnswer, whenOf, travelModeOf } from '@/lib/mera-harness/core/trip';
-import type { AgentDeps, AgentModelResult, AgentTurnResult } from '@/lib/mera-harness/core/types';
+import type { AgentDeps, AgentModelResult, AgentTurnResult, Place } from '@/lib/mera-harness/core/types';
 
 const HOME_KEY = 'location: neighborhood/area, city, and country (preserve specifics)';
 const TRIP_KEY = 'planned_travel: upcoming trips';
@@ -29,6 +29,7 @@ function interestTurn(entries: Record<string, unknown>[]): AgentModelResult[] {
 function harness(persona: AgentPersona) {
   const state: AgentState = createAgentState(persona);
   const saved: string[][] = [];
+  let place: Place | null = null;
   let script: AgentModelResult[] = [];
   let calls = 0;
   const deps: AgentDeps = {
@@ -38,7 +39,7 @@ function harness(persona: AgentPersona) {
     },
     tools: {
       findSimilarFacts: async () => ({ candidates: [] }),
-      lookupPlace: async () => ({ status: 'no_match', query: 'x' }),
+      lookupPlace: async () => (place ? { status: 'resolved', places: [place] } : { status: 'no_match', query: 'x' }),
       saveExtractedFacts: async (args) => {
         const list = (args as { extracted_user_information: Record<string, unknown>[] }).extracted_user_information;
         saved.push(list.map((e) => String(e.statement)));
@@ -55,7 +56,7 @@ function harness(persona: AgentPersona) {
     const out = await runAgentTurn({ state, userMessage: message, deps });
     return { ...out, calls };
   };
-  return { state, saved, turn };
+  return { state, saved, turn, resolve: (p: Place) => { place = p; } };
 }
 
 describe('the departure fact', () => {
@@ -175,6 +176,40 @@ describe('a trip turn with a home on file', () => {
     await h.turn("I'm travelling to Amsterdam", interestTurn([trip('Traveling to Amsterdam')]));
     await h.turn('I also love jazz', interestTurn([{ statement: 'Loves jazz', questionnaire_attribute: 'entertainment_genres: preferred genres' }]));
     expect(h.saved.flat()).toEqual(['Loves jazz', 'Traveling to Amsterdam', 'Travelling from London to Amsterdam']);
+  });
+});
+
+describe('the loop owns the trip questions', () => {
+  it('a stay happening now is not asked when', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    const out = await h.turn("I'm on holidays in Lisbon", interestTurn([trip('Trip to Lisbon for a holiday')]));
+    expect(out.reply).not.toBe('When are you going?');
+    expect(h.saved.flat()).toContain('Trip to Lisbon for a holiday');
+  });
+
+  it('the model asking about a trip itself is refused, and the loop asks', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    const out = await h.turn("I'm travelling to Amsterdam", [
+      res({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
+      res({ toolCalls: [tc('ask_choice', { question: 'Is this a trip or a move?', options: ['A trip', 'Moving there'] })] }),
+      res({ toolCalls: [tc('saveExtractedFacts', { extracted_user_information: [trip('Traveling to Amsterdam')] })] }),
+    ]);
+    expect(out.reply).toBe('When are you going?');
+    expect(h.state.turn.pendingChoice).toBeNull();
+    expect(h.state.turn.tripAsk?.stage).toBe('when');
+  });
+
+  it('a looked-up destination is never offered back as the home', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    const amsterdam = { locality: 'Amsterdam', admin1: 'North Holland', countryCode: 'NL', countryName: 'Netherlands', bloc: 'EU' as const };
+    h.resolve(amsterdam);
+    const out = await h.turn("I'm travelling to Amsterdam", [
+      res({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
+      res({ toolCalls: [tc('lookup_place', { query: 'Amsterdam' })] }),
+      res({ toolCalls: [tc('saveExtractedFacts', { extracted_user_information: [trip('Traveling to Amsterdam')] })] }),
+    ]);
+    expect(h.saved.flat()).toEqual([]);
+    expect(out.reply).toBe('When are you going?');
   });
 });
 

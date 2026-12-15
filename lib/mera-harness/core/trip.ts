@@ -25,6 +25,8 @@ const TRIP_WHEN = new RegExp(
 /** Where the how starts inside a time phrase: "next week by train". */
 const MODE_TAIL = /\s*\b(?:by|on\s+(?:a|the))\s+(?:train|rail|plane|air|car|bus|coach|ferry|boat)\b.*$|\s*\b(?:fly(?:ing)?|driv(?:e|ing)|taking\s+the\s+train)\b.*$/i;
 const PAST = /\b(?:went|was|were|been|ago|returned|got\s+back|last\s+(?:week(?:end)?|month|year|spring|summer|autumn|fall|winter))\b/i;
+/** The stay is happening now: "I'm on holiday in Lisbon", "currently in Rome". */
+const NOW = /\b(?:(?:i['’]m|i\s+am|we['’]re|we\s+are)\s+(?:currently\s+)?(?:on\s+(?:holidays?|vacation)|in|at|here)|currently|right\s+now|at\s+the\s+moment)\b/i;
 // shortcut: English words only; an answer in another language reads as ignored and the plain departure is offered.
 const MODE_WORDS: [TravelMode, RegExp][] = [
   ['flight', /\b(?:fly|flying|flights?|plane|by\s+air|airport)\b/i],
@@ -47,8 +49,9 @@ export function travelModeOf(text: string): TravelMode | null {
   return MODE_WORDS.find(([, re]) => re.test(text ?? ''))?.[0] ?? null;
 }
 
-export function isPastTrip(text: string): boolean {
-  return PAST.test(text ?? '');
+/** The trip is over or under way, so there is no "when" to ask. */
+export function isTripUnderWayOrPast(text: string): boolean {
+  return PAST.test(text ?? '') || NOW.test(text ?? '');
 }
 
 /** A planned trip the model offered: the travel key, or a statement that starts as one. */

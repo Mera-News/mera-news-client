@@ -64,7 +64,7 @@ import {
   withExactKey,
 } from './fact-normalise';
 import { contentJaccard, isSubsetTopic, namesFact } from './topic-similarity';
-import { departureEntry, isDepartureStatement, isPastTrip, isTripEntry, readTripAnswer, travelModeOf, whenOf, withWhen, type TravelMode } from './trip';
+import { departureEntry, isDepartureStatement, isTripUnderWayOrPast, isTripEntry, readTripAnswer, travelModeOf, whenOf, withWhen, type TravelMode } from './trip';
 
 /** A forced offer's grounding: a shared subject word, or a number the text
  *  carries. `namesFact` ignores numbers, and "Age: 34" from "I'm 34" is the
@@ -1765,6 +1765,17 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         continue;
       }
 
+      // A TRIP'S QUESTIONS ARE THE LOOP'S: when (one line) and how (chips), two at
+      // most. Asked by the model, they were "Is this a trip or a move?" and "When
+      // exactly next month?", and a chip question the reader typed past lost the trip.
+      if (call.name === 'ask_choice' && skillLoaded === 'facts/interest' && speaksOfStayNotMove(userMessage)) {
+        const out = { error: 'Ask nothing. Offer the trip now with saveExtractedFacts, in their words; the app asks when and how.' };
+        leg.toolResults.push({ name: call.name, result: out });
+        toolResultsThisTurn.push({ name: call.name, result: out });
+        sawContinuationTool = true;
+        continue;
+      }
+
       if (call.name === 'ask_choice' && deleteCardOffered) {
         // The delete card already asks; a chip question would ask twice.
         const out = { error: 'The removal card already asks the user. Ask nothing more.' };
@@ -2324,7 +2335,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           const when = whenOf(tripStatement) ?? whenOf(userMessage);
           // shortcut: the time words are English, so only an English message in an English chat is judged undated; upgrade with time words per language.
           const timeReadable = (state.persona.languageName ?? 'English') === 'English' && /\p{Script=Latin}/u.test(userMessage);
-          if (!when && timeReadable && tripAsk === null && !isPastTrip(`${userMessage} ${tripStatement}`)) {
+          if (!when && timeReadable && tripAsk === null && !isTripUnderWayOrPast(`${userMessage} ${tripStatement}`)) {
             sanitised.splice(sanitised.indexOf(e), 1);
             const at = proposals.findIndex((p) => p.statement === tripStatement);
             if (at >= 0) proposals.splice(at, 1);
@@ -2961,7 +2972,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     if (moreOptionsMode) return;
     if (terminalReason === 'transport-error' || terminalReason === 'awaiting-user') return;
     if (turn.pendingChoice !== null || proposedSomething || homeOfferedThisTurn || askedAboutHome) return;
-    if (!aboutOwnHome) return;
+    // A trip's destination is never the home: "I'm travelling to Amsterdam" was offered "Lives in Amsterdam".
+    if (!aboutOwnHome || heldTrip !== null || speaksOfStayNotMove(userMessage)) return;
     if (!skillsLoaded.some((id) => id.startsWith('facts/'))) return;
     const named = resolvedPlacesThisTurn.filter(userNamed);
     const distinct = [...new Map(named.map((p) => [`${p.neighbourhood ?? ''}|${p.locality}|${p.countryCode}`, p])).values()];
