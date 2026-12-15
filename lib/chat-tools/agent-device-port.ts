@@ -19,6 +19,7 @@ import type {
   Place,
 } from '@/lib/mera-harness';
 import { isCombinedOriginFact, isLocationKey, isRelationalStatement, loadSkill, skillIds } from '@/lib/mera-harness';
+import countries from 'i18n-iso-countries';
 import { findSimilarFacts } from '../database/services/fact-similarity-service';
 import { PLACE_CANDIDATE_LIMIT, lookupPlace, searchPlaces } from '../place-service';
 import { cloudChatStream, usesGateway, type WireMessage } from '../llm/cloudComplete';
@@ -286,13 +287,17 @@ export async function lookupPlaceWithFallback(
   args: LookupPlaceArgs,
 ): Promise<LookupPlaceResult> {
   const asked = args.query.trim().toLowerCase();
-  const forms = placeQueryForms(args.query);
+  // Countries are not rows, so a country name only prefix-matches towns
+  // ("China": Chinandega, Chinautla). Only a city of that very name answers it.
+  const country = countries.getAlpha2Code(args.query.trim(), 'en') !== undefined;
+  const forms = country ? [args.query.trim()] : placeQueryForms(args.query);
   let last: LookupPlaceResult = { status: 'no_match', query: args.query };
 
   for (const form of forms) {
     const out = await lookupPlace(form, args.countryHint);
     if (out.status === 'unavailable') return out;
     if (out.status === 'resolved' && out.places.length > 0) {
+      if (country && !out.places.some((p) => p.locality.toLowerCase() === asked)) return last;
       if (form.toLowerCase() === asked) {
         const { places, exact } = await exactMatchesFor(out.places, form, args.countryHint);
         // ONE place named exactly, by name or by alias, is the answer.

@@ -128,6 +128,26 @@ describe('lookupPlaceWithFallback over the server', () => {
     expect(calls).toBe(1);
   });
 
+  it('a country name is no_match, never the towns whose names start with it', async () => {
+    // Countries are not rows: "China" came back as Chinandega, Chinautla and Chinatown,
+    // and a pick saved "Lives in Chinautla".
+    const sent = servePlaces({
+      china: [row('Chinandega', 'NI'), row('Chinautla', 'GT'), row('Chinatown', 'US')],
+    });
+
+    const out = await lookupPlaceWithFallback({ query: 'China' });
+
+    expect(out.status).toBe('no_match');
+    expect(sent).toEqual(['China']);
+  });
+
+  it('a country that is also its own city still resolves', async () => {
+    servePlaces({ singapore: [row('Singapore', 'SG')], luxembourg: [row('Luxembourg', 'LU'), row('Luxembourg-Ville', 'LU')] });
+
+    expect(localities(await lookupPlaceWithFallback({ query: 'Singapore' }))).toEqual(['Singapore']);
+    expect(localities(await lookupPlaceWithFallback({ query: 'Luxembourg' }))).toEqual(['Luxembourg']);
+  });
+
   it('a genuine zero-result is no_match, which is not the same answer as unavailable', async () => {
     servePlaces({});
     const out = await lookupPlaceWithFallback({ query: 'Atlantis' });
