@@ -9,7 +9,9 @@ import { commitFactChoices } from '@/lib/chat-tools/fact-commit';
 import { skillIds } from '@/lib/mera-harness';
 import { useFloatingChatStore } from '@/lib/stores/floating-chat-store';
 import logger from '@/lib/logger';
-import { gatewayCalls } from '@/test/helpers';
+import { gatewayCalls, mockGateway, server, type GatewayCall } from '@/test/helpers';
+import { buildAgentPersona } from '@/lib/chat-tools/agent-device-port';
+import { departureEntry } from '@/lib/mera-harness/core/trip';
 import { resetDatabase } from '@/test/helpers/db';
 import { resetChatModules, seedFacts, setProcessingMode } from '@/test/integration/chat/_helpers';
 import { pollUntil, queuedJobs, settle } from './kit';
@@ -235,5 +237,42 @@ describe('commitFactChoices with `replaces`', () => {
 
     expect((await getFacts()).map((f) => f.statement).sort()).toEqual(['Likes cycling', 'Lives in Amsterdam']);
     expect(await getByFact(old.id)).toHaveLength(1);
+  });
+});
+
+// A home said in chat must name its city before the next turn, not after the daily sweep: a trip
+// on that turn leaves from London, while the statement keeps the reader's own words.
+describe('a home committed in chat gets its place at once', () => {
+  const HOME = 'location: neighborhood/area, city, and country (preserve specifics)';
+  /** The place call answers London for any line naming Canary Wharf. */
+  const londonForCanaryWharf = (call: GatewayCall) => {
+    const user = call.messages.find((m) => m.role === 'user')?.content ?? '';
+    const facts = [...user.matchAll(/^\[([^\]]+)\] (.*)$/gm)]
+      .filter((m) => m[2].includes('Canary Wharf'))
+      .map((m) => ({ id: m[1], level: 'city', country: 'United Kingdom', city: 'London', role: 'home' }));
+    return JSON.stringify({ facts });
+  };
+  const homeParts = async () => (await buildAgentPersona('persona-CONFIG')).facts.find((f) => f.statement === 'Lives in Canary Wharf');
+  const trip = { statement: 'Trip to Amsterdam next week', questionnaire_attribute: 'planned_travel: upcoming trips' };
+
+  it('and the next trip leaves from that city', async () => {
+    server.use(...mockGateway(londonForCanaryWharf));
+
+    await commitFactChoices([{ statement: 'Lives in Canary Wharf', questionnaire: { attribute: HOME } }]);
+    await runGeoDerivationSweep();
+
+    const home = await homeParts();
+    expect(home).toMatchObject({ statement: 'Lives in Canary Wharf', placeParts: [{ city: 'London', country: 'United Kingdom' }] });
+    expect(departureEntry(trip, [home!], null)?.statement).toBe('Travelling from London to Amsterdam, next week');
+  });
+
+  it('even when a sweep for an earlier commit is still running', async () => {
+    server.use(...mockGateway(londonForCanaryWharf));
+
+    await commitFactChoices([{ statement: 'Follows climate science' }]);
+    await commitFactChoices([{ statement: 'Lives in Canary Wharf', questionnaire: { attribute: HOME } }]);
+    await runGeoDerivationSweep();
+
+    expect((await homeParts())?.placeParts).toEqual([{ city: 'London', country: 'United Kingdom' }]);
   });
 });

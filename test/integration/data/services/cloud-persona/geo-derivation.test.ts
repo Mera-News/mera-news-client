@@ -393,10 +393,27 @@ describe('guards', () => {
     await facts(AMSTERDAM, BANGALORE);
 
     const [a, b] = await advanceUntilDone(
-      Promise.all([runGeoDerivationSweep({ now: T0 }), runGeoDerivationSweep({ now: T0, force: true })]),
+      Promise.all([runGeoDerivationSweep({ now: T0 }), runGeoDerivationSweep({ now: T0 })]),
     );
 
     expect(a).toBe(b);
+    expect(gatewayCalls()).toHaveLength(1);
+  });
+
+  it('a forced caller during a run gets one run after it, shared, which sends nothing when nothing changed', async () => {
+    await facts(AMSTERDAM, BANGALORE);
+
+    const [first, b, c] = await advanceUntilDone(
+      Promise.all([
+        runGeoDerivationSweep({ now: T0 }),
+        runGeoDerivationSweep({ now: T0, force: true }),
+        runGeoDerivationSweep({ now: T0, force: true }),
+      ]),
+    );
+
+    expect(first.ran).toBe(true);
+    expect(b).toBe(c);
+    expect(b).toMatchObject({ ran: false, reason: 'unchanged' });
     expect(gatewayCalls()).toHaveLength(1);
   });
 
