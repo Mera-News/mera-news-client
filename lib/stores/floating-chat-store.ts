@@ -58,9 +58,9 @@ export type MeraPageKey =
     | 'settings';
 
 export type ChatContext =
-    // `origin: 'profile'` marks a fact-editing chat (the Mera button on Profile,
-    // All facts, Sources and One interest). Only that chat is an
-    // editing session whose close may owe a combination pass.
+    // `origin: 'profile'` marks a chat opened from a fact-editing page (Profile,
+    // All facts, Sources, One interest). Nothing reads it today: every persona
+    // chat is an editing session whose close may owe a combination pass.
     // `subject` is the fact statement on One interest, for its starters.
     | { kind: 'persona'; origin?: 'profile'; page?: MeraPageKey; subject?: string; onboarding?: true }
     // At least one of articleId / suggestionId must be set; the agent resolves
@@ -610,22 +610,20 @@ export const useFloatingChatQuickFactChecks = () =>
     useFloatingChatStore((state) => state.quickFactChecks);
 
 // ---------------------------------------------------------------------------
-// THE PROFILE CHAT'S FACTS DRAFT
+// THE PERSONA CHAT'S FACTS DRAFT
 // ---------------------------------------------------------------------------
 // Every close path (the X, the backdrop, the swipe, a toggle) ends in
 // `isExpanded` going false, so the transition is watched here rather than at
-// each call site. Opening from Profile fingerprints the facts; any close
-// settles that fingerprint and starts the combination pass when facts changed.
-// The Profile origin is dropped on close, or a later bubble open (which keeps
-// the previous context) would count as a Profile chat.
+// each call site. Opening any persona chat fingerprints the facts; any close
+// settles that fingerprint and starts the combination pass when facts changed,
+// so a fact added from Feed gets its two-fact topics too.
 /** A draft opened in THIS JS context. A draft a kill left open is settled at
  *  the next launch by inference-recover instead, so a plain close never has to
  *  load the service (and WatermelonDB) for a chat that opened none. */
 let profileDraftOpen = false;
 useFloatingChatStore.subscribe((state, prev) => {
     if (state.isExpanded === prev.isExpanded) return;
-    const opening =
-        state.isExpanded && state.context.kind === 'persona' && state.context.origin === 'profile';
+    const opening = state.isExpanded && state.context.kind === 'persona';
     if (!opening && !(profileDraftOpen && !state.isExpanded)) return;
     // LAZY: the service reaches WatermelonDB, which must stay out of every
     // suite that imports this store. The module exists, so Metro bundles it.
@@ -643,10 +641,4 @@ useFloatingChatStore.subscribe((state, prev) => {
     profileDraftOpen = false;
     // A failed settle leaves the open marker, which the next launch recovers.
     void draft.settleProfileChatClose().catch(report);
-    if (state.context.kind === 'persona' && state.context.origin) {
-        // Keep the page: dropping it would read as a page change on reopen.
-        const context = { ...state.context };
-        delete context.origin;
-        useFloatingChatStore.setState({ context });
-    }
 });

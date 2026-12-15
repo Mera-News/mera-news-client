@@ -1,8 +1,8 @@
-// facts-draft-service — did a Profile-opened chat change the persona?
+// facts-draft-service — did a persona chat change the persona?
 //
 // Friction this removes: the combination pass (topics that exist because two
 // facts sit side by side) is costly and must run once per EDITING SESSION, not
-// once per fact. A Profile chat is that session. On open, the (fact id,
+// once per fact. A persona chat, opened from any page, is that session. On open, the (fact id,
 // statement) pairs are fingerprinted into settings; on close they are compared,
 // and any add, update or delete marks the pass pending. A kill while the chat
 // is open leaves the open marker behind, and the next launch settles it the
@@ -47,7 +47,7 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** A Profile-opened chat just expanded: remember the facts as they are. */
+/** A persona chat just expanded: remember the facts as they are. */
 export function openFactsDraft(): Promise<void> {
   return serial(async () => {
     await setSetting(FACTS_DRAFT_FINGERPRINT_KEY, await currentFingerprint());

@@ -1,6 +1,6 @@
-// The Profile chat's facts draft, through the floating-chat store into the REAL facts-draft-service
-// and combo-pass-service: only a chat opened FROM PROFILE opens a draft; the floating bubble never
-// does; any close settles it. What is asserted is what the service persists (the two draft marker
+// The persona chat's facts draft, through the floating-chat store into the REAL facts-draft-service
+// and combo-pass-service: any persona chat opens a draft (Profile, the bubble, a Feed page); an
+// article chat does not; any close settles it. What is asserted is what the service persists (the two draft marker
 // rows) and what the close does with a changed persona (the combination pass). Stays on the cloud
 // path: a changed-facts close enqueues `topic_combo` jobs and clears the pending flag. On-device would
 // start a feed sync instead.
@@ -62,9 +62,20 @@ describe('the Profile chat facts draft', () => {
     );
   });
 
-  it('the floating bubble does not count', async () => {
-    store().expand();
-    store().expand({ kind: 'persona' });
+  it('a persona chat opened anywhere else counts too: a fact added from Feed gets the combination pass', async () => {
+    await addFact('Works as a heart surgeon');
+    store().expand({ kind: 'persona', page: 'feed' });
+    await rowIs(FACTS_DRAFT_OPEN_KEY, '1');
+    await addFact('Follows AI in medicine');
+
+    store().collapse();
+
+    await until(async () => (await comboJobs()).length === 2, 'a combo job per fact');
+    expect(await isComboPending()).toBe(false);
+  });
+
+  it('an article chat opens no draft', async () => {
+    store().expand({ kind: 'article-suggestion', articleId: 'a1' });
     await settle();
     expect(await draftRows()).toEqual({ open: null, fingerprint: null });
   });
@@ -111,18 +122,6 @@ describe('the Profile chat facts draft', () => {
     await settle();
     expect((await draftRows()).open).toBe('1');
     expect((await draftRows()).fingerprint).not.toBeNull();
-  });
-
-  it('a later bubble open after a Profile chat is not a Profile chat', async () => {
-    profileChat();
-    await rowIs(FACTS_DRAFT_OPEN_KEY, '1');
-    store().collapse();
-    await rowIs(FACTS_DRAFT_OPEN_KEY, null);
-
-    store().expand(); // the bubble keeps the previous context, minus the Profile origin
-
-    await settle();
-    expect(await draftRows()).toEqual({ open: null, fingerprint: null });
   });
 
   it('a failed close is reported and leaves the open marker, which the next launch recovers', async () => {
