@@ -19,6 +19,7 @@ import database from '@/lib/database';
 import type ArticleSuggestionModel from '@/lib/database/models/ArticleSuggestion';
 import { persistAndLinkV2Suggestions } from '@/lib/database/services/article-suggestion-persist';
 import { saveScoringResult } from '@/lib/database/services/article-suggestion-scoring-writes';
+import { setFactFeedLevel } from '@/lib/database/services/fact-service';
 import { deleteSetting, getSetting } from '@/lib/database/services/setting-service';
 import type { ArticleClusterMemberships } from '@/lib/generated/graphql-types';
 import logger from '@/lib/logger';
@@ -101,6 +102,20 @@ describe('the cluster membership refresh in a feed sync', () => {
     expect(await membershipsOf('newer')).toEqual([{ clusterId: 'c-bhopal', confidence: 0.82, stableClusterId: 's-bhopal' }]);
     const inStore = useForYouStore.getState().suggestions.find((s) => s._id === 'older');
     expect(inStore?.clusters).toEqual([{ clusterId: 'c-bhopal', confidence: 0.82, stableClusterId: 's-bhopal' }]);
+  });
+
+  it('still asks when a fact feed level hides every row the scorer passed', async () => {
+    const { fact } = await seedInterest('I follow racing', ['formula 1']);
+    await persistAndLinkV2Suggestions([art('lvl', { pubDate: new Date(Date.now() - HOUR).toISOString() })], new Map([['lvl', ['formula 1']]]));
+    await saveScoringResult('lvl', { relevance: 0.65, reason: '', reasonSkipped: true });
+    await setFactFeedLevel(fact.id, 'high');
+    await useForYouStore.getState().hydrateSuggestionsFromDb();
+    server.use(servePersona({ topics: { 'formula 1': ['lvl'] } }), ...serveHydrate().handlers, serveMemberships());
+    expect(useForYouStore.getState().suggestions[0].factLevelFloor).toBe(0.8);
+
+    await run();
+
+    expect(asked).toEqual([['lvl']]);
   });
 
   it('never sends a 3-day-old kept High row, and its memberships survive the refresh', async () => {

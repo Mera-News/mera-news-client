@@ -145,6 +145,9 @@ export type ForYouSuggestion = {
      *  Empty for orphan/headline rows. Feeds the fact-rows selector's ownership +
      *  the per-fact feed. */
     factIds?: string[];
+    /** The lowest relevance this row shows at, set by the feed level of its linked
+     *  facts (the most permissive one). Absent reads as 0. */
+    factLevelFloor?: number;
     /** Epoch ms the row was scored (`article_suggestions.scored_at`); null when
      *  unscored or on legacy rows. The fact-rows selector uses `scoredAt ??
      *  createdAt` as the row's "added" time for newest-first ordering. */

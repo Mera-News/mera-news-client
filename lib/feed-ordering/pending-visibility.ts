@@ -51,11 +51,13 @@ export function isUnscoredVisible(s: ForYouSuggestion, cutoffMs: number): boolea
  *  relevance 0 included. Never `excluded` (the reader's own hard filters and
  *  culled headlines) or `already_read`. Such a row has no reason by design. */
 export function isReadBelowGate(
-  s: Pick<ForYouSuggestion, 'status' | 'relevance' | 'scoredWithV3'>,
+  s: Pick<ForYouSuggestion, 'status' | 'relevance' | 'scoredWithV3' | 'factLevelFloor'>,
 ): boolean {
+  const below = !relevancePassesGate(s);
   return (
-    (s.status === ArticleSuggestionStatus.Complete || s.status === ArticleSuggestionStatus.ReasonSkipped) &&
-    !relevancePassesGate(s)
+    ((s.status === ArticleSuggestionStatus.Complete || s.status === ArticleSuggestionStatus.ReasonSkipped) && below) ||
+    // A pending row the fact's level hides would otherwise be in neither the Feed nor Discarded.
+    (s.status === ArticleSuggestionStatus.ReasonPending && (s.factLevelFloor ?? 0) > 0 && below)
   );
 }
 

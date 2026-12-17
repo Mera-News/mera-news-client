@@ -32,6 +32,7 @@ import {
   useFakeClock,
 } from '@/test/helpers';
 import { installLlama } from '@/test/integration/chat/_helpers/llama';
+import { setFactFeedLevel } from '@/lib/database/services/fact-service';
 import * as suggestionReads from '@/lib/database/services/article-suggestion-reads';
 import {
   addHardFilter,
@@ -505,6 +506,20 @@ describe('SuggestionSyncService', () => {
 
       expect(rowOf('x')).not.toBe(prev);
       expect(rowOf('x').clusters?.[0].stableClusterId).toBe('s2');
+    });
+
+    it('uses a fresh array when only a fact feed level changed, so readers regate', async () => {
+      const fact = await seedFactWithTopic('I follow chips', 'chips');
+      await seedArticles([{ id: 'x', matchedTopics: [{ topicId: fact.topicId, text: fact.topicText }] }]);
+      await scoreRow('x', 0.7);
+      await refreshSuggestionsInStoreUnsafe();
+      const prev = useForYouStore.getState().suggestions;
+
+      await setFactFeedLevel(fact.factId, 'high');
+      await refreshSuggestionsInStoreUnsafe();
+
+      expect(useForYouStore.getState().suggestions).not.toBe(prev);
+      expect(rowOf('x').factLevelFloor).toBe(0.8);
     });
 
     it('detects a change in the matched-topics signature', async () => {

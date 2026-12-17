@@ -188,15 +188,15 @@ export const V3_RENDER_GATE = 0.55;
  * every pre-v50 row — reads as legacy and keeps `RENDER_GATE`, which is exactly
  * what those rows were scored under.
  */
-export function gateForRow(s: Pick<ForYouSuggestion, 'scoredWithV3'>): number {
-  return s.scoredWithV3 === true ? V3_RENDER_GATE : RENDER_GATE;
+export function gateForRow(s: Pick<ForYouSuggestion, 'scoredWithV3' | 'factLevelFloor'>): number {
+  return Math.max(s.scoredWithV3 === true ? V3_RENDER_GATE : RENDER_GATE, s.factLevelFloor ?? 0);
 }
 
 /** The render gate for a row's raw relevance — the per-row gate applied.
  *  Prefer this over comparing against {@link effectiveRenderGate} directly:
  *  that compares every row to the CURRENT flag's gate, which is the mixed-
  *  vintage bug {@link gateForRow} exists to prevent. */
-export function relevancePassesGate(s: Pick<ForYouSuggestion, 'scoredWithV3' | 'relevance'>): boolean {
+export function relevancePassesGate(s: Pick<ForYouSuggestion, 'scoredWithV3' | 'relevance' | 'factLevelFloor'>): boolean {
   return (s.relevance ?? 0) >= gateForRow(s);
 }
 

@@ -332,6 +332,8 @@ function suggestionsDisplayEqual(a: ForYouSuggestion, b: ForYouSuggestion): bool
     a.rawScore === b.rawScore &&
     a.eventType === b.eventType &&
     (a.storyKey ?? null) === (b.storyKey ?? null) &&
+    (a.factLevelFloor ?? 0) === (b.factLevelFloor ?? 0) &&
+    (a.factIds ?? []).join('|') === (b.factIds ?? []).join('|') &&
     // A stamp is what lets an unscored row render in the Feed.
     (a.scoreFailedAt ?? null) === (b.scoreFailedAt ?? null) &&
     a.headlineScope === b.headlineScope &&

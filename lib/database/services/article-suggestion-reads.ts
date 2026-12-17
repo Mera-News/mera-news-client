@@ -18,7 +18,7 @@ import type { StageCandidateRow } from '@/lib/news-harness/core/types';
 // so it closes no cycle and drags nothing native into a harness-adjacent graph.
 import { isCulledHeadlineRelevance } from '@/lib/feed-ordering/importance-filter';
 import { normalizeKeyOrEmpty } from '@/lib/algorithms/normalize-key';
-import { getFacts } from './fact-service';
+import { FEED_LEVEL_FLOOR, factFeedLevel, getFacts } from './fact-service';
 import { describeFactPlaces } from '@/lib/news-harness/persona-management/fact-places';
 import logger from '../../logger';
 import { parseJsonArray, toForYouSuggestion, toStageRow, toGroupingRow, hasReadableReason, parseTopicIds, geoTextFromTags, placeValueFromTags } from './article-suggestion-mappers';
@@ -102,9 +102,46 @@ export async function loadSuggestions(): Promise<ForYouSuggestion[]> {
   const rows = await articleSuggestionsCol.query().fetch();
   if (rows.length === 0) return [];
   const factIdsBySuggestion = await loadFactIdsBySuggestion(rows.map((r) => r.id));
-  return rows.map((row) =>
-    toForYouSuggestion(row, factIdsBySuggestion.get(row.id) ?? []),
-  );
+  const floors = await loadFactLevelFloors([...factIdsBySuggestion.values()].flat());
+  const out = rows.map((row) => {
+    const factIds = factIdsBySuggestion.get(row.id) ?? [];
+    return toForYouSuggestion(row, factIds, rowFloor(factIds, floors));
+  });
+  // A story shows at the most permissive floor among its copies, so one copy never hides it.
+  const storyFloor = new Map<string, number>();
+  const storyOf = (s: ForYouSuggestion) => s.storyKey ?? s.clusters?.[0]?.stableClusterId ?? null;
+  for (const s of out) {
+    const k = storyOf(s);
+    if (k) storyFloor.set(k, Math.min(storyFloor.get(k) ?? Infinity, s.factLevelFloor ?? 0));
+  }
+  return out.map((s) => {
+    const k = storyOf(s);
+    const floor = k ? storyFloor.get(k)! : s.factLevelFloor ?? 0;
+    if (floor === (s.factLevelFloor ?? 0)) return s;
+    const { factLevelFloor: _old, ...rest } = s;
+    return floor > 0 ? { ...rest, factLevelFloor: floor } : rest;
+  });
+}
+
+/** One row, with no siblings to share a story floor with. */
+async function withFloor(row: ArticleSuggestionModel, factIds: string[]): Promise<ForYouSuggestion> {
+  return toForYouSuggestion(row, factIds, rowFloor(factIds, await loadFactLevelFloors(factIds)));
+}
+
+/** factId -> floor of its feed level; a fact that is gone is missing (reads as 0). */
+async function loadFactLevelFloors(factIds: string[]): Promise<Map<string, number>> {
+  const unique = [...new Set(factIds)];
+  const map = new Map<string, number>();
+  if (unique.length === 0) return map;
+  const facts = await factsCol.query(Q.where('id', Q.oneOf(unique))).fetch();
+  for (const f of facts) map.set(f.id, FEED_LEVEL_FLOOR[factFeedLevel(f.metadata)]);
+  return map;
+}
+
+/** The most permissive linked fact wins; no facts, or a fact that is gone, is 0. */
+function rowFloor(factIds: string[], floors: Map<string, number>): number {
+  if (factIds.length === 0) return 0;
+  return Math.min(...factIds.map((id) => floors.get(id) ?? 0));
 }
 
 /** Batch-load the linked fact ids for a set of suggestion ids →
@@ -478,8 +515,7 @@ export async function getSuggestionByArticleId(
     // (and the predicate-ignoring test double stays honest).
     const row = rows.find((r) => r.articleId === articleId);
     if (!row) return null;
-    const factIds = await loadFactIdsBySuggestion([row.id]);
-    return toForYouSuggestion(row, factIds.get(row.id) ?? []);
+    return withFloor(row, (await loadFactIdsBySuggestion([row.id])).get(row.id) ?? []);
   } catch {
     return null;
   }
@@ -491,8 +527,7 @@ export async function getSuggestionByArticleId(
 export async function getSuggestionByServerId(serverId: string): Promise<ForYouSuggestion | null> {
   try {
     const row = await articleSuggestionsCol.find(serverId);
-    const factIds = await loadFactIdsBySuggestion([serverId]);
-    return toForYouSuggestion(row, factIds.get(serverId) ?? []);
+    return withFloor(row, (await loadFactIdsBySuggestion([serverId])).get(serverId) ?? []);
   } catch {
     return null;
   }
@@ -506,8 +541,7 @@ export async function getSuggestionByServerId(serverId: string): Promise<ForYouS
 export async function findSuggestionByServerId(serverId: string): Promise<ForYouSuggestion | null> {
   try {
     const row = await articleSuggestionsCol.find(serverId);
-    const factIds = await loadFactIdsBySuggestion([serverId]);
-    return toForYouSuggestion(row, factIds.get(serverId) ?? []);
+    return withFloor(row, (await loadFactIdsBySuggestion([serverId])).get(serverId) ?? []);
   } catch (err) {
     // shortcut: 3 copies of the missing-record test (here, saved-article-suggestion-service, inference-results.isRecordNotFoundError); dedupe when one changes.
     if (/Record\s+\S+\s+not\s+found/i.test(err instanceof Error ? err.message : String(err))) return null;

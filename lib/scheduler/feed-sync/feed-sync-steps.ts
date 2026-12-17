@@ -52,7 +52,7 @@ import logger from '@/lib/logger';
 import { ProcessingMode } from '@/lib/generated/graphql-types';
 import { useAppLanguageStore } from '@/lib/stores/app-language-store';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
-import { passesRenderGate } from '@/lib/stores/fact-rows-selector';
+import { relevancePassesGate } from '@/lib/stores/fact-rows-selector';
 import type { ForYouSuggestion } from '@/lib/stores/for-you-store';
 import * as coldstartTimeline from '@/lib/diagnostics/coldstart-timeline';
 import { createCancellationError, withRetry } from '@/lib/utils/retry';
@@ -736,7 +736,7 @@ export async function stepRefreshClusterMemberships(suggestions: ForYouSuggestio
       .filter(({ pub }) => pub >= cutoff);
     // The gate only decides WHEN to ask. The request carries every fresh row whatever its
     // score, so the ids equal what the server already sent and say nothing about relevance.
-    if (!fresh.some(({ s }) => passesRenderGate(s))) return 0;
+    if (!fresh.some(({ s }) => relevancePassesGate({ scoredWithV3: s.scoredWithV3, relevance: s.relevance }))) return 0;
     const ids = fresh
       .sort((a, b) => b.pub - a.pub)
       .slice(0, MAX_CLUSTER_MEMBERSHIP_IDS)
