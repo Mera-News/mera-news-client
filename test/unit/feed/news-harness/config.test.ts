@@ -171,7 +171,11 @@ describe('DEFAULT_HARNESS_CONFIG.articlePipeline', () => {
       expect(p).toContain('research findings and studies in an interest area; lawsuits, rulings, declarations and seminars in other jurisdictions; academic events');
       expect(p).toContain('- **Whose life changes.** A rule, tax or cost aimed at a group the facts show the user is not in');
       expect(p).toContain('An ended trip is no stake, and its city is foreign news again.');
-      expect(p).toContain('a routine family-city item (civic news, prices, a protest, a single crime, arrest or court case) with no wider risk to the user\'s loved ones');
+      expect(p).toContain('a routine family-city change (civic news, prices, a protest)');
+      expect(p).toContain('Routine crime against others and routine weather there are no stake;');
+      expect(p).toContain('A DECIDED change to household costs where the user lives (a tax, energy or fuel price, rent rule, childcare cost, consumer prices, an interest-rate decision)');
+      expect(p).toContain('a generic AI or tech launch, model release or funding round is no stake.');
+      expect(p).toContain('is a stake capped at 0.79; it rises to 0.80+ only when it changes the user\'s own paperwork, money or travel');
       expect(p).toContain('A POSSIBLE change never scores above 0.59.');
       expect(p).toContain('and `domain` only when its rule binds where the user lives or sells');
       // The Jersey worked example paid for these rules (.7); the island hard rule still names it.
@@ -180,6 +184,7 @@ describe('DEFAULT_HARNESS_CONFIG.articlePipeline', () => {
     }
     expect(a.relevanceSystemPrompt).toContain('- 0.44 "Fitness apps leak users\' home locations, researchers find": a finding in location privacy, a field he names');
     expect(a.relevanceSystemPrompt).toContain('- 0.31 "Valencia raises its tourist tax"');
+    expect(a.relevanceSystemPrompt).toContain('- 0.84 "Spain cuts VAT on electricity bills from January": decided change to household costs where he lives');
     expect(a.headlineRelevanceSystemPrompt).toContain('requires a trip whose dates are not before Today');
   });
 
