@@ -230,7 +230,49 @@ describe('getArticlesForCountry', () => {
     it('falls back to an empty closed page of the requested size when the field is null', async () => {
         server.use(mockGql('GetArticlesForCountry', { articlesForCountry: null }));
         const result = await ArticleService.getArticlesForCountry('NLD', { first: 7 });
-        expect(result).toEqual({ articles: [], pageInfo: { endCursor: null, hasNextPage: false, pageSize: 7 }, itemCursors: [] });
+        expect(result).toEqual({
+            articles: [],
+            pageInfo: { endCursor: null, hasNextPage: false, pageSize: 7 },
+            itemCursors: [],
+            orderApplied: true,
+        });
+    });
+
+    const opNames = async (sent: ReturnType<typeof recordOps>) => (await sentOf(sent)).map((s) => s.op);
+    const validationFailed = (op: string) => mockGqlError(op, 'GRAPHQL_VALIDATION_FAILED', { message: 'Unknown argument' });
+
+    it('sends order with the ordered document and reports it applied', async () => {
+        const sent = recordOps();
+        const result = await ArticleService.getArticlesForCountry('GLOBAL', { order: 'NEWEST', first: 5, after: 'cur' });
+        expect(result.orderApplied).toBe(true);
+        expect(result.articles.length).toBeGreaterThan(0);
+        const calls = await sentOf(sent);
+        expect(calls.map((c) => c.op)).toEqual(['GetArticlesForCountryOrdered']);
+        expect(calls[0].variables).toEqual({ countryCode: null, first: 5, after: 'cur', order: 'NEWEST' });
+    });
+
+    it('on GRAPHQL_VALIDATION_FAILED asks once without order, reports NEWEST not applied, and remembers for the session', async () => {
+        const logs = spyLogger();
+        server.use(validationFailed('GetArticlesForCountryOrdered'));
+        const sent = recordOps();
+        const newest = await ArticleService.getArticlesForCountry('NLD', { order: 'NEWEST' });
+        expect(await opNames(sent)).toEqual(['GetArticlesForCountryOrdered', 'GetArticlesForCountry']);
+        expect(newest.orderApplied).toBe(false);
+        expect(newest.articles.length).toBeGreaterThan(0);
+        expect(logs.capture).not.toHaveBeenCalled();
+
+        const again = recordOps();
+        const top = await ArticleService.getArticlesForCountry('NLD', { order: 'TOP_HEADLINES' });
+        expect(await opNames(again)).toEqual(['GetArticlesForCountry']);
+        expect(top.orderApplied).toBe(true);
+    });
+
+    it('propagates any other error on the ordered document without the fallback', async () => {
+        spyLogger();
+        server.use(mockGqlError('GetArticlesForCountryOrdered', 'INTERNAL_SERVER_ERROR', { message: 'boom' }));
+        const sent = recordOps();
+        await expect(ArticleService.getArticlesForCountry('NLD', { order: 'NEWEST' })).rejects.toThrow('boom');
+        expect(await opNames(sent)).toEqual(['GetArticlesForCountryOrdered']);
     });
 
     it('rethrows with a breadcrumb that names the country, and no capture of its own', async () => {

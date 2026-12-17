@@ -4,6 +4,7 @@ import logger from '@/lib/logger';
 import { _resetNetworkTrackingForTests, useNetworkStore } from '@/lib/stores/network-store';
 import { useForYouStore } from '@/lib/stores/for-you-store';
 import {
+    __resetCountryOrderSupport,
     __resetExploreWindowSupport,
     __resetPersonaLanguageSupport,
     __resetPublisherOrderSupport,
@@ -26,6 +27,7 @@ afterEach(() => {
 /** Module-level memory (session flags, breaker, reachability) leaks across tests; call in beforeEach. */
 export function resetServiceState(): void {
     __resetPublisherOrderSupport();
+    __resetCountryOrderSupport();
     __resetExploreWindowSupport();
     __resetStoryKeySupport();
     __resetPersonaLanguageSupport();

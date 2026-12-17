@@ -104,6 +104,51 @@ const GET_ARTICLES_FOR_COUNTRY = gql`
   }
 `;
 
+// The same with `order`: NEWEST (newest first over 48h) or TOP_HEADLINES (the
+// server default). A server that predates the argument rejects it, so the
+// document above stays as it is for that server and for older app builds.
+const GET_ARTICLES_FOR_COUNTRY_ORDERED = gql`
+  query GetArticlesForCountryOrdered(
+    $countryCode: String
+    $first: Int
+    $after: String
+    $order: PublisherArticleOrder
+  ) {
+    articlesForCountry(countryCode: $countryCode, first: $first, after: $after, order: $order) {
+      articles {
+        _id
+        title
+        title_en_internal_only
+        description
+        description_en_internal_only
+        pubDate
+        article_url
+        image_url
+        creator
+        source_uri
+        original_language_code
+        geo_tags {
+          city
+          region
+          countryCode
+        }
+        event_type
+        entities
+        publicationSource {
+          _id
+          publication_name
+          country_code
+        }
+      }
+      pageInfo {
+        endCursor
+        hasNextPage
+        pageSize
+      }
+    }
+  }
+`;
+
 // GraphQL Query for a country's precomputed, cluster-deduplicated top
 // headlines (each big story appears once), paged over the materialized
 // edition. A null/"GLOBAL" countryCode spans all countries. Falls back to the
@@ -246,6 +291,11 @@ const PUBLISHER_ARTICLE_FIELDS = `
         creator
         source_uri
         original_language_code
+        geo_tags {
+          city
+          region
+          countryCode
+        }
         publicationSource {
           _id
           publication_name
@@ -759,6 +809,14 @@ let publisherOrderUnsupported = false;
 /** Test seam. */
 export function __resetPublisherOrderSupport(): void {
     publisherOrderUnsupported = false;
+}
+
+/** Session flag: the server rejected `order` on articlesForCountry once. Never persisted. */
+let countryOrderUnsupported = false;
+
+/** Test seam. */
+export function __resetCountryOrderSupport(): void {
+    countryOrderUnsupported = false;
 }
 
 /**
@@ -1309,29 +1367,53 @@ export class ArticleService {
      * Get articles for a cluster, optionally excluding specific article IDs
      */
     /**
-     * Get a country's "top headlines" with pagination — last-24h articles
-     * across all the country's sources, sorted by largest cluster size on the
-     * server. Pass 'GLOBAL' (or omit) for all countries.
+     * Get a country's articles with pagination. Pass 'GLOBAL' (or omit) for
+     * all countries. `order` NEWEST is newest first over 48h; TOP_HEADLINES
+     * (the server default, and what the server answers without `order`) is
+     * the last 24h across the country's sources, sorted by largest cluster
+     * size.
+     *
+     * Same fallback as `getArticlesForPublisher`: a server that predates
+     * `order` rejects the ordered document with GRAPHQL_VALIDATION_FAILED,
+     * the argument is marked unsupported for the session, the page is asked
+     * for once with the document without it, and `orderApplied: false` tells
+     * the caller it got top headlines.
      */
     static async getArticlesForCountry(
         countryCode: string | undefined,
-        options?: { first?: number; after?: string }
-    ): Promise<ArticlesForPublicationSourceResponse> {
+        options?: { first?: number; after?: string; order?: PublisherArticleOrder }
+    ): Promise<PublisherArticlesPage> {
+        const first = options?.first ?? 20;
+        const empty: ArticlesForPublicationSourceResponse = {
+            articles: [],
+            pageInfo: { endCursor: null, hasNextPage: false, pageSize: first },
+            itemCursors: [],
+        };
+        const base = { countryCode: countryCode === 'GLOBAL' ? null : countryCode, first, after: options?.after };
         try {
+            if (options?.order !== undefined && !countryOrderUnsupported) {
+                try {
+                    const { data } = await client.query<{ articlesForCountry: ArticlesForPublicationSourceResponse }>({
+                        query: GET_ARTICLES_FOR_COUNTRY_ORDERED,
+                        variables: { ...base, order: options.order },
+                        fetchPolicy: 'no-cache',
+                        context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
+                    });
+                    return { ...(data?.articlesForCountry || empty), orderApplied: true };
+                } catch (error) {
+                    if (!graphQLErrorCodes(error).includes('GRAPHQL_VALIDATION_FAILED')) throw error;
+                    countryOrderUnsupported = true;
+                    logger.info('[ArticleService] server has no articlesForCountry order; top headlines this session');
+                }
+            }
             const { data } = await client.query<{ articlesForCountry: ArticlesForPublicationSourceResponse }>({
                 query: GET_ARTICLES_FOR_COUNTRY,
-                variables: {
-                    countryCode: countryCode === 'GLOBAL' ? null : countryCode,
-                    first: options?.first ?? 20,
-                    after: options?.after,
-                },
+                variables: base,
                 fetchPolicy: 'no-cache',
             });
-
-            return data?.articlesForCountry || {
-                articles: [],
-                pageInfo: { endCursor: null, hasNextPage: false, pageSize: options?.first ?? 20 },
-                itemCursors: [],
+            return {
+                ...(data?.articlesForCountry || empty),
+                orderApplied: options?.order === undefined || options.order === 'TOP_HEADLINES',
             };
         } catch (error) {
             this.reportQueryError('getArticlesForCountry', error, { countryCode });

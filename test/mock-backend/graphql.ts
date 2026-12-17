@@ -205,6 +205,12 @@ const articlePage = (c: Ctx, list: readonly FixtureArticle[]) => {
 query<'articlesForCountry'>('GetArticlesForCountry', (c) => ({
     articlesForCountry: articlePage(c, articlesForCountry(c.variables.countryCode)),
 }));
+// With `order`, which schema.gql lacks, so pushed untyped. The mock ignores the order.
+ops.push({
+    kind: 'query',
+    name: 'GetArticlesForCountryOrdered',
+    resolve: (c: Ctx) => ({ articlesForCountry: articlePage(c, articlesForCountry(c.variables.countryCode)) }),
+});
 
 const headlinesPage = (c: Ctx) => {
     const leaders = storyLeaders(articlesForCountry(c.variables.countryCode));

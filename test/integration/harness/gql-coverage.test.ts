@@ -117,6 +117,7 @@ const VARIABLES: Record<string, Record<string, unknown>> = {
   GetArticlesForStoriesLegacy: { articleIds: [...ARTICLE_IDS] },
   ClusterMembershipsForArticles: { articleIds: [...ARTICLE_IDS] },
   GetNewsClusterForArticle: { articleId: ARTICLE_IDS[0] },
+  GetArticlesForCountryOrdered: { countryCode: 'NLD', order: 'NEWEST' },
   GetArticlesForPublisher: { newsPublisherId: 'd00000000000000000000001' },
   GetArticlesForPublisherNoOrder: { newsPublisherId: 'd00000000000000000000001' },
   PublicationSourcesForNewsPublisher: { publisherId: 'd00000000000000000000001' },
