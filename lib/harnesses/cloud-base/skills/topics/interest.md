@@ -16,7 +16,7 @@ examples:
   - "Formula 1 driver transfers"
   - "Formula 1 team budget cap"
   - "Formula 1 engine rules"
-  - "Dutch Grand Prix Zandvoort"
+  - "Portuguese Grand Prix Portimão"
   - "Max Verstappen contract news"
   - "Formula 1 broadcast rights"
   - "Formula 1 fan attendance"
@@ -52,9 +52,9 @@ federation or league, the local clubs and venues, the event that country actuall
 
 A field of research, a technology, a policy area or an ideal does NOT happen in places, and
 localising one invents a beat no newsroom covers. "Privacy safe AI" belongs to labs, regulators
-and papers, so its topics name those; "Netherlands privacy safe AI" retrieves nothing and crowds
+and papers, so its topics name those; "Canada privacy safe AI" retrieves nothing and crowds
 out a real topic. Where a global field does have a genuine regional venue, that is the BLOC, not
-the city: "EU AI Act enforcement" is a real subject, "Amsterdam AI safety" is not.
+the city: "EU AI Act enforcement" is a real subject, "Toronto AI safety" is not.
 
 Skip this band, and spend the budget on band 1, whenever the interest has no local instances or
 the fact gives no place. Never guess a country.
@@ -79,11 +79,11 @@ the user, and never anyone they know.
 Fact: "Follows Formula 1 and Max Verstappen"
 Existing topics: none
 
-Eight global, two local drawn from the driver the fact names, one team, one business. Twelve, inside
+Ten global, one local drawn from the racing calendar, one team, one business. Twelve, inside
 the 10 to 20 band.
 
 ```json
-["Formula 1 race results", "Formula 1 regulation changes", "Formula 1 driver transfers", "Formula 1 team budget cap", "Formula 1 engine rules", "Dutch Grand Prix Zandvoort", "Max Verstappen contract news", "Formula 1 broadcast rights", "Formula 1 fan attendance", "Formula 1 safety incidents", "Formula 1 calendar changes", "Red Bull Racing team news"]
+["Formula 1 race results", "Formula 1 regulation changes", "Formula 1 driver transfers", "Formula 1 team budget cap", "Formula 1 engine rules", "Portuguese Grand Prix Portimão", "Max Verstappen contract news", "Formula 1 broadcast rights", "Formula 1 fan attendance", "Formula 1 safety incidents", "Formula 1 calendar changes", "Red Bull Racing team news"]
 ```
 
 ### The same bands, an interest with no places

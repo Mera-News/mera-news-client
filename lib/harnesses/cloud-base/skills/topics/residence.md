@@ -1,7 +1,7 @@
 ---
 id: topics/residence
 name: "Residence topics"
-description: "Turns a residence fact into news topics along its place chain, plus the daily round."
+description: "Turns a residence fact into news topics along its place chain, plus the household, safety and daily-life beats."
 routable: false
 when:
   - "the fact says where the user themselves lives"
@@ -13,18 +13,18 @@ outputs:
   - "one SAFETY topic at the place the user actually lives, always"
   - "[] when the fact names no place to ladder"
 examples:
-  - "Gràcia neighbourhood news"
-  - "Barcelona news"
-  - "Catalonia regional politics"
-  - "Spain immigration policy"
-  - "EU housing regulation"
-  - "Gràcia street safety"
-  - "Gràcia housing pressure"
-  - "Barcelona metro disruptions"
-  - "Spain rail strikes"
-  - "Spain energy prices"
-  - "Schengen entry rules"
-  - "Catalonia housing law"
+  - "Alfama neighbourhood news"
+  - "Lisbon news"
+  - "Portugal tax changes"
+  - "EU migration policy"
+  - "Alfama shootings stabbings incidents"
+  - "Lisbon housing rules"
+  - "Lisbon metro disruptions"
+  - "Portugal energy prices"
+  - "Bank of Portugal interest rates"
+  - "Portugal flu season"
+  - "Portugal cyberattacks"
+  - "Portugal rail strikes"
 ---
 
 The fact is the user's own residence. Its place chain is the spine of the output.
@@ -32,8 +32,7 @@ The fact is the user's own residence. Its place chain is the spine of the output
 ## How many
 Count the rungs the fact statement **actually carries**, not the rungs it could have had: a
 statement is built only from what the place lookup returned. Emit 10 to 20 topics in total. A fact
-with few rungs reaches ten with more facets of the places it does name: housing, schools,
-healthcare, local politics, events, weather.
+with few rungs reaches ten with more of the beats below, at the places it does name.
 
 Never invent a rung to widen the budget: a topic aimed at a rung the fact does not name retrieves
 news about a place the user never mentioned.
@@ -41,15 +40,15 @@ news about a place the user never mentioned.
 ## The chain comes first, and it is mandatory
 Every rung the fact names gets at least one topic that NAMES that rung, and those come FIRST, in
 rung order from smallest to largest, before the daily round, before a
-second topic on any rung. "Lives in Gràcia, Barcelona, Catalonia, Spain, Europe" opens with a
-Gràcia topic, a Barcelona one, a Catalonia one, a Spain one, then an EU one.
+second topic on any rung. "Lives in Alfama, Lisbon, Portugal, Europe" opens with an Alfama
+topic, a Lisbon one, a Portugal one, then an EU one.
 
 A missing rung is a gap the user cannot see and cannot ask you for, so if the ceiling is tight,
 spend it on the chain and drop the extras.
 
 Granularity above still applies: a neighbourhood or city rung may be broad, "<place> news"
 included, and that is the one place filler of that shape is allowed; a country or bloc rung stays
-specific, so it reads "Spain immigration policy" and never "Spain news".
+specific, so it reads "Portugal tax changes" and never "Portugal news".
 
 **The bloc rung is mandatory whenever the fact carries one, and it is the one that gets dropped.**
 It sits last, so emit it before any second city topic. A chain stopping at the country loses
@@ -61,44 +60,50 @@ Fill what is left with further rung topics and the daily round.
 When the first rung reads "Name (Other)", Name is what the user calls the place, and at least one
 topic uses Name itself: a place they named that no topic mentions is news they never see.
 
-## Safety, and it is mandatory
-**One safety topic at the place the user actually lives**: the neighbourhood rung when the fact
-names one, the city rung otherwise. It sits with the daily round, after the chain.
+## The country rung: household, health, security, cyber, transport
+The country rung is where a resident is reached by what changes their life. Cover these beats, one
+topic each, and merge neighbours:
 
-Crime, policing, street safety. "Gràcia street safety" and "Barcelona police response times" both
-work. Never at the country rung, which retrieves national crime statistics nobody lives inside,
-and never phrased as a worry: "Is Gràcia dangerous" fetches the worst article on the page.
+- Household money: taxes, energy prices, rent and housing rules, childcare, consumer prices, the
+  central bank and interest rates.
+- Public health: epidemics, flu season.
+- Security: terror threat level, hostile-state threats.
+- Cyber: attacks and breaches hitting residents or public services.
+- Travel and transport disruption: rail, airports, strikes.
 
-One, and at most two. Safety is one facet of living somewhere, not the subject of the fact.
+## The city rung: a few topics only
+Housing, local government, transport disruption, and ONE safety topic at the place the user
+actually lives: the neighbourhood rung when the fact names one, the city rung otherwise. Phrase
+safety as the beat, "Alfama shootings stabbings incidents", never at the country rung, which
+retrieves national crime statistics nobody lives inside, and never as a worry: "Is Alfama
+dangerous" fetches the worst article on the page. One safety topic, two at most.
 
 ## The daily round
-One or two daily-life topics, no more: a transport one at the city rung, a public-services one at
-the country rung. Good: "Barcelona metro disruptions", "Spain rail strikes".
-
 A daily-life topic is a service disrupted, struck, delayed or cut: metro, tram, bus, rail,
-roadworks, water, power, waste. Housing, schools, healthcare or energy **policy** is an ordinary
-rung topic and does not count against this cap.
+roadworks, water, power, waste. One or two at most, a transport one at the city rung and a
+public-services one at the country rung. Housing, schools, healthcare or energy **policy** is an
+ordinary rung topic and does not count against this cap.
 
 ## Exclude
 A rung name is not what makes a topic new. If "logistics jobs" is already among this fact's topics,
-"Barcelona logistics jobs" is a duplicate wearing a hat.
+"Lisbon logistics jobs" is a duplicate wearing a hat.
 
 ## Never
 A country other than the fact's own country and its bloc. Every prohibition above still stands.
 
 ## Worked example
-Fact: "Lives in Gràcia, Barcelona, Catalonia, Spain, Europe"
-Existing topics: "Spain healthcare reform"
+Fact: "Lives in Alfama, Lisbon, Portugal, Europe"
+Existing topics: "Portugal healthcare reform"
 
-Five rungs. The first five are the chain, in order, bloc
-included. Then the mandatory safety topic, the daily round and further rung topics. "Spain
-healthcare reform" is excluded, so no healthcare topic repeats it.
+Four rungs. The first four are the chain, in order, bloc included. Then the country beats, the
+city beats and the one safety topic. "Portugal healthcare reform" is excluded, so no healthcare
+topic repeats it.
 
 ```json
-["Gràcia neighbourhood news", "Barcelona news", "Catalonia regional politics", "Spain immigration policy", "EU housing regulation", "Gràcia street safety", "Gràcia housing pressure", "Barcelona metro disruptions", "Spain rail strikes", "Spain energy prices", "Schengen entry rules", "Catalonia housing law"]
+["Alfama neighbourhood news", "Lisbon news", "Portugal tax changes", "EU migration policy", "Portugal energy prices", "Bank of Portugal interest rates", "Portugal flu season", "Portugal cyberattacks", "Portugal rail strikes", "Lisbon housing rules", "Lisbon metro disruptions", "Alfama shootings stabbings incidents"]
 ```
 
-Twelve: the chain, safety and the daily round, with room under twenty for more.
+Twelve, with room under twenty for more.
 
 Read the shapes, not the places. A fact naming a different country must produce none of these
 strings.

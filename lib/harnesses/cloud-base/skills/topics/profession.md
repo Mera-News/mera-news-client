@@ -56,10 +56,16 @@ a specific event or action.
 - Bad: "nursing industry trends", "legal career development", "software awards".
 - Good: "nurse prescribing rules", "drug approval decisions", "AI copyright ruling".
 
+## A media or tech-for-media job is news-industry coverage
+When the job builds, edits or publishes news, or builds tech for those who do, phrase it as
+coverage OF the news industry: newsroom layoffs, local news funding, press freedom, AI licensing
+deals with publishers, news audience trust, publisher business models. Never a generic AI or
+tech product launch: it is not news about this field.
+
 If you cannot say what would appear in the article, the topic is not one.
 
 ## Never
-- The residence place as the subject. "Barcelona news" is the residence fact's run, not this one.
+- The residence place as the subject. "Lisbon news" is the residence fact's run, not this one.
 - A personal name, including the user's own. Use the role.
 - A credential acronym: write "tax accountant", "physician", "engineer", never CPA, MD, FRCS, JD or
   BEng. They are tied to one country's system and identify the reader.
@@ -76,6 +82,11 @@ excluded, so the national band goes to pay and recruitment instead.
 ```json
 ["hospital staffing shortages", "nurse prescribing rules", "drug approval decisions", "patient safety inquiries", "surgical safety standards", "hospital infection outbreaks", "medical device recalls", "Ireland health service pay", "Ireland nursing recruitment", "Ireland hospital waiting lists", "EU health workforce directive", "EU cross-border healthcare"]
 ```
+
+Fact: "Editor at a regional newsroom in Toronto"
+
+Field-generic first, then national, then no bloc, since Canada has none that legislates:
+["newsroom layoffs", "AI licensing deals with publishers", "news audience trust", "press freedom rankings", "publisher subscription revenue", "Canada local news funding", "Canada press freedom", "Canada online news act"]
 
 Read the shapes, not the field. A software or legal fact must produce none of these strings.
 

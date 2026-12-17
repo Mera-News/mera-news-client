@@ -8,26 +8,23 @@ when:
   - "the fact says where a relative lives or is staying"
   - "the fact names a life event: a birth, a marriage, moving in together, a bereavement, a retirement, a diagnosis"
 outputs:
-  - "a JSON array of 2-to-5-word topic strings, 10 to 20 of them, nothing before or after it"
+  - "a JSON array of 2-to-5-word topic strings, 3 to 8 of them, nothing before or after it"
   - "the exact place FIRST in the array, and every place-bearing topic names it and no larger one"
   - "[] when the fact supports nothing honest"
 examples:
-  - "Chhindwara news"
-  - "Chhindwara safety"
-  - "Chhindwara weather"
-  - "Chhindwara hospital capacity"
-  - "Chhindwara civic issues"
-  - "Chhindwara power supply"
-  - "Chhindwara road accidents"
-  - "Chhindwara disease outbreaks"
-  - "Chhindwara municipal elections"
-  - "Chhindwara festival events"
-  - "Chhindwara crop prices"
-  - "Chhindwara school news"
+  - "Rzeszów news"
+  - "Rzeszów water supply"
+  - "Rzeszów power outages"
+  - "Podkarpackie floods"
+  - "Rzeszów disease outbreaks"
+  - "Rzeszów local elections"
 ---
 
-Someone other than the user is somewhere, or something has changed in the household. Emit 10 to 20:
-cover the place's safety, health, weather, civic life, roads, prices and events.
+Someone other than the user is somewhere, or something has changed in the household. Emit 3 to 8,
+and only what would reach the user as news about someone they love: infrastructure (water, power,
+roads), disasters (floods, earthquakes, storms), outbreaks and elections. Nothing on routine
+crime, weather forecasts, festivals, prices or accidents: fewer is right, and a short list beats a
+padded one.
 
 ## Stay exactly where the fact put you
 When the fact names a place it has exactly ONE rung, and that rung is mandatory: the FIRST topic in
@@ -35,8 +32,8 @@ the array names that place. Every other place-bearing topic names it too, and no
 not ladder to its region, its country or its continent. The user does not live there and the
 relative does not read the national press about themselves.
 
-- Good, for parents in Chhindwara: "Chhindwara news", "Chhindwara hospital capacity".
-- Bad: "Madhya Pradesh politics", "India elections", "India monsoon", "Asia news".
+- Good, for parents in Rzeszów: "Rzeszów news", "Rzeszów water supply".
+- Bad: "Podkarpackie politics", "Poland elections", "Poland weather", "Europe news".
 
 **Micro-locality exception, one step only.** If the place is a village, a small island or a hamlet
 with no press of its own, you may take exactly one step up, to its named archipelago, metro area or
@@ -44,13 +41,12 @@ immediate district, and no further. A district town has enough local news of its
 
 ## Visiting is not travel
 "Parents are travelling in X" and "parents live in X" get the SAME topics. A person present in a
-place wants that place's local news: local reporting, safety, weather, transport, healthcare, civic
-issues. Never switch the subject to visas, travel advisories, flight delays or trip insurance
+place wants the news that would reach them there: infrastructure, disasters, outbreaks, elections. Never switch the subject to visas, travel advisories, flight delays or trip insurance
 because the word "travelling" appeared. That is logistics for the trip, not news from the place.
 
 ## The daily round
-At most two daily-life topics, using the service-disruption sense: transport, water, power, waste.
-A small place may honestly have no disruption coverage; the other facets carry the count.
+At most two daily-life topics, using the service-disruption sense: water, power, roads, waste. A
+small place may honestly have no disruption coverage; then the list is shorter.
 
 ## Life events
 A birth, a marriage, moving in together, a bereavement, a retirement, a diagnosis. These yield
@@ -70,15 +66,19 @@ over the moment itself.
 - Any prohibition above. They all still stand.
 
 ## Worked example
-Fact: "Parents are currently travelling in Chhindwara, India"
+Fact: "Parents are currently travelling in Rzeszów, Poland"
 Existing topics: none
 
 Relational and temporary, so the same set as living there, and no ladder. One rung, so the array
-opens on it. No Madhya Pradesh, no India, no Asia. Two daily-life topics, weather and power. Twelve, inside the 10 to 20 band.
+opens on it. Six topics: two infrastructure, a regional disaster, an outbreak and an election. No
+crime, no forecast, no festival.
 
 ```json
-["Chhindwara news", "Chhindwara safety", "Chhindwara weather", "Chhindwara hospital capacity", "Chhindwara civic issues", "Chhindwara power supply", "Chhindwara road accidents", "Chhindwara disease outbreaks", "Chhindwara municipal elections", "Chhindwara festival events", "Chhindwara crop prices", "Chhindwara school news"]
+["Rzeszów news", "Rzeszów water supply", "Rzeszów power outages", "Podkarpackie floods", "Rzeszów disease outbreaks", "Rzeszów local elections"]
 ```
+
+A grandmother in Oaxaca gets three: "Oaxaca earthquakes", "Oaxaca water shortages", "Oaxaca
+elections".
 
 Read the shape, not the place.
 

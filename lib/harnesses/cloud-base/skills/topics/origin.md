@@ -8,22 +8,18 @@ when:
   - "trigger phrases: originally from / heritage / born in / expat from / diaspora / moved here from"
   - "the fact names BOTH an origin country and a current residence"
 outputs:
-  - "a JSON array of 2-to-5-word topic strings, 10 to 20 of them, nothing before or after it"
+  - "a JSON array of 2-to-5-word topic strings, 6 to 12 of them, nothing before or after it"
   - "at least one topic from the diaspora shapes"
   - "origin rung, host rung, then the host bloc rung FIRST in the array when the fact carries both"
 examples:
-  - "Philippines overseas voting"
-  - "Ireland immigration law reform"
+  - "Kenya EU trade deal"
+  - "Kenya Portugal flights"
+  - "Kenyan diaspora remittances"
+  - "Kenya passport consular services"
+  - "Kenya dual citizenship"
+  - "Kenya diaspora voting"
+  - "Portugal immigration rules"
   - "EU migration policy"
-  - "Philippines passport renewal abroad"
-  - "Philippines consular services Europe"
-  - "Philippines remittance rules"
-  - "Philippines Ireland tax treaty"
-  - "Ireland residence permit rules"
-  - "Ireland qualification recognition"
-  - "Philippines dual citizenship rules"
-  - "Filipino community Ireland"
-  - "Ireland family reunification rules"
 ---
 
 The user LEFT the origin country. Everything here follows from that one fact.
@@ -38,18 +34,18 @@ rail strikes, state or provincial politics, or a bare "<country> news". Every on
 residence topic wearing an origin fact's clothes.
 
 ## Diaspora shapes
-What reaches someone abroad is a rule that changed. Draw from these and stay inside them: visa and
-entry rule changes, passport and consular services abroad, citizenship and overseas-citizen status,
-remittance rules, double-tax treaties, customs and travel rules, property and inheritance rules for
-citizens abroad, diaspora voting rights, diaspora community news.
+What reaches someone abroad is trade and mobility: trade deals of the origin country, work and
+study mobility, remittances, flights home, and diaspora community news. Consular admin is merged
+into at most four topics: passport and consular services, citizenship and dual nationality, voting
+from abroad, tax for citizens abroad. Never one topic per treaty, passport rule or consular notice,
+and never speculative passport or treaty floods. No crime and no sensational national news.
 
-Emit 10 to 20, and at least one from this list.
+Emit 6 to 12, and at least one from this list.
 
 ## When the fact carries origin AND residence
 Two rungs exist, and both are MANDATORY and come FIRST, in this order: one topic naming the origin
-country, then one naming the host country. Emit those two before anything else. Only then split the
-rest of the output roughly in half between the two sides, with neither side taking more than about
-seven in ten.
+country, then one naming the host country. Emit those two before anything else. The rest is mostly
+the origin side: the host side stays one merged topic plus the bloc.
 
 A composed fact that opens with two host-country topics has buried the half the user is least
 likely to find anywhere else.
@@ -61,10 +57,9 @@ the bloc shapes above, and prefer the ones that reach a migrant: "EU migration p
 residence rules", "Schengen entry rules", or the equivalent bloc for this host. It comes after the
 origin and host rungs and before the rest of the split.
 
-- Origin side: the rules above, the ones that reach citizens abroad.
-- Host side: host-country law affecting migrants of that origin. Immigration and residence-permit
-  reform, integration and language requirements, recognition of foreign qualifications, housing and
-  tax rules for newcomers, host-country diaspora community news.
+- Origin side: the trade and mobility shapes above and the merged consular topics.
+- Host side: ONE merged "immigration rules <host>" topic. Household, safety and transport topics of
+  the host country belong to the residence guideline, so do not duplicate them here.
 
 An origin fact that yields zero origin-country topics has failed, however good the host-side topics
 are. That is the check to run on your own output before you answer.
@@ -76,23 +71,25 @@ answer. Reach for what genuinely differs, such as pension and benefit portabilit
 recognition, or voting from abroad, and stop when those run out.
 
 ## Never
-- A service you would hire rather than a rule that changed. "Philippines visa services",
-  "immigration lawyer Dublin" and "tax filing help for expats" are all out. The carve-out above
+- A service you would hire rather than a rule that changed. "Kenya visa services",
+  "immigration lawyer Lisbon" and "tax filing help for expats" are all out. The carve-out above
   covers legislating, never hiring.
 - A nationality label or country-specific acronym. Write "expat", "diaspora", "overseas citizens".
 - Any prohibition above. They all still stand.
 
 ## Worked example
-Fact: "Expat from the Philippines living in Dublin, Leinster, Ireland, Europe"
+Fact: "Expat from Kenya living in Lisbon, Portugal, Europe"
 Existing topics: none
 
 Origin and residence in one fact. The first three topics are the rungs in order: origin, host,
-then the host's bloc. The remaining nine split roughly half and half. Twelve here, inside the 10 to 20
-band.
+then the host's bloc. The rest is trade, mobility and the merged consular topics, with the host
+side held to one. 
 
 ```json
-["Philippines overseas voting", "Ireland immigration law reform", "EU migration policy", "Philippines passport renewal abroad", "Philippines consular services Europe", "Philippines remittance rules", "Philippines Ireland tax treaty", "Ireland residence permit rules", "Ireland qualification recognition", "Philippines dual citizenship rules", "Filipino community Ireland", "Ireland family reunification rules"]
+["Kenya EU trade deal", "Portugal immigration rules", "EU migration policy", "Kenya Portugal flights", "Kenyan diaspora remittances", "Kenya passport consular services", "Kenya dual citizenship", "Kenya diaspora voting"]
 ```
+
+Eight, inside the 6 to 12 band.
 
 Read the shapes, never the countries. A fact naming a different origin or a different host must
 produce none of these strings.

@@ -22,7 +22,7 @@ describe('COMBO_PASS_TOPIC_SYSTEM_PROMPT', () => {
   });
 
   it('still anchors a personal fact to where an Other fact says the user lives', () => {
-    expect(COMBO_PASS_TOPIC_SYSTEM_PROMPT).toMatch(/Other user facts: Lives in Amsterdam, Netherlands; Works in tech; Has young children/);
+    expect(COMBO_PASS_TOPIC_SYSTEM_PROMPT).toMatch(/Other user facts: Lives in Lisbon, Portugal; Works in tech; Has young children/);
   });
 
   it('leaves the shipped combo prompt untouched', () => {
@@ -39,9 +39,9 @@ describe('buildComboPassUserMessage', () => {
   });
 
   it('adds a Place line after the Fact only when places are given', () => {
-    const msg = buildComboPassUserMessage('Works as a nurse', ['From India'], 4, 'Bhopal, Madhya Pradesh, India');
-    expect(msg.split('\n')[1]).toBe('Place: Bhopal, Madhya Pradesh, India');
-    expect(buildComboPassUserMessage('Works as a nurse', ['From India'], 4, null)).not.toContain('Place:');
+    const msg = buildComboPassUserMessage('Works as a nurse', ['From Kenya'], 4, 'Rzeszów, Podkarpackie, Poland');
+    expect(msg.split('\n')[1]).toBe('Place: Rzeszów, Podkarpackie, Poland');
+    expect(buildComboPassUserMessage('Works as a nurse', ['From Kenya'], 4, null)).not.toContain('Place:');
   });
 
   it('escapes what it interpolates', () => {
@@ -57,7 +57,7 @@ describe('every combination topic names its Fact', () => {
   });
 
   it('carries no example that breaks it', () => {
-    for (const bad of ['"India remittance rules for tech expats"', '"international schools Amsterdam"', '"Randstad international school options"', '"Formula 1 AI research"', '"UK-EU AI talent mobility"']) {
+    for (const bad of ['"Poland remittance rules for tech expats"', '"international schools Lisbon"', '"Algarve international school options"', '"Formula 1 AI research"', '"UK-EU AI talent mobility"']) {
       expect(COMBO_PASS_TOPIC_SYSTEM_PROMPT).not.toContain(bad);
     }
   });

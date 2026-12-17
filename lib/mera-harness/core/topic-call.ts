@@ -22,6 +22,17 @@ export const MAX_TOPICS_PER_FACT = 20;
 /** The floor the prompt asks for (owner: more than 10 per fact, at most 20). */
 export const MIN_TOPICS_PER_FACT = 10;
 
+/** Kinds whose beat is narrow ask for fewer: a forced 10 makes the model pad
+ *  a relative's city or an origin country with crime, weather and treaty topics. */
+const TOPIC_COUNT_RANGE: Partial<Record<string, { min: number; max: number }>> = {
+  'topics/family': { min: 3, max: 8 },
+  'topics/origin': { min: 6, max: 12 },
+};
+
+function topicCountRange(skillId?: string): { min: number; max: number } {
+  return (skillId && TOPIC_COUNT_RANGE[skillId]) || { min: MIN_TOPICS_PER_FACT, max: MAX_TOPICS_PER_FACT };
+}
+
 /** Output budget. Thinking is OFF, so no reasoning headroom is added: measured,
  *  thinking ON returned EMPTY content on 8 of 10 probes at 8-10s because a
  *  ~2000-token trace ate the budget for a ~55-token answer, against 0.8-1.0s
@@ -171,10 +182,11 @@ export function buildTopicUserMessage(p: GenerateTopicsParams): string {
     );
   }
   if (showAll) lines.push(APPEND_BRIEF);
-  const ceiling = p.ceiling ?? MAX_TOPICS_PER_FACT;
+  const range = topicCountRange(p.skillId);
+  const ceiling = Math.min(p.ceiling ?? range.max, range.max);
   lines.push(
-    ceiling > MIN_TOPICS_PER_FACT
-      ? `Generate between ${MIN_TOPICS_PER_FACT} and ${ceiling} topics.`
+    ceiling > range.min
+      ? `Generate between ${range.min} and ${ceiling} topics.`
       : `Generate at most ${ceiling} topics.`,
   );
   return lines.join('\n');
@@ -297,7 +309,7 @@ export function parseTopics(output: string): string[] {
 export async function generateTopicsForFact(
   params: GenerateTopicsParams,
 ): Promise<GenerateTopicsOutcome> {
-  const ceiling = params.ceiling ?? MAX_TOPICS_PER_FACT;
+  const ceiling = Math.min(params.ceiling ?? MAX_TOPICS_PER_FACT, topicCountRange(params.skillId).max);
   const loadSkillFn = params.deps.loadSkill ?? defaultLoadSkill;
   const systemPrompt =
     (params.skillId ? loadSkillFn(params.skillId) : null) ?? loadSkillFn(FALLBACK_SKILL) ?? '';

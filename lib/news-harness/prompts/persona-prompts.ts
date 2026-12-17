@@ -611,7 +611,7 @@ const COMBO_PASS_EDITS: readonly (readonly [string, string])[] = [
     '- No duplicates within this output OR with the sibling fact-only output (assume the sibling already covered plain Fact-only anchors).',
     '- No duplicates within this output, and nothing that restates the Fact alone: the Fact already has its own topics.',
   ],
-  ['User location: Amsterdam, Netherlands\nOther user facts: ', 'Other user facts: Lives in Amsterdam, Netherlands; '],
+  ['User location: Lisbon, Portugal\nOther user facts: ', 'Other user facts: Lives in Lisbon, Portugal; '],
   [
     'Empty is correct —\nthe sibling fact-only prompt still covers this fact.)',
     'Empty is correct:\nthe Fact already has its own topics.)',
@@ -620,14 +620,14 @@ const COMBO_PASS_EDITS: readonly (readonly [string, string])[] = [
   // word of their own fact). The rule, and the shipped examples that broke it.
   [
     '## Count rule (hard requirement',
-    '## Name the Fact (hard requirement)\nEvery topic contains at least one word from the Fact itself: its place, role, team, thing or group, spelled as the Fact spells it. "Bhopal elder care" for "Parents live in Bhopal"; never "India remittance rules", which names no word of the Fact. A topic only a reader of the Other facts would connect to the Fact is dropped.\n\n## Count rule (hard requirement',
+    '## Name the Fact (hard requirement)\nEvery topic contains at least one word from the Fact itself: its place, role, team, thing or group, spelled as the Fact spells it. "Rzeszów elder care" for "Parents live in Rzeszów"; never "Poland remittance rules", which names no word of the Fact. A topic only a reader of the Other facts would connect to the Fact is dropped.\n\n## Count rule (hard requirement',
   ],
-  ['"Bhopal AI elder-care apps", "India remittance rules for tech expats" (Fact-subject preserved)', '"Bhopal AI elder-care apps", "Bhopal elder care for tech families" (Fact-subject preserved)'],
-  ['"international schools Amsterdam"', '"Amsterdam expat international schools"'],
-  ['"Randstad international school options"', '"Randstad expat school options"'],
+  ['"Rzeszów elder-care apps", "Poland remittance rules for tech expats" (Fact-subject preserved)', '"Rzeszów elder-care apps", "Rzeszów elder care for tech families" (Fact-subject preserved)'],
+  ['"international schools Lisbon"', '"Lisbon expat international schools"'],
+  ['"Algarve international school options"', '"Algarve expat school options"'],
   [
-    '["DeepMind Amsterdam recruitment", "UK-EU AI talent mobility", "Formula 1 AI research", "DeepMind racing simulation"]',
-    '["DeepMind Amsterdam recruitment", "DeepMind UK-EU engineer mobility", "DeepMind racing simulation"]',
+    '["DeepMind Lisbon recruitment", "UK-EU AI talent mobility", "Formula 1 AI research", "DeepMind racing simulation"]',
+    '["DeepMind Lisbon recruitment", "DeepMind UK-EU engineer mobility", "DeepMind racing simulation"]',
   ],
 ];
 
