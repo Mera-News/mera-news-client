@@ -9,6 +9,7 @@ import { useFloatingChatStore } from '../../stores/floating-chat-store';
 import { getByFact, normalizeTopicText } from '../../database/services/topic-service';
 import {
   maybeFinishTopicRegeneration,
+  noteRegenerateFailure,
   retireReplacedFactTopics,
 } from '../../database/services/topic-regeneration-service';
 import { getAllDeclinedNormalizedTexts } from '../../database/services/topic-decline-service';
@@ -21,6 +22,7 @@ import {
 } from '../../database/services/topic-generation-status-service';
 import { describeFactPlaces } from '../../news-harness/persona-management/fact-places';
 import { generateTopicsForFact as generateViaSkill, topicSkillForAttribute } from '@/lib/mera-harness';
+import { topicCountRange } from '@/lib/mera-harness/core/topic-call';
 import { flushRemovedFacts } from '../../chat-session/chat-session';
 import { resolveEmptyChatFact } from '../../chat-session/fact-removal';
 import { cloudComplete } from '../../llm/cloudComplete';
@@ -261,9 +263,14 @@ async function finishRegenerate(
   generated: string[],
   ownTopics: string[],
   declined: Set<string>,
+  skillId?: string,
 ): Promise<TopicGenResult> {
   const wanted = freshTopics(generated, [], declined);
-  if (wanted.length === 0) return { topics: [], outcome: 'nothing-new' };
+  // A thin answer must not thin the feed: below the kind's floor the old topics stay.
+  if (wanted.length < Math.ceil(topicCountRange(skillId).min / 2)) {
+    await noteRegenerateFailure(factId);
+    return { topics: [], outcome: 'nothing-new' };
+  }
   const fresh = freshTopics(wanted, ownTopics, declined);
   if (fresh.length > 0) await completeTopicGeneration(factId, fresh);
   const retired = await retireReplacedFactTopics(factId, new Set(wanted.map(normalizeTopicText)));
@@ -332,6 +339,7 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
       });
       await failTopicGeneration(payload.factId, message);
     }
+    if (regenerate) await noteRegenerateFailure(payload.factId);
     if (background && !regenerate && isUnreadableAnswer(err)) await noteUnreadableLadder(payload.factId);
     return { topics: [], outcome: 'error' };
   }
@@ -346,7 +354,13 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
     return { topics: [], outcome: 'nothing-new' };
   }
 
-  if (regenerate) return finishRegenerate(payload.factId, generated, ownTopics, declined);
+  if (regenerate) return finishRegenerate(
+      payload.factId,
+      generated,
+      ownTopics,
+      declined,
+      payload.skillId ?? topicSkillForAttribute(fact.questionnaireAttribute),
+    );
 
   const topics = freshTopics(generated, ownTopics, declined);
   // Counts only: a debug line is a breadcrumb in development builds and on anyone's console.

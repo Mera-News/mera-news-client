@@ -35,7 +35,7 @@ import type TrackedStoryModel from '../models/TrackedStory';
 import { ProcessingMode } from '../../generated/graphql-types';
 import { DEFAULT_HARNESS_CONFIG } from '../../news-harness/core/config';
 import { getFacts } from './fact-service';
-import { setSetting } from './setting-service';
+import { getSetting, setSetting } from './setting-service';
 import { getAllNormalizedTexts, getAllTopicIds, normalizeTopicText } from './topic-service';
 import { getAllDeclinedNormalizedTexts } from './topic-decline-service';
 import { purgeSuggestionsForDeadTopics } from './article-suggestion-lifecycle';
@@ -47,6 +47,17 @@ export const FACTS_COMBO_PENDING_KEY = 'facts_combo_pending';
  *  the queue and the recover task run before `hydrateAllStores` finishes, when
  *  the store still holds its CLOUD default. */
 const PROCESSING_MODE_KEY = 'mera_processing_mode';
+
+/** Epoch ms until which the end-of-pass refresh keeps suggestions whose topic text left the persona. */
+export const PRUNE_HOLD_UNTIL_KEY = 'prune_hold_until';
+
+export async function holdOrphanPrune(forMs: number): Promise<void> {
+  await setSetting(PRUNE_HOLD_UNTIL_KEY, String(Date.now() + forMs));
+}
+
+async function pruneHeld(): Promise<boolean> {
+  return Number((await getSetting(PRUNE_HOLD_UNTIL_KEY)) ?? 0) > Date.now();
+}
 
 export const COMBO_JOB_TYPE = 'topic_combo' as const;
 /** Behind topic_gen (10): the isolated topics a chat just saved drain first. */
@@ -495,9 +506,11 @@ export function runEndOfPassRefresh(): Promise<void> {
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
     try {
-      const { useForYouStore } =
-        require('../../stores/for-you-store') as typeof import('../../stores/for-you-store');
-      await useForYouStore.getState().pruneOrphanedData();
+      if (!(await pruneHeld())) {
+        const { useForYouStore } =
+          require('../../stores/for-you-store') as typeof import('../../stores/for-you-store');
+        await useForYouStore.getState().pruneOrphanedData();
+      }
     } catch (err) {
       logger.captureException(err, { tags: { service: 'combo-pass', method: 'prune' } });
     }

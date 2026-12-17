@@ -29,7 +29,7 @@ const TOPIC_COUNT_RANGE: Partial<Record<string, { min: number; max: number }>> =
   'topics/origin': { min: 6, max: 12 },
 };
 
-function topicCountRange(skillId?: string): { min: number; max: number } {
+export function topicCountRange(skillId?: string): { min: number; max: number } {
   return (skillId && TOPIC_COUNT_RANGE[skillId]) || { min: MIN_TOPICS_PER_FACT, max: MAX_TOPICS_PER_FACT };
 }
 

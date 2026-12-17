@@ -20,7 +20,7 @@ import { useMeraProtocolStore } from '../../stores/mera-protocol-store';
 import { ProcessingMode } from '../../generated/graphql-types';
 import { enqueueJob, hasPendingJob } from './inference-job-service';
 import { prepareAppend } from './persona-change-log-service';
-import { markComboPending, runPendingComboPass } from './combo-pass-service';
+import { holdOrphanPrune, markComboPending, runPendingComboPass } from './combo-pass-service';
 import { getFacts } from './fact-service';
 import { getSetting, setSetting } from './setting-service';
 import { normalizeTopicText } from './topic-service';
@@ -33,6 +33,12 @@ export const TOPIC_GENERATION_VERSION = 2;
 export const TOPIC_GENERATION_VERSION_KEY = 'topic_generation_version';
 /** Fact metadata key: the version that last regenerated this fact's topics. */
 export const FACT_TOPIC_GEN_VERSION = 'topic_gen_version';
+/** Fact metadata key: failed regenerate runs so far. */
+export const FACT_TOPIC_GEN_ATTEMPTS = 'topic_gen_attempts';
+/** After this many failed runs a fact keeps its old topics and is stamped, so the rest can finish. */
+export const REGEN_MAX_ATTEMPTS = 3;
+/** The feed window: rows scored against a retired text age out within it. */
+const FEED_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 const topicsCollection = database.get<TopicModel>('topics');
 const factsCollection = database.get<FactModel>('facts');
@@ -85,7 +91,13 @@ export async function retireReplacedFactTopics(factId: string, keepKeys: Readonl
       )
     : new Set<string | null>();
   const retire = candidates.filter((t) => !pointedAt.has(t.id));
-  const retiredKeys = new Set(retire.map((t) => t.normalizedText || normalizeTopicText(t.text)));
+  const retiredIds = new Set(retire.map((t) => t.id));
+  const stillCarried = new Set(
+    owned.filter((t) => !retiredIds.has(t.id) && t.status === 'active').map((t) => t.normalizedText || normalizeTopicText(t.text)),
+  );
+  const retiredKeys = new Set(
+    retire.map((t) => t.normalizedText || normalizeTopicText(t.text)).filter((k) => !stillCarried.has(k)),
+  );
 
   return database.write(async () => {
     let fact: FactModel;
@@ -96,6 +108,7 @@ export async function retireReplacedFactTopics(factId: string, keepKeys: Readonl
     }
     const now = new Date();
     const metadata = { ...((fact.metadata ?? {}) as Record<string, unknown>) };
+    delete metadata[FACT_TOPIC_GEN_ATTEMPTS];
     if (Array.isArray(metadata.topics)) {
       metadata.topics = (metadata.topics as string[]).filter((t) => !retiredKeys.has(normalizeTopicText(t)));
     }
@@ -116,7 +129,7 @@ export async function retireReplacedFactTopics(factId: string, keepKeys: Readonl
         }),
       ),
       fact.prepareUpdate((f) => {
-        f.metadata = metadata as Record<string, string[]>;
+        f.metadata = metadata as unknown as Record<string, string[]>;
         f.updatedAt = now;
       }),
     ]);
@@ -124,11 +137,40 @@ export async function retireReplacedFactTopics(factId: string, keepKeys: Readonl
   });
 }
 
+/**
+ * A regenerate run that produced nothing usable. Counts the failure in the fact's metadata; at
+ * REGEN_MAX_ATTEMPTS the fact is stamped with its old topics kept, so the version can still complete
+ * and a fact the model never answers is not asked on every launch.
+ */
+export async function noteRegenerateFailure(factId: string): Promise<void> {
+  const stamped = await database.write(async () => {
+    let fact: FactModel;
+    try {
+      fact = await factsCollection.find(factId);
+    } catch {
+      return false;
+    }
+    const metadata = { ...((fact.metadata ?? {}) as Record<string, unknown>) };
+    const attempts = (Number(metadata[FACT_TOPIC_GEN_ATTEMPTS]) || 0) + 1;
+    metadata[FACT_TOPIC_GEN_ATTEMPTS] = attempts;
+    const giveUp = attempts >= REGEN_MAX_ATTEMPTS;
+    if (giveUp) metadata[FACT_TOPIC_GEN_VERSION] = TOPIC_GENERATION_VERSION;
+    await fact.update((f) => {
+      f.metadata = metadata as unknown as Record<string, string[]>;
+    });
+    return giveUp;
+  });
+  if (stamped) await maybeFinishTopicRegeneration();
+}
+
 /** Once no fact is owed: rebuild combo topics once, then stamp the setting. Never throws. */
 export async function maybeFinishTopicRegeneration(): Promise<boolean> {
   try {
     if ((await readTopicGenerationVersion()) >= TOPIC_GENERATION_VERSION) return true;
     if ((await factsStillOwed()).length > 0) return false;
+    // Retired texts leave fact.metadata.topics, so a prune would delete every row scored against them
+    // before the new topics' rows arrive. Hold it until those rows age out of the feed window.
+    await holdOrphanPrune(FEED_WINDOW_MS);
     await markComboPending();
     await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
     // The pending flag survives a failure here: the recover task runs the pass later.
@@ -157,10 +199,14 @@ export function ensureTopicsRegenerated(): Promise<number> {
       if ((await readTopicGenerationVersion()) >= TOPIC_GENERATION_VERSION) return 0;
       const owed = await factsStillOwed();
       if (owed.length === 0) {
-        await maybeFinishTopicRegeneration();
+        // Nothing to rebuild (a fresh install): stamp, no model call and no combo pass.
+        await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
         return 0;
       }
-      const useCloud = useMeraProtocolStore.getState().processingMode === ProcessingMode.Cloud;
+      // Only cloud generation changed: on-device prompts are the same, so rebuilding would only churn.
+      // The version stays unstamped, so a later switch to cloud regenerates.
+      if (useMeraProtocolStore.getState().processingMode !== ProcessingMode.Cloud) return 0;
+      const useCloud = true;
       let queued = 0;
       for (const fact of owed) {
         if (await hasPendingJob('topic_gen', 'factId', fact.id)) continue;

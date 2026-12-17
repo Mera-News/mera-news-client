@@ -4,7 +4,7 @@
 // is done. Only the model, at the gateway edge, is faked.
 import database from '@/lib/database';
 import { addFact, getFacts } from '@/lib/database/services/fact-service';
-import { isComboPending } from '@/lib/database/services/combo-pass-service';
+import { isComboPending, runEndOfPassRefresh } from '@/lib/database/services/combo-pass-service';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
 import { createTopics, getByFact, setWeight } from '@/lib/database/services/topic-service';
@@ -15,10 +15,12 @@ import {
 } from '@/lib/database/services/topic-regeneration-service';
 import { trackStory } from '@/lib/database/services/tracked-story-service';
 import { handleTopicGenJob, type TopicGenPayload } from '@/lib/inference/handlers/topic-gen-handler';
+import { ProcessingMode } from '@/lib/generated/graphql-types';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
 import { mockGateway, server } from '@/test/helpers';
 import { testHost } from '@/test/helpers/platform-host';
 import { installLlama } from '@/test/integration/chat/_helpers';
+import { bareRow, idsInDb } from '@/test/integration/data/services/suggestions/support';
 import { cleanup, driveDone, jobRows, prepare } from './kit';
 
 beforeEach(async () => {
@@ -92,6 +94,14 @@ describe('the sweep', () => {
     expect(await version()).toBeNull();
   });
 
+  it('on-device mode queues nothing and leaves the version unstamped', async () => {
+    await oldInstallFact();
+    useMeraProtocolStore.getState().setProcessingMode(ProcessingMode.OnDevice);
+    expect(await sweep()).toBe(0);
+    expect(await jobRows('topic_gen')).toHaveLength(0);
+    expect(await version()).toBeNull();
+  });
+
   it('does nothing once the version is stamped', async () => {
     await oldInstallFact();
     await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
@@ -101,11 +111,53 @@ describe('the sweep', () => {
 });
 
 describe('a regenerate run', () => {
+  it('keeps scored feed rows of the retired texts through the end-of-pass prune', async () => {
+    const fact = await oldInstallFact();
+    await bareRow('old-row', { matchedTopicTextsJson: JSON.stringify(['Lisbon metro strikes']), status: 'complete', relevance: 80 });
+    await sweep();
+    reply('["Portugal cost of living", "Portugal housing costs", "Portugal energy prices", "Lisbon transport disruption", "Portugal data breaches", "Portugal interest rates"]');
+    await runJobs();
+    expect(await state(fact.id)).toContain('Lisbon metro strikes|migration|retired');
+
+    await driveDone(runEndOfPassRefresh());
+
+    expect(await idsInDb()).toContain('old-row');
+  });
+
+  it('gives up on a fact after three empty answers: keeps its old topics, stamps it, and finishes', async () => {
+    const fact = await oldInstallFact();
+    const before = await state(fact.id);
+    reply('[]');
+    for (let i = 0; i < 3; i++) {
+      await sweep();
+      await runJobs();
+      await driveDone(
+        database.write(async () => {
+          for (const job of await database.get('inference_jobs').query().fetch()) await job.destroyPermanently();
+        }),
+      );
+    }
+    expect(await state(fact.id)).toEqual(before);
+    expect(await factVersion(fact.id)).toBe(TOPIC_GENERATION_VERSION);
+    expect(await version()).toBe(String(TOPIC_GENERATION_VERSION));
+    expect(await sweep()).toBe(0);
+  });
+
+  it('keeps every old topic when the answer is thinner than half the kind\'s floor', async () => {
+    const fact = await oldInstallFact();
+    const before = await state(fact.id);
+    await sweep();
+    reply('["Portugal cost of living", "Portugal energy prices"]');
+    await runJobs();
+    expect(await state(fact.id)).toEqual(before);
+    expect(await version()).toBeNull();
+  });
+
   it('mints the new topics, retires the old fact-made ones, keeps the reader\'s own and declines, then stamps', async () => {
     const fact = await oldInstallFact();
     await recordDecline('Lisbon football', null);
     await sweep();
-    reply('["Portugal cost of living", "Lisbon rent prices", "Lisbon football"]');
+    reply('["Portugal cost of living", "Lisbon rent prices", "Lisbon football", "Portugal energy prices", "Lisbon transport disruption", "Portugal data breaches", "Portugal interest rates"]');
 
     await runJobs();
 
@@ -113,7 +165,11 @@ describe('a regenerate run', () => {
       'Fado concerts|user|active',
       'Lisbon metro strikes|migration|retired',
       'Lisbon rent prices|llm|active',
+      'Lisbon transport disruption|llm|active',
       'Portugal cost of living|llm|active',
+      'Portugal data breaches|llm|active',
+      'Portugal energy prices|llm|active',
+      'Portugal interest rates|llm|active',
       'Portugal tax changes|combo|active', // the combo pass owns this one
     ]);
     expect(await factVersion(fact.id)).toBe(TOPIC_GENERATION_VERSION);
@@ -154,7 +210,7 @@ describe('a regenerate run', () => {
     const jobA = jobs.find((j) => (j.payload as Record<string, unknown>).factId === a.id)!;
     const jobB = jobs.find((j) => (j.payload as Record<string, unknown>).factId === b.id)!;
 
-    reply('["Portugal cost of living"]');
+    reply('["Portugal cost of living", "Portugal housing costs", "Portugal energy prices", "Lisbon transport disruption", "Portugal data breaches", "Portugal interest rates"]');
     await driveDone(handleTopicGenJob(jobA.payload as unknown as TopicGenPayload));
     reply('[]');
     await driveDone(handleTopicGenJob(jobB.payload as unknown as TopicGenPayload));
@@ -163,7 +219,7 @@ describe('a regenerate run', () => {
     expect(await state(b.id)).toContain('Lisbon rent prices|llm|active');
     expect(await version()).toBeNull();
 
-    reply('["Poland energy prices"]');
+    reply('["Poland energy prices", "Poland tax changes", "Rzeszow transport disruption", "Poland interest rates", "Poland data breaches"]');
     await driveDone(handleTopicGenJob(jobB.payload as unknown as TopicGenPayload));
     expect(await state(b.id)).toContain('Lisbon rent prices|llm|retired');
     expect(await version()).toBe(String(TOPIC_GENERATION_VERSION));
@@ -181,7 +237,7 @@ describe('a regenerate run', () => {
       trackStory({ articleId: '', title: 'Lisbon followed story', originSurface: 'feed', topicId: followed.id, topicText: followed.text }),
     );
     await sweep();
-    reply('["Portugal cost of living"]');
+    reply('["Portugal cost of living", "Portugal housing costs", "Portugal energy prices", "Lisbon transport disruption", "Portugal data breaches", "Portugal interest rates"]');
 
     await runJobs();
 
