@@ -631,7 +631,10 @@ async function stepRefreshClusterMemberships(suggestions) {
     // score, so the ids equal what the server already sent and say nothing about relevance.
     if (!fresh.some(({
       s
-    }) => (0, _factRowsSelector.passesRenderGate)(s))) return 0;
+    }) => (0, _factRowsSelector.relevancePassesGate)({
+      scoredWithV3: s.scoredWithV3,
+      relevance: s.relevance
+    }))) return 0;
     const ids = fresh.sort((a, b) => b.pub - a.pub).slice(0, _articleService.MAX_CLUSTER_MEMBERSHIP_IDS).map(({
       s
     }) => s.articleId);

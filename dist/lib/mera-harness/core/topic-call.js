@@ -11,6 +11,7 @@ exports.lastBalancedArray = lastBalancedArray;
 exports.normalizeTopicText = normalizeTopicText;
 exports.parseTopics = parseTopics;
 exports.parseTopicsDetailed = parseTopicsDetailed;
+exports.topicCountRange = topicCountRange;
 exports.topicSkillForAttribute = topicSkillForAttribute;
 var _skillLoader = require("./skill-loader");
 var _stateLine = require("./state-line");
@@ -33,6 +34,25 @@ var _topicSimilarity = require("./topic-similarity");
 const MAX_TOPICS_PER_FACT = exports.MAX_TOPICS_PER_FACT = 20;
 /** The floor the prompt asks for (owner: more than 10 per fact, at most 20). */
 const MIN_TOPICS_PER_FACT = exports.MIN_TOPICS_PER_FACT = 10;
+
+/** Kinds whose beat is narrow ask for fewer: a forced 10 makes the model pad
+ *  a relative's city or an origin country with crime, weather and treaty topics. */
+const TOPIC_COUNT_RANGE = {
+  'topics/family': {
+    min: 3,
+    max: 8
+  },
+  'topics/origin': {
+    min: 6,
+    max: 12
+  }
+};
+function topicCountRange(skillId) {
+  return skillId && TOPIC_COUNT_RANGE[skillId] || {
+    min: MIN_TOPICS_PER_FACT,
+    max: MAX_TOPICS_PER_FACT
+  };
+}
 
 /** Output budget. Thinking is OFF, so no reasoning headroom is added: measured,
  *  thinking ON returned EMPTY content on 8 of 10 probes at 8-10s because a
@@ -110,8 +130,9 @@ function buildTopicUserMessage(p) {
     lines.push(`Already covered, do not repeat these (a dedupe list, not a hint about the person):\n${exclusions.map(s => `- ${(0, _stateLine.escapeUntrusted)(s, 200)}`).join('\n')}`);
   }
   if (showAll) lines.push(APPEND_BRIEF);
-  const ceiling = p.ceiling ?? MAX_TOPICS_PER_FACT;
-  lines.push(ceiling > MIN_TOPICS_PER_FACT ? `Generate between ${MIN_TOPICS_PER_FACT} and ${ceiling} topics.` : `Generate at most ${ceiling} topics.`);
+  const range = topicCountRange(p.skillId);
+  const ceiling = Math.min(p.ceiling ?? range.max, range.max);
+  lines.push(ceiling > range.min ? `Generate between ${range.min} and ${ceiling} topics.` : `Generate at most ${ceiling} topics.`);
   return lines.join('\n');
 }
 
@@ -221,7 +242,7 @@ function parseTopics(output) {
  * ever sees them, because the database is advisory and does not refuse them.
  */
 async function generateTopicsForFact(params) {
-  const ceiling = params.ceiling ?? MAX_TOPICS_PER_FACT;
+  const ceiling = Math.min(params.ceiling ?? MAX_TOPICS_PER_FACT, topicCountRange(params.skillId).max);
   const loadSkillFn = params.deps.loadSkill ?? _skillLoader.loadSkill;
   const systemPrompt = (params.skillId ? loadSkillFn(params.skillId) : null) ?? loadSkillFn(FALLBACK_SKILL) ?? '';
   const userMessage = buildTopicUserMessage({

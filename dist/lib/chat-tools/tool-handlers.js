@@ -27,7 +27,6 @@ var _graphqlTypes = require("../generated/graphql-types");
 var _inferenceJobService = require("../database/services/inference-job-service");
 var _InferenceQueue = require("../inference/InferenceQueue");
 var _logger = _interopRequireDefault(require("../logger"));
-var _cloudComplete = require("../llm/cloudComplete");
 var _factRules = require("../news-harness/persona-management/fact-rules");
 var _factChoiceResolution = require("./fact-choice-resolution");
 var _topicGenerationStatusService = require("../database/services/topic-generation-status-service");
@@ -66,16 +65,11 @@ const MAX_EXPLAINER_SECTIONS = 3;
 async function handleExplainMera(args) {
   const {
     MERA_EXPLAINER_SECTIONS,
-    OWN_AI_SERVICE_SECTIONS,
     PLAN_SIZES_TOKEN
   } =
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   require("../news-harness/prompts/mera-explainer-content");
   const availableTopics = Object.keys(MERA_EXPLAINER_SECTIONS);
-  const sectionText = (0, _cloudComplete.chatGoesToOwnAiService)() ? {
-    ...MERA_EXPLAINER_SECTIONS,
-    ...OWN_AI_SERVICE_SECTIONS
-  } : MERA_EXPLAINER_SECTIONS;
   const requested = args.topics;
   if (!Array.isArray(requested) || requested.length === 0) {
     return {
@@ -97,7 +91,7 @@ async function handleExplainMera(args) {
   const seen = new Set();
   const sections = capped.filter(t => seen.has(t) ? false : (seen.add(t), true)).map(topic => ({
     topic,
-    text: sectionText[topic].replace(PLAN_SIZES_TOKEN, planSizesSentence())
+    text: MERA_EXPLAINER_SECTIONS[topic].replace(PLAN_SIZES_TOKEN, planSizesSentence())
   }));
   return {
     sections
@@ -277,12 +271,8 @@ async function readFactMetadata(factId) {
 async function clearTopicGenError(factId) {
   const metadata = await readFactMetadata(factId);
   if (!metadata.topicGenError) return;
-  const {
-    topicGenError: _dropped,
-    ...rest
-  } = metadata;
-  await (0, _factService.updateFact)(factId, {
-    metadata: rest
+  await (0, _factService.patchMetadata)(factId, {
+    topicGenError: undefined
   });
   _floatingChatStore.useFloatingChatStore.getState().notifyFactMutation();
 }

@@ -272,7 +272,7 @@ function placeValueFromTags(tags) {
   }
   return null;
 }
-function toForYouSuggestion(row, factIds = []) {
+function toForYouSuggestion(row, factIds = [], factLevelFloor = 0) {
   return {
     _id: row.id,
     articleId: row.articleId,
@@ -316,6 +316,9 @@ function toForYouSuggestion(row, factIds = []) {
     matchedTopics: parseMatchedTopicRefs(row.matchedTopicsJson),
     // Fact-rows fields.
     factIds,
+    ...(factLevelFloor > 0 ? {
+      factLevelFloor
+    } : {}),
     scoredAt: typeof row.scoredAt === 'number' ? row.scoredAt : null,
     scoreFailedAt: typeof row.scoreFailedAt === 'number' ? row.scoreFailedAt : null,
     // Scorer vintage (schema v50). Normalised to a strict boolean: SQLite hands

@@ -191,7 +191,7 @@ const V3_RENDER_GATE = exports.V3_RENDER_GATE = 0.55;
  * what those rows were scored under.
  */
 function gateForRow(s) {
-  return s.scoredWithV3 === true ? V3_RENDER_GATE : RENDER_GATE;
+  return Math.max(s.scoredWithV3 === true ? V3_RENDER_GATE : RENDER_GATE, s.factLevelFloor ?? 0);
 }
 
 /** The render gate for a row's raw relevance — the per-row gate applied.
@@ -556,7 +556,9 @@ opts = {}) {
   const visible = suggestions.filter(s => (isVisible(s, cutoffMs, readSnapshot) || pendingShown(s) || unscoredShown(s)) && !(0, _publicationTags.isMutedPublication)(s.publication_name, userCtx));
   // Rows Mera read and scored below the gate, for each fact's `discarded`.
   // (complete or reason_skipped, below its own gate, inside the window.)
-  const discardedPool = opts.withDiscarded ? suggestions.filter(s => (s.status === _articleSuggestionStatus.ArticleSuggestionStatus.Complete && !relevancePassesGate(s) || s.status === _articleSuggestionStatus.ArticleSuggestionStatus.ReasonSkipped) && isWithinWindow(s, cutoffMs) && !(0, _publicationTags.isMutedPublication)(s.publication_name, userCtx)) : [];
+  const discardedPool = opts.withDiscarded ? suggestions.filter(s => ((s.status === _articleSuggestionStatus.ArticleSuggestionStatus.Complete || s.status === _articleSuggestionStatus.ArticleSuggestionStatus.ReasonSkipped) && !relevancePassesGate(s) ||
+  // Same as isReadBelowGate: a pending row the fact's level hides.
+  s.status === _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending && (s.factLevelFloor ?? 0) > 0 && !relevancePassesGate(s) || s.status === _articleSuggestionStatus.ArticleSuggestionStatus.ReasonSkipped) && isWithinWindow(s, cutoffMs) && !(0, _publicationTags.isMutedPublication)(s.publication_name, userCtx)) : [];
   // Each shown group's grouping items, so a discarded copy can attach to it.
   const itemsOfGroup = new Map();
   if (visible.length === 0) {

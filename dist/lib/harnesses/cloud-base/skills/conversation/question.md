@@ -21,7 +21,7 @@ The turn asks something, or it asks nothing at all. Either way you extract nothi
 nothing.
 
 ## Which kind of turn this is
-- **A "what is X" or current-events question.** "What is Porto Santo", "What is happening with X".
+- **A "what is X" or current-events question.** "What is Lipari", "What is happening with X".
   Call `webSearch` on THIS leg, with one to four short queries, and answer from what it returns.
   Do not announce a search you have not called: "let me look that up" with no `webSearch` call
   beside it ends the turn with nothing but that line. When no `webSearch` tool is offered, say you

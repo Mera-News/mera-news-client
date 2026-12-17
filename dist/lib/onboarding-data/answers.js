@@ -24,6 +24,7 @@ var _factNormalise = require("../mera-harness/core/fact-normalise");
 var _topicService = require("../database/services/topic-service");
 var _trackedStoryService = require("../database/services/tracked-story-service");
 var _followStory = require("../news-harness/follow-story");
+var _appLanguageStore = require("../stores/app-language-store");
 var _trackActions = require("../tracking/track-actions");
 var _background = require("./background");
 var _progress = require("./progress");
@@ -125,8 +126,13 @@ async function findFollowed(searchText) {
 /** Follow a story from text. A second tap on the same text answers 'already'. */
 async function followOnboardingStory(scope) {
   if (await findFollowed(scope.searchText)) return 'already';
-  // trackStoryWithProposal starts the follow's feed sync itself.
-  return (0, _trackActions.trackStoryWithProposal)((0, _followStory.makeFollowStorySubject)(), scope);
+  // trackStoryWithProposal starts the follow's feed sync itself. The label is written in the
+  // app language (the follow prompt asks for it), so an English one needs no conversion.
+  const labelLanguage = _appLanguageStore.useAppLanguageStore.getState().appLanguage;
+  return (0, _trackActions.trackStoryWithProposal)((0, _followStory.makeFollowStorySubject)(), {
+    ...scope,
+    labelLanguage
+  });
 }
 
 /** The id of the active followed story for this search text, if any (a page records which it holds). */

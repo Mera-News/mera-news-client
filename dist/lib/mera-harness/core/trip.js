@@ -1,0 +1,140 @@
+"use strict";
+
+Object.defineProperty(exports, "__esModule", {
+  value: true
+});
+exports.TRAVEL_KEY = void 0;
+exports.departureEntry = departureEntry;
+exports.homeCityOf = homeCityOf;
+exports.isDepartureStatement = isDepartureStatement;
+exports.isTripEntry = isTripEntry;
+exports.isTripUnderWayOrPast = isTripUnderWayOrPast;
+exports.readTripAnswer = readTripAnswer;
+exports.travelModeOf = travelModeOf;
+exports.whenOf = whenOf;
+exports.withWhen = withWhen;
+var _factNormalise = require("./fact-normalise");
+// mera-harness/core — a trip, its dates, and the departure from home. PURE.
+//
+// A trip is saved with its time words, so the feed can stop treating the place
+// as the reader's once it has ended. When a home is on file the trip also
+// leaves from there, as its own fact ("Travelling from London to Amsterdam,
+// next week"), so the news about getting there reaches the reader at once:
+// topics are made from one fact alone.
+
+const TRAVEL_KEY = exports.TRAVEL_KEY = 'planned_travel: upcoming trips';
+const MONTH = '(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\b';
+const SPAN = '(?:week(?:end)?|month|year|spring|summer|autumn|fall|winter|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b';
+// shortcut: English time words only (statements are written in English); a trip in other words is asked when.
+const TRIP_WHEN = new RegExp(`\\b(?:(?:next|this|coming)\\s+${SPAN}|tomorrow|tonight` + `|(?:in|on|from|during|over|until)\\s+(?:early\\s+|mid\\s+|late\\s+)?(?:${MONTH}|${SPAN}|christmas|easter|\\d)` + `|\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:to|-)\\s*\\d{1,2}(?:st|nd|rd|th)?)?\\s+${MONTH}|${MONTH})[^,;()]*`, 'i');
+/** Where the how starts inside a time phrase: "next week by train". */
+const MODE_TAIL = /\s*\b(?:by|on\s+(?:a|the))\s+(?:train|rail|plane|air|car|bus|coach|ferry|boat)\b.*$|\s*\b(?:fly(?:ing)?|driv(?:e|ing)|taking\s+the\s+train)\b.*$/i;
+const PAST = /\b(?:went|was|were|been|ago|returned|got\s+back|last\s+(?:week(?:end)?|month|year|spring|summer|autumn|fall|winter))\b/i;
+/** The stay is happening now: "I'm on holiday in Lisbon", "currently in Rome". */
+const NOW = /\b(?:(?:i['’]m|i\s+am|we['’]re|we\s+are)\s+(?:currently\s+)?(?:on\s+(?:holidays?|vacation)|in|at|here)|currently|right\s+now|at\s+the\s+moment)\b/i;
+// shortcut: English words only; an answer in another language reads as ignored and the plain departure is offered.
+const MODE_WORDS = [['flight', /\b(?:fly|flying|flights?|plane|by\s+air|airport)\b/i], ['train', /\b(?:trains?|rail|eurostar)\b/i], ['car', /\b(?:drive|driving|cars?|road\s+trip)\b/i]];
+const UNSURE = /\b(?:not\s+sure|no\s+idea|don['’]?t\s+know|dunno|not\s+decided|undecided|haven['’]?t\s+decided|not\s+yet|unsure|maybe)\b/i;
+/** Words an answer may carry beside its time or mode and still be only an answer. */
+const FILLER = /\b(?:i['’]m|i\s+am|im|i|we['’]re|we\s+are|we|it['’]s|it\s+is|probably|likely|about|around|going|travel\w*|leaving|by|the|a|on|and|just|well|so|ok|okay|yes|yeah|please|thanks|thank\s+you|there|taking|take)\b/gi;
+const DEPARTURE = /^(?:travel\w*|flying|driving|taking\s+the\s+train)\s+from\b/i;
+
+/** The trip's own time words ("next week", "3 to 5 May"), without how they travel. */
+function whenOf(text) {
+  const hit = TRIP_WHEN.exec(text ?? '')?.[0];
+  const when = hit?.replace(MODE_TAIL, '').replace(/[.!?\s]+$/, '').trim();
+  return when ? when : null;
+}
+function travelModeOf(text) {
+  return MODE_WORDS.find(([, re]) => re.test(text ?? ''))?.[0] ?? null;
+}
+
+/** The trip is over or under way, so there is no "when" to ask. */
+function isTripUnderWayOrPast(text) {
+  return PAST.test(text ?? '') || NOW.test(text ?? '');
+}
+
+/** A planned trip the model offered: the travel key, or a statement that starts as one. */
+function isTripEntry(entry) {
+  const statement = typeof entry.statement === 'string' ? entry.statement.trim() : '';
+  if (!statement || DEPARTURE.test(statement)) return false;
+  return entry.questionnaire_attribute === TRAVEL_KEY || /^(?:trip|travel\w*)\b/i.test(statement);
+}
+function isDepartureStatement(statement) {
+  return DEPARTURE.test((statement ?? '').trim());
+}
+
+/** The place a trip goes to, in the statement's own words ("Trip to Gothenburg for a book fair" gives "Gothenburg"). */
+function destinationOf(statement) {
+  const m = /\b(?:to|in)\s+(.+?)(?=\s+(?:next|this|coming|in|on|for|from|during|over|until|tomorrow|tonight|by)\b|[,;()]|\s*$)/i.exec(statement ?? '');
+  return m ? m[1].trim().replace(/[.!?]+$/, '') : null;
+}
+
+/**
+ * Where the reader leaves from: the city in the home fact's place data, else the
+ * home as they wrote it ("Canary Wharf"). Never a rewrite of the statement.
+ */
+function homeCityOf(home) {
+  const city = home.placeParts?.find(p => p.city)?.city;
+  if (city) return city;
+  const words = home.statement.replace(/^(?:lives|living|based|resides?|moved|relocated)\s+(?:in|to)\s+/i, '').split(',')[0].trim();
+  return words || null;
+}
+const VERB = {
+  none: 'Travelling',
+  flight: 'Flying',
+  train: 'Taking the train',
+  car: 'Driving'
+};
+
+/**
+ * "Travelling from <home> to <destination>, <the trip's time words>", narrowed
+ * by how they travel. Null with no home on file, or when the destination is the
+ * home city itself.
+ */
+function departureEntry(trip, facts, mode) {
+  const statement = typeof trip.statement === 'string' ? trip.statement : '';
+  const home = facts.find(_factNormalise.isHomeFact);
+  const from = home ? homeCityOf(home) : null;
+  if (!from) return null;
+  const to = destinationOf(statement);
+  const at = new RegExp(`\\b${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+  if (to && to.toLowerCase() === from.toLowerCase() || at.test(statement)) return null;
+  const when = whenOf(statement);
+  return {
+    statement: `${VERB[mode ?? 'none']} from ${from}${to ? ` to ${to}` : ''}${when ? `, ${when}` : ''}`,
+    questionnaire_attribute: TRAVEL_KEY,
+    ...(typeof trip.topic_skill_id === 'string' ? {
+      topic_skill_id: trip.topic_skill_id
+    } : {})
+  };
+}
+
+/** The trip with the reader's answer to "when" added, in their words. */
+function withWhen(trip, when) {
+  return when ? {
+    ...trip,
+    statement: `${String(trip.statement).replace(/[.\s]+$/, '')}, ${when}`
+  } : trip;
+}
+
+/**
+ * The next message read as the answer to the loop's trip question, or null when
+ * it is about something else. An answer carries a time (or a mode) and at most
+ * three other words; "not sure" answers too.
+ */
+function readTripAnswer(stage, message) {
+  const when = whenOf(message);
+  const mode = travelModeOf(message);
+  const unsure = UNSURE.test(message);
+  if (stage === 'when' ? !when && !unsure : !mode && !unsure) return null;
+  let rest = message;
+  if (when) rest = rest.replace(when, ' ');
+  for (const [, re] of MODE_WORDS) rest = rest.replace(new RegExp(re.source, 'gi'), ' ');
+  rest = rest.replace(new RegExp(UNSURE.source, 'gi'), ' ').replace(FILLER, ' ');
+  const words = rest.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return words.length <= 3 ? {
+    when,
+    mode
+  } : null;
+}

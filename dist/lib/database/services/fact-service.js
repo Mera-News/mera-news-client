@@ -3,10 +3,11 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.addFact = exports.PENDING_TOPICS_STALE_MS = exports.EMPTY_FACT_REQUIRED_RUNS = exports.EMPTY_FACT_MIN_AGE_MS = void 0;
+exports.addFact = exports.PENDING_TOPICS_STALE_MS = exports.FEED_LEVEL_FLOOR = exports.EMPTY_FACT_REQUIRED_RUNS = exports.EMPTY_FACT_MIN_AGE_MS = void 0;
 exports.appendFactMetadataTopics = appendFactMetadataTopics;
 exports.chatMayRemoveFact = chatMayRemoveFact;
 exports.deleteFact = exports.deleteAllFacts = void 0;
+exports.factFeedLevel = factFeedLevel;
 exports.getFactIdsWithoutTopicStatus = getFactIdsWithoutTopicStatus;
 exports.getFactSectionSnapshots = getFactSectionSnapshots;
 exports.getFacts = getFacts;
@@ -29,6 +30,7 @@ exports.removeFailedChatFact = void 0;
 exports.replaceFact = replaceFact;
 exports.rescueStalePendingTopicFacts = rescueStalePendingTopicFacts;
 exports.restoreFactPlaces = restoreFactPlaces;
+exports.setFactFeedLevel = setFactFeedLevel;
 exports.setFactNewsStopped = setFactNewsStopped;
 exports.setFactPlaces = void 0;
 exports.stampPlacesTopicsFor = stampPlacesTopicsFor;
@@ -41,6 +43,7 @@ var _meraHarness = require("../../mera-harness");
 var _actionNames = require("../../news-harness/persona-management/action-names");
 var _factPlaces = require("../../news-harness/persona-management/fact-places");
 var _command = require("../../sync/command");
+var _config = require("../../news-harness/core/config");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Fact Service — WatermelonDB CRUD for facts.
 
@@ -145,8 +148,8 @@ async function appendFactMetadataTopics(id, newTopics) {
   }
   if (merged.length === existing.length) return; // nothing new
 
-  await record.updateFact(record.statement, {
-    ...current,
+  // Merge into fresh metadata inside the write, so a concurrent feed_level patch survives.
+  await patchMetadataLocal(id, {
     topics: merged
   });
 }
@@ -167,15 +170,7 @@ async function appendFactMetadataTopics(id, newTopics) {
  * button and the fact may have been deleted from another surface.
  */
 async function markTopicsReviewed(id, at = new Date()) {
-  let record;
-  try {
-    record = await factsCollection.find(id);
-  } catch {
-    return;
-  }
-  const current = record.metadata ?? {};
-  await record.updateFact(record.statement, {
-    ...current,
+  await patchMetadataLocal(id, {
     topicsReviewedAt: [at.toISOString()]
   });
 }
@@ -614,8 +609,7 @@ async function removeFactMetadataTopics(id, normalizedTexts) {
   } = require("./topic-service");
   const kept = existing.filter(t => !drop.has(normalizeTopicText(t)));
   if (kept.length === existing.length) return;
-  await record.updateFact(record.statement, {
-    ...current,
+  await patchMetadataLocal(id, {
     topics: kept
   });
 }
@@ -681,7 +675,7 @@ async function getFactsForTopicTexts(topicTexts) {
 // All metadata writes below read and merge INSIDE one database.write: `updateFact`
 // replaces `metadata` wholesale and would drop `topics`.
 
-/** Merge into one fact's metadata in a single write; `undefined` deletes a key. Returns the metadata BEFORE. */
+/** Merge into one fact's metadata in a single write; `undefined` or `null` deletes a key. Returns the metadata BEFORE. */
 async function patchMetadataLocal(factId, patch) {
   return _index.default.write(async () => {
     let record;
@@ -697,7 +691,7 @@ async function patchMetadataLocal(factId, patch) {
       ...before,
       ...patch
     };
-    for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
+    for (const k of Object.keys(next)) if (next[k] === undefined || next[k] === null) delete next[k];
     await record.update(f => {
       f.metadata = next;
       f.updatedAt = new Date();
@@ -883,6 +877,30 @@ async function setFactNewsStopped(factId, stopped) {
 }
 function isNewsStopped(fact) {
   return fact.metadata?.news_stopped === true;
+}
+/** The lowest relevance band a fact's stories show at in the Feed. */
+const FEED_LEVEL_FLOOR = exports.FEED_LEVEL_FLOOR = {
+  low: 0,
+  medium: _config.DEFAULT_HARNESS_CONFIG.articlePipeline.mediumPriorityCutoff,
+  high: _config.DEFAULT_HARNESS_CONFIG.articlePipeline.highPriorityCutoff
+};
+
+/** Absent or unknown reads as low. */
+function factFeedLevel(metadata) {
+  const v = metadata?.feed_level;
+  return v === 'medium' || v === 'high' ? v : 'low';
+}
+
+/** Low clears the key (null, since undefined is dropped by JSON on the pod wire), so a fact never written reads the same as one set back to low. */
+async function setFactFeedLevel(factId, level) {
+  await patchMetadata(factId, {
+    feed_level: level === 'low' ? null : level
+  });
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const {
+    requestSuggestionsRefresh
+  } = require("../../services/SuggestionSyncService");
+  void requestSuggestionsRefresh();
 }
 
 /** Retire the fact's active non-tracked topics (one logged, undoable retire_topic row each), then flag the fact. */

@@ -38,13 +38,19 @@ news and the user may want one and not the other, which a single card cannot exp
 Keep what they said specific. A named team, artist, competition or game is the retrievable part, so
 never generalise it away.
 
-- Good: "Plays chess", "Follows Formula 1", "Supports Feyenoord", "Listens to drum and bass".
+- Good: "Plays chess", "Follows Formula 1", "Supports Hamburger SV", "Listens to drum and bass".
 - Bad: "Enjoys sport", "Likes music", "Has hobbies".
 
 Never attach a place. Their city belongs to their residence fact and the topic run reads both;
 stapling it here produces topics about a place they did not mention in this breath.
 
-- Bad: "Plays chess in Amsterdam".
+- Bad: "Plays chess in Hamburg".
+
+## Tied to a fact already known
+When the interest touches a fact in Known Facts (their work, their home, their family), it is a
+stake: `has_stake` true, and the statement names that link. An architect into 3D printing is
+"Follows 3D printing in construction". A club from their home city is a stake too. An interest
+that touches no known fact keeps `has_stake` false.
 
 ## The attribute key is one of six
 There is no single interests key. Pick the one that matches, exactly as written:
@@ -60,7 +66,7 @@ There is no single interests key. Pick the one that matches, exactly as written:
 | Anything else, including an opinion or a possession | `topics: general interests` |
 
 A sport they PLAY and a team they FOLLOW are different keys even for the same sport. "I play
-football" is `sports_playing`; "I support Feyenoord" is `teams_following`; both together are two
+football" is `sports_playing`; "I support Hamburger SV" is `teams_following`; both together are two
 elements with two keys.
 
 Copy the key to the character. An invented key matches nothing and the fact stops grouping with its

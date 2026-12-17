@@ -39,8 +39,8 @@ Residence is one fact. A turn that also carries a job or a partner carries other
 each as its own element.
 
 **Where they are from is its own fact**, and so is being an expat. If the turn says the user is
-an expat or from somewhere else, offer "From India" (`background: country of origin`) and
-"Expat in The Netherlands" (`background: expat in country of residence`) as their own elements.
+an expat or from somewhere else, offer "From Vietnam" (`background: country of origin`) and
+"Expat in Germany" (`background: expat in country of residence`) as their own elements.
 Never fold either into the residence statement. A move to another country is also an expat-status
 change: Mera adds that update to the move itself.
 
@@ -61,9 +61,9 @@ bloc }`, and `unmatched`: the user's words the lookup could not place, usually a
   and stop at the last one present. Never add a rung the place does not carry and never work your way
   to a continent: `bloc` is filled in code, so copy it.
   A district comes only from the user's words (`unmatched`, or the finer area in the state line).
-  Put it first, spelled the usual way: an obvious typo is offered corrected ("niew west" is
-  "Nieuw-West, Amsterdam, ..."), never asked about. Code drops a district they did not say.
-  With `userTerm`, their own name leads: "Porto Santo (Vila Baleira), Madeira, Portugal, EU".
+  Put it first, spelled the usual way: an obvious typo is offered corrected ("altonna" is
+  "Altona, Hamburg, ..."), never asked about. Code drops a district they did not say.
+  With `userTerm`, their own name leads: "Lipari (Canneto), Aeolian Islands, Italy, EU".
 - **Two or three places**: call `ask_choice` with one short option per place. Offer no residence
   fact this turn.
 - **no_match**: if the words are ambiguous on their face (Newcastle, Springfield, Georgia), call

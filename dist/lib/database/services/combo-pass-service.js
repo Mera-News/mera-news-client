@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.FACTS_COMBO_PENDING_KEY = exports.COMBO_SIBLING_LIMIT = exports.COMBO_JOB_TYPE = exports.COMBO_JOB_PRIORITY = void 0;
+exports.PRUNE_HOLD_UNTIL_KEY = exports.FACTS_COMBO_PENDING_KEY = exports.COMBO_SIBLING_LIMIT = exports.COMBO_JOB_TYPE = exports.COMBO_JOB_PRIORITY = void 0;
 exports.__resetComboPassForTests = __resetComboPassForTests;
 exports.applyComboTopicsForFact = applyComboTopicsForFact;
 exports.claimSiblings = claimSiblings;
@@ -11,6 +11,7 @@ exports.countActiveComboJobs = countActiveComboJobs;
 exports.dropPendingComboJobs = dropPendingComboJobs;
 exports.enqueueComboPass = enqueueComboPass;
 exports.finishComboPassIfDrained = finishComboPassIfDrained;
+exports.holdOrphanPrune = holdOrphanPrune;
 exports.isComboPending = isComboPending;
 exports.markComboPending = markComboPending;
 exports.newComboPassId = newComboPassId;
@@ -64,6 +65,15 @@ const FACTS_COMBO_PENDING_KEY = exports.FACTS_COMBO_PENDING_KEY = 'facts_combo_p
  *  the queue and the recover task run before `hydrateAllStores` finishes, when
  *  the store still holds its CLOUD default. */
 const PROCESSING_MODE_KEY = 'mera_processing_mode';
+
+/** Epoch ms until which the end-of-pass refresh keeps suggestions whose topic text left the persona. */
+const PRUNE_HOLD_UNTIL_KEY = exports.PRUNE_HOLD_UNTIL_KEY = 'prune_hold_until';
+async function holdOrphanPrune(forMs) {
+  await (0, _settingService.setSetting)(PRUNE_HOLD_UNTIL_KEY, String(Date.now() + forMs));
+}
+async function pruneHeld() {
+  return Number((await (0, _settingService.getSetting)(PRUNE_HOLD_UNTIL_KEY)) ?? 0) > Date.now();
+}
 const COMBO_JOB_TYPE = exports.COMBO_JOB_TYPE = 'topic_combo';
 /** Behind topic_gen (10): the isolated topics a chat just saved drain first. */
 const COMBO_JOB_PRIORITY = exports.COMBO_JOB_PRIORITY = 15;
@@ -340,10 +350,10 @@ async function applyComboTopicsForFact(factId, texts, jobId) {
       row.updatedAt = now;
     }));
     const factUpdate = metadataChanged ? [fact.prepareUpdate(f => {
-      // Spread `current`: `{ topics }` alone would drop topicGenError
-      // and topicsReviewedAt.
+      // Spread the metadata as it is inside the write: `{ topics }` alone would drop
+      // topicGenError and topicsReviewedAt, and `current` may predate a feed_level patch.
       f.metadata = {
-        ...current,
+        ...(f.metadata ?? {}),
         topics: nextTopics
       };
       f.updatedAt = now;
@@ -417,10 +427,12 @@ function runEndOfPassRefresh() {
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
     try {
-      const {
-        useForYouStore
-      } = require("../../stores/for-you-store");
-      await useForYouStore.getState().pruneOrphanedData();
+      if (!(await pruneHeld())) {
+        const {
+          useForYouStore
+        } = require("../../stores/for-you-store");
+        await useForYouStore.getState().pruneOrphanedData();
+      }
     } catch (err) {
       _logger.default.captureException(err, {
         tags: {

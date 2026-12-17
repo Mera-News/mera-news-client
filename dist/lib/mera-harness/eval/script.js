@@ -181,7 +181,10 @@ function parsePersona(scriptId, raw) {
         statement: fr.statement,
         questionnaireAttribute: typeof fr.questionnaireAttribute === 'string' ? fr.questionnaireAttribute : 'other',
         kind,
-        placeChain: fr.placeChain
+        placeChain: fr.placeChain,
+        ...(Array.isArray(fr.placeParts) ? {
+          placeParts: fr.placeParts
+        } : {})
       };
     }),
     topics: topics.map((t, i) => {

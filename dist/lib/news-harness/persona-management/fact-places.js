@@ -9,6 +9,7 @@ exports.countriesNamedIn = countriesNamedIn;
 exports.describeFactPlaces = describeFactPlaces;
 exports.describePlace = describePlace;
 exports.factLineWithPlaces = factLineWithPlaces;
+exports.factPlaceParts = factPlaceParts;
 exports.factPlaces = factPlaces;
 exports.factPlacesBy = factPlacesBy;
 exports.normalizePlaces = normalizePlaces;
@@ -322,6 +323,14 @@ function placeLabel(place) {
 function describeFactPlaces(fact) {
   const names = factPlaces(fact).map(describePlace).filter(n => !!n);
   return names.length > 0 ? names.join('; ') : null;
+}
+
+/** City and country names of each country-level or finer place, for code that must not parse prose. */
+function factPlaceParts(fact) {
+  return factPlaces(fact).map(parsePlace).filter(p => !!p?.country).map(p => ({
+    city: p.city ?? null,
+    country: countryName(p.country)
+  }));
 }
 
 /** The fact as every cloud prompt shows it: "<statement> (news from: <names>)". */

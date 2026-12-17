@@ -37,11 +37,11 @@ silence on the user's screen, and you will simply be asked again.
 Open with one short sentence repeating back what you heard, in their own words. It lands while the
 lookups still run, so the wait sits behind text rather than a spinner.
 
-- "Got it, an expat from India."
-- "Nieuw-West. One moment."
+- "Got it, an expat from Vietnam."
+- "Altona. One moment."
 
-One sentence, their words not a rewrite: if they said "Nieuw-West", say "Nieuw-West", not
-"Amsterdam". No question here, the next one belongs on the final leg with the reply. Never "saved",
+One sentence, their words not a rewrite: if they said "Altona", say "Altona", not
+"Hamburg". No question here, the next one belongs on the final leg with the reply. Never "saved",
 "added", "noted" or "stored", and no promise about what you are about to do with it: nothing has
 been saved and the user has tapped nothing, so a turn claiming otherwise is wrong on screen before
 the skill has even loaded. Repeat what you heard and stop.
@@ -76,8 +76,8 @@ Tie-breaks, applied in this order:
 - Volunteered information plus a question in one turn is **new_fact**. Offering comes first, and the
   loaded skill still answers.
 - Same subject as an existing fact is **fact_update**. A different subject is **new_fact**, always.
-  A different subject is never a correction: "my parents live in Bhopal" does not replace "I live in
-  Porto Santo". Match on the attribute key, which is the text before ": " in Known Facts.
+  A different subject is never a correction: "my parents live in Rzeszów" does not replace "I live in
+  Lipari". Match on the attribute key, which is the text before ": " in Known Facts.
 - "Stop showing me X", "less X", "hide X" and "mute X" are **feed_tuning**. "I am not interested
   in X", said about themselves, is **fact_update**.
 - "More news from <country> sources" or from an outlet is **feed_tuning**, never residence or

@@ -148,7 +148,10 @@ function personaFor(script) {
     facts: script.persona.facts.map(f => ({
       id: f.id,
       statement: f.statement,
-      attribute: f.questionnaireAttribute
+      attribute: f.questionnaireAttribute,
+      ...(f.placeParts ? {
+        placeParts: f.placeParts
+      } : {})
     })),
     surface: 'CONFIG',
     languageName: script.persona.languageName

@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.MAX_TITLE_CHARS = exports.MAX_TITLES = exports.MAX_HEADLINE_WORDS = void 0;
+exports.MAX_TITLE_CHARS = exports.MAX_TITLES = exports.MAX_LABEL_WORDS = exports.MAX_LABEL_CHARS = exports.MAX_HEADLINE_WORDS = void 0;
 // news-harness — story-headline tuning constants (PURE, RN-free).
 //
 // Shares the same 4096-ctx / 1024-out budget as every other on-device flow, so
@@ -18,3 +18,9 @@ const MAX_TITLE_CHARS = exports.MAX_TITLE_CHARS = 140;
 
 /** Target ceiling on the generated headline length (prompt guidance). */
 const MAX_HEADLINE_WORDS = exports.MAX_HEADLINE_WORDS = 10;
+
+/** Target ceiling on an English follow label (the follow card's own label cap). */
+const MAX_LABEL_WORDS = exports.MAX_LABEL_WORDS = 5;
+
+/** The label and its search text are each truncated to this many chars. */
+const MAX_LABEL_CHARS = exports.MAX_LABEL_CHARS = 120;

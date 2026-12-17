@@ -194,11 +194,8 @@ async function executeProposalActions(allActions, options = {}) {
             }
             applied = before + 1; // once per action, however many rows retired
             const next = (fact.metadata?.topics ?? []).filter(t => !remove.has((0, _topicService.normalizeTopicText)(t)));
-            await (0, _factService.updateFact)(action.fact_id, {
-              metadata: {
-                ...(fact.metadata ?? {}),
-                topics: next
-              }
+            await (0, _factService.patchMetadata)(action.fact_id, {
+              topics: next
             });
             break;
           }

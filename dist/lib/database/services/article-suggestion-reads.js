@@ -110,7 +110,52 @@ async function loadSuggestions() {
   const rows = await articleSuggestionsCol.query().fetch();
   if (rows.length === 0) return [];
   const factIdsBySuggestion = await loadFactIdsBySuggestion(rows.map(r => r.id));
-  return rows.map(row => (0, _articleSuggestionMappers.toForYouSuggestion)(row, factIdsBySuggestion.get(row.id) ?? []));
+  const floors = await loadFactLevelFloors([...factIdsBySuggestion.values()].flat());
+  const out = rows.map(row => {
+    const factIds = factIdsBySuggestion.get(row.id) ?? [];
+    return (0, _articleSuggestionMappers.toForYouSuggestion)(row, factIds, rowFloor(factIds, floors));
+  });
+  // A story shows at the most permissive floor among its fact-linked copies (a factless copy names no fact), so one copy never hides it.
+  const storyFloor = new Map();
+  const storyOf = s => s.storyKey ?? s.clusters?.[0]?.stableClusterId ?? null;
+  for (const s of out) {
+    const k = storyOf(s);
+    if (k && (s.factIds?.length ?? 0) > 0) storyFloor.set(k, Math.min(storyFloor.get(k) ?? Infinity, s.factLevelFloor ?? 0));
+  }
+  return out.map(s => {
+    const k = storyOf(s);
+    const floor = k && storyFloor.has(k) && (s.factIds?.length ?? 0) > 0 ? storyFloor.get(k) : s.factLevelFloor ?? 0;
+    if (floor === (s.factLevelFloor ?? 0)) return s;
+    const {
+      factLevelFloor: _old,
+      ...rest
+    } = s;
+    return floor > 0 ? {
+      ...rest,
+      factLevelFloor: floor
+    } : rest;
+  });
+}
+
+/** One row, with no siblings to share a story floor with. */
+async function withFloor(row, factIds) {
+  return (0, _articleSuggestionMappers.toForYouSuggestion)(row, factIds, rowFloor(factIds, await loadFactLevelFloors(factIds)));
+}
+
+/** factId -> floor of its feed level; a fact that is gone is missing (reads as 0). */
+async function loadFactLevelFloors(factIds) {
+  const unique = [...new Set(factIds)];
+  const map = new Map();
+  if (unique.length === 0) return map;
+  const facts = await factsCol.query(_watermelondb.Q.where('id', _watermelondb.Q.oneOf(unique))).fetch();
+  for (const f of facts) map.set(f.id, _factService.FEED_LEVEL_FLOOR[(0, _factService.factFeedLevel)(f.metadata)]);
+  return map;
+}
+
+/** The most permissive linked fact wins; no facts, or a fact that is gone, is 0. */
+function rowFloor(factIds, floors) {
+  if (factIds.length === 0) return 0;
+  return Math.min(...factIds.map(id => floors.get(id) ?? 0));
 }
 
 /** Batch-load the linked fact ids for a set of suggestion ids →
@@ -382,8 +427,7 @@ async function getSuggestionByArticleId(articleId) {
     // (and the predicate-ignoring test double stays honest).
     const row = rows.find(r => r.articleId === articleId);
     if (!row) return null;
-    const factIds = await loadFactIdsBySuggestion([row.id]);
-    return (0, _articleSuggestionMappers.toForYouSuggestion)(row, factIds.get(row.id) ?? []);
+    return withFloor(row, (await loadFactIdsBySuggestion([row.id])).get(row.id) ?? []);
   } catch {
     return null;
   }
@@ -395,8 +439,7 @@ async function getSuggestionByArticleId(articleId) {
 async function getSuggestionByServerId(serverId) {
   try {
     const row = await articleSuggestionsCol.find(serverId);
-    const factIds = await loadFactIdsBySuggestion([serverId]);
-    return (0, _articleSuggestionMappers.toForYouSuggestion)(row, factIds.get(serverId) ?? []);
+    return withFloor(row, (await loadFactIdsBySuggestion([serverId])).get(serverId) ?? []);
   } catch {
     return null;
   }
@@ -410,8 +453,7 @@ async function getSuggestionByServerId(serverId) {
 async function findSuggestionByServerId(serverId) {
   try {
     const row = await articleSuggestionsCol.find(serverId);
-    const factIds = await loadFactIdsBySuggestion([serverId]);
-    return (0, _articleSuggestionMappers.toForYouSuggestion)(row, factIds.get(serverId) ?? []);
+    return withFloor(row, (await loadFactIdsBySuggestion([serverId])).get(serverId) ?? []);
   } catch (err) {
     // shortcut: 3 copies of the missing-record test (here, saved-article-suggestion-service, inference-results.isRecordNotFoundError); dedupe when one changes.
     if (/Record\s+\S+\s+not\s+found/i.test(err instanceof Error ? err.message : String(err))) return null;

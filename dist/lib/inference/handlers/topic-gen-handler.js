@@ -9,10 +9,12 @@ var _inferenceJobService = require("../../database/services/inference-job-servic
 var _topicGenerationService = require("../../mera-protocol/topic-generation-service");
 var _floatingChatStore = require("../../stores/floating-chat-store");
 var _topicService = require("../../database/services/topic-service");
+var _topicRegenerationService = require("../../database/services/topic-regeneration-service");
 var _topicDeclineService = require("../../database/services/topic-decline-service");
 var _topicGenerationStatusService = require("../../database/services/topic-generation-status-service");
 var _factPlaces = require("../../news-harness/persona-management/fact-places");
 var _meraHarness = require("../../mera-harness");
+var _topicCall = require("../../mera-harness/core/topic-call");
 var _chatSession = require("../../chat-session/chat-session");
 var _factRemoval = require("../../chat-session/fact-removal");
 var _cloudComplete = require("../../llm/cloudComplete");
@@ -45,10 +47,12 @@ async function readExclusionsNow(factId) {
     });
     return null;
   });
-  const ownTopics = (rows ?? []
+  const own = (rows ?? []
   // NOT combo rows: they name OTHER facts' subjects, and an
   // isolated call shown them drifts onto those subjects.
-  ).filter(r => r.status === 'active' && r.provenance !== 'combo').map(r => r.text).filter(Boolean);
+  ).filter(r => r.status === 'active' && r.provenance !== 'combo');
+  const ownTopics = own.map(r => r.text).filter(Boolean);
+  const keptTopics = own.filter(r => r.provenance !== 'llm' && r.provenance !== 'migration').map(r => r.text).filter(Boolean);
   const declined = await (0, _topicDeclineService.getAllDeclinedNormalizedTexts)().catch(err => {
     _logger.default.warn('[topic-gen] declined-topic read failed', {
       factId,
@@ -58,6 +62,7 @@ async function readExclusionsNow(factId) {
   });
   return {
     ownTopics,
+    keptTopics,
     hasAnyTopics: rows === null || rows.length > 0,
     declined
   };
@@ -213,6 +218,38 @@ async function handleTopicGenJob(payload) {
     });
   }
 }
+
+/**
+ * A regenerate run's answer. Mint what is new, then retire the fact's old fact-made topics the answer
+ * did not keep and stamp the fact, in one write. An answer with nothing usable changes nothing, so the
+ * next launch retries this fact. Returning an old topic again keeps it.
+ */
+async function finishRegenerate(factId, generated, ownTopics, declined, skillId) {
+  const wanted = freshTopics(generated, [], declined);
+  // A thin answer must not thin the feed: below the kind's floor the old topics stay.
+  if (wanted.length < Math.ceil((0, _topicCall.topicCountRange)(skillId).min / 2)) {
+    await (0, _topicRegenerationService.noteRegenerateFailure)(factId);
+    return {
+      topics: [],
+      outcome: 'nothing-new'
+    };
+  }
+  const fresh = freshTopics(wanted, ownTopics, declined);
+  if (fresh.length > 0) await (0, _topicGenerationStatusService.completeTopicGeneration)(factId, fresh);
+  const retired = await (0, _topicRegenerationService.retireReplacedFactTopics)(factId, new Set(wanted.map(_topicService.normalizeTopicText)));
+  _logger.default.info('[topic-gen] regenerated', {
+    factId,
+    minted: fresh.length,
+    retired
+  });
+  _floatingChatStore.useFloatingChatStore.getState().notifyFactMutation();
+  if (fresh.length > 0) followWithFeedSync();
+  await (0, _topicRegenerationService.maybeFinishTopicRegeneration)();
+  return {
+    topics: fresh,
+    outcome: fresh.length > 0 ? 'added' : 'nothing-new'
+  };
+}
 async function runTopicGen(payload) {
   const allFacts = await (0, _factService.getFacts)();
   const fact = allFacts.find(f => f.id === payload.factId);
@@ -223,10 +260,14 @@ async function runTopicGen(payload) {
   };
   const {
     ownTopics,
+    keptTopics,
     hasAnyTopics,
     declined
   } = await readExclusionsNow(payload.factId);
   const append = payload.mode === 'append';
+  const regenerate = payload.mode === 'regenerate';
+  // A regenerate run is not vetoed by its own old fact-made topics: it writes a fresh set.
+  const vetoTopics = regenerate ? keptTopics : ownTopics;
   const background = payload.background === true;
   let generated;
   let dropped = {
@@ -236,7 +277,7 @@ async function runTopicGen(payload) {
   try {
     // A job queued in cloud mode runs the on-device branch if the mode has since changed.
     if (payload.useCloud && !(await (0, _onDeviceGate.isOnDeviceMode)())) {
-      const run = await runSkillGuided(payload, fact, ownTopics, declined);
+      const run = await runSkillGuided(payload, fact, vetoTopics, declined);
       generated = run.topics;
       dropped = run.dropped;
     } else {
@@ -250,7 +291,7 @@ async function runTopicGen(payload) {
         otherFacts: [],
         useCloud: false,
         totalCount: payload.totalCount,
-        excludeTopics: [...ownTopics, ...declined]
+        excludeTopics: [...vetoTopics, ...declined]
       });
     }
   } catch (err) {
@@ -279,7 +320,8 @@ async function runTopicGen(payload) {
       });
       await (0, _topicGenerationStatusService.failTopicGeneration)(payload.factId, message);
     }
-    if (background && isUnreadableAnswer(err)) await (0, _topicGenerationStatusService.noteUnreadableLadder)(payload.factId);
+    if (regenerate) await (0, _topicRegenerationService.noteRegenerateFailure)(payload.factId);
+    if (background && !regenerate && isUnreadableAnswer(err)) await (0, _topicGenerationStatusService.noteUnreadableLadder)(payload.factId);
     return {
       topics: [],
       outcome: 'error'
@@ -300,6 +342,7 @@ async function runTopicGen(payload) {
       outcome: 'nothing-new'
     };
   }
+  if (regenerate) return finishRegenerate(payload.factId, generated, ownTopics, declined, payload.skillId ?? (0, _meraHarness.topicSkillForAttribute)(fact.questionnaireAttribute));
   const topics = freshTopics(generated, ownTopics, declined);
   // Counts only: a debug line is a breadcrumb in development builds and on anyone's console.
   _logger.default.debug('[topic-gen] generated', {

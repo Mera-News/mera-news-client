@@ -280,6 +280,13 @@ function createCloudEngine(initialAgent) {
           process: (0, _cloudEngineHelpers.i18nInstance)().t('chat.replyProcessFallback'),
           noAnswer: noAnswerLine(),
           followCard: (0, _cloudEngineHelpers.i18nInstance)().t('trackedStories.followCardLine')
+        },
+        tripCopy: {
+          when: (0, _cloudEngineHelpers.i18nInstance)().t('chat.tripWhen'),
+          how: (0, _cloudEngineHelpers.i18nInstance)().t('chat.tripHow'),
+          flight: (0, _cloudEngineHelpers.i18nInstance)().t('chat.tripFlight'),
+          train: (0, _cloudEngineHelpers.i18nInstance)().t('chat.tripTrain'),
+          car: (0, _cloudEngineHelpers.i18nInstance)().t('chat.tripCar')
         }
       });
       if (stopRef.current.signal.aborted) {

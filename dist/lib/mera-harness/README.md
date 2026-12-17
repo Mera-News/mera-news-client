@@ -123,5 +123,6 @@ and with no chain the set is empty, which inflates similarity — measured, the 
 score 0.25 and 0.667, both safely under 0.75. **At 0.6 the second pair dies and it is a legitimate
 ladder rung**, so lowering the threshold means re-deriving those numbers first. A test pins both.
 
-**`MAX_TOPICS_PER_FACT = 20`** is the cap and `MIN_TOPICS_PER_FACT = 10` the floor the prompt asks for (owner). The count per fact kind lives in the
-skill body, and there is **no per-persona ceiling**.
+**`MAX_TOPICS_PER_FACT = 20`** is the cap and `MIN_TOPICS_PER_FACT = 10` the floor the prompt asks for (owner). The family and origin kinds ask for 3 to 8 and 6 to 12
+(`TOPIC_COUNT_RANGE` in `topic-call.ts`), and the skill body says the same. The family range applies to every fact the family skill routes, a partner, child or life event included, not only a relative's city. There is **no
+per-persona ceiling**.

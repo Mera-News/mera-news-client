@@ -54,7 +54,10 @@ function isUnscoredVisible(s, cutoffMs) {
  *  relevance 0 included. Never `excluded` (the reader's own hard filters and
  *  culled headlines) or `already_read`. Such a row has no reason by design. */
 function isReadBelowGate(s) {
-  return (s.status === _articleSuggestionStatus.ArticleSuggestionStatus.Complete || s.status === _articleSuggestionStatus.ArticleSuggestionStatus.ReasonSkipped) && !(0, _factRowsSelector.relevancePassesGate)(s);
+  const below = !(0, _factRowsSelector.relevancePassesGate)(s);
+  return (s.status === _articleSuggestionStatus.ArticleSuggestionStatus.Complete || s.status === _articleSuggestionStatus.ArticleSuggestionStatus.ReasonSkipped) && below ||
+  // A pending row the fact's level hides would otherwise be in neither the Feed nor Discarded.
+  s.status === _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending && (s.factLevelFloor ?? 0) > 0 && below;
 }
 
 /** A row Mera discarded, inside the publication window: the Show filter's

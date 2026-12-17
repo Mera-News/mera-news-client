@@ -95,6 +95,19 @@ const useAppLanguageStore = exports.useAppLanguageStore = (0, _zustand.create)((
     (0, _i18n.applyLanguage)(normalized);
     await (0, _settingService.setSetting)(APP_LANGUAGE_KEY, normalized);
 
+    // Followed-story labels are shown through translation from English, so any label not
+    // yet in English is converted now. Fire-and-forget, never blocks the change.
+    try {
+      const {
+        ensureEnglishStoryLabels
+      } = require("../tracking/track-actions");
+      void ensureEnglishStoryLabels({
+        force: true
+      });
+    } catch {
+      // never block a language change on the sweep
+    }
+
     // One-way sync: push the picked UI language into the persona's
     // language_codes as the primary code (preserving any others). Dynamic
     // require avoids a static store→services import cycle; fire-and-forget

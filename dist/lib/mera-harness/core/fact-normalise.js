@@ -15,6 +15,7 @@ exports.placeRungs = placeRungs;
 exports.resolveDeleteTargets = resolveDeleteTargets;
 exports.sameHome = sameHome;
 exports.speaksOfCommuteNotHome = speaksOfCommuteNotHome;
+exports.speaksOfStayNotMove = speaksOfStayNotMove;
 exports.statesHome = statesHome;
 exports.withExactKey = withExactKey;
 exports.withHomeVerb = withHomeVerb;
@@ -264,4 +265,14 @@ function sameHome(a, b) {
 function speaksOfCommuteNotHome(message) {
   const t = message ?? '';
   return /\b(?:commut\w*|office|workplace|work(?:s|ing)?\s+(?:in|at|from))\b/i.test(t) && !/\b(?:live[sd]?|living|mov(?:e|ed|ing)|relocat\w*|based|home)\b/i.test(t);
+}
+
+/**
+ * The message speaks of a stay somewhere and says nothing of living there
+ * ("I'm travelling to China next month", "Going to Madeira in March").
+ * shortcut: English words only; another language falls through to the route the model chose.
+ */
+function speaksOfStayNotMove(message) {
+  const t = message ?? '';
+  return /\b(?:travel\w*|trip|holidays?|vacation|visit\w*|going\s+to|heading\s+to|flying\s+to|conference)\b/i.test(t) && !/\b(?:live[sd]?|living|mov(?:e|ed|ing)|relocat\w*|emigrat\w*|settl(?:e|ed|ing))\b/i.test(t);
 }

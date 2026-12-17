@@ -31,6 +31,20 @@ function startClient({
     (0, _hydrateStores.hydrateAllStores)().then(() => {
       afterHydrate?.();
       _AppScheduler.AppScheduler.onStoresHydrated();
+
+      // Once per install: followed-story labels into English (call-time require keeps the
+      // tracking graph out of this module's imports).
+      const {
+        ensureEnglishStoryLabels
+      } = require("../tracking/track-actions");
+      void ensureEnglishStoryLabels();
+
+      // Once per topic-generation version: fact-made topics are rebuilt after an update that changed
+      // how they are made (skipped on a paired phone).
+      const {
+        ensureTopicsRegenerated
+      } = require("../database/services/topic-regeneration-service");
+      void ensureTopicsRegenerated();
     }).catch(error => _logger.default.captureException(error, {
       tags: {
         component: 'RootLayout',

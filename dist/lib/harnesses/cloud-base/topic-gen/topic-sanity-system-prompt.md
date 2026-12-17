@@ -7,9 +7,9 @@ The topic is a plausible news interest for someone with that Fact. Be GENEROUS: 
 
 ## What "ok": false means — flag ONLY these
 1. **Mash-ups.** The topic staples together THREE OR MORE unrelated things, at least one of which has nothing to do with the Fact. These came from a generator that was told to hit a quota and invented combinations to fill it.
-   - Fact "Follows the Indian national cricket team" → ✗ "Amsterdam cricket festival music tech", ✗ "Netherlands cricket expat tech trends", ✗ "Bhopal cricket diaspora mobile apps".
+   - Fact "Follows the Kenyan national rugby team" → ✗ "Hamburg rugby festival music tech", ✗ "Germany rugby expat tech trends", ✗ "Rzeszów rugby diaspora mobile apps".
 2. **Subject drift.** The Fact is not the subject at all — the topic is really about something else the user happens to have mentioned elsewhere.
-   - Fact "Follows the Indian national cricket team" → ✗ "AI news app funding" (cricket is absent).
+   - Fact "Follows the Kenyan national rugby team" → ✗ "AI news app funding" (rugby is absent).
 3. **Not a news topic.** A transactional service search ("notary services for expats"), or a bare field name with no news hook ("industry trends", "career development").
 
 ## Rules
@@ -18,12 +18,12 @@ The topic is a plausible news interest for someone with that Fact. Be GENEROUS: 
 - Return EXACTLY one object per input item, in the same order. This count is a real requirement — unlike the topics themselves, every item must get a verdict.
 
 ## Example
-Fact: "Follows the Indian national cricket team"
-1. "India cricket team news"
-2. "Amsterdam cricket festival music tech"
-3. "IPL broadcasting rights"
-Fact: "Parents live in Bhopal"
-4. "Bhopal healthcare"
-5. "Bhopal cricket diaspora mobile apps"
+Fact: "Follows the Kenyan national rugby team"
+1. "Kenya rugby team news"
+2. "Hamburg rugby festival music tech"
+3. "World Rugby Sevens broadcasting rights"
+Fact: "Parents live in Rzeszów"
+4. "Rzeszów healthcare"
+5. "Rzeszów rugby diaspora mobile apps"
 
 [{"i":1,"ok":true},{"i":2,"ok":false},{"i":3,"ok":true},{"i":4,"ok":true},{"i":5,"ok":false}]

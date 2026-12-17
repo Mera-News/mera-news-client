@@ -198,6 +198,7 @@ async function restore(options) {
   const perTable = {};
   const droppedColumns = {};
   const refusedSettingKeys = [];
+  let sawTopicVersion = false;
   let rowsRestored = 0;
 
   // AUTHENTICATE BEFORE CLEARING ANYTHING. `openBlob` parses the header, which
@@ -275,6 +276,7 @@ async function restore(options) {
         }
         // `id` is deliberately not carried: the upsert matches on `key` and an
         // existing row keeps its own id.
+        if (settingKey === 'topic_generation_version' && parsed.value != null) sawTopicVersion = true;
         pending.push({
           key: settingKey,
           value: parsed.value
@@ -342,6 +344,14 @@ async function restore(options) {
     }
     await flush();
     endSection();
+    // Settings are upserted and never deleted, so a blob from before the version row existed would keep
+    // this device's current stamp over old topics and nothing would regenerate.
+    if ((perTable.topics ?? 0) > 0 && !sawTopicVersion) {
+      await sink.upsertSettings([{
+        key: 'topic_generation_version',
+        value: '1'
+      }]);
+    }
     await sink.finishRestore();
   } catch (err) {
     await sink.abortRestore();

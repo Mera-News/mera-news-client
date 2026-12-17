@@ -18,6 +18,7 @@ exports.unmatchedWords = unmatchedWords;
 exports.withExactNameMatches = withExactNameMatches;
 exports.withUserTerm = withUserTerm;
 var _meraHarness = require("../mera-harness");
+var _i18nIsoCountries = _interopRequireDefault(require("i18n-iso-countries"));
 var _factSimilarityService = require("../database/services/fact-similarity-service");
 var _placeService = require("../place-service");
 var _cloudComplete = require("../llm/cloudComplete");
@@ -275,7 +276,10 @@ function withUserTerm(places, form) {
 }
 async function lookupPlaceWithFallback(args) {
   const asked = args.query.trim().toLowerCase();
-  const forms = placeQueryForms(args.query);
+  // Countries are not rows, so a country name only prefix-matches towns
+  // ("China": Chinandega, Chinautla). Only a city of that very name answers it.
+  const country = _i18nIsoCountries.default.getAlpha2Code(args.query.trim(), 'en') !== undefined;
+  const forms = country ? [args.query.trim()] : placeQueryForms(args.query);
   let last = {
     status: 'no_match',
     query: args.query
@@ -284,6 +288,7 @@ async function lookupPlaceWithFallback(args) {
     const out = await (0, _placeService.lookupPlace)(form, args.countryHint);
     if (out.status === 'unavailable') return out;
     if (out.status === 'resolved' && out.places.length > 0) {
+      if (country && !out.places.some(p => p.locality.toLowerCase() === asked)) return last;
       if (form.toLowerCase() === asked) {
         const {
           places,
@@ -583,10 +588,7 @@ stop, cards, onTool) {
       }
     },
     tools: stop ? haltable(tools, stop) : tools,
-    loadSkill: id => {
-      const body = (0, _meraHarness.loadSkill)(id);
-      return body !== null && (0, _cloudComplete.chatGoesToOwnAiService)() ? (0, _meraHarness.ownAiServiceSkill)(id, body) : body;
-    },
+    loadSkill: _meraHarness.loadSkill,
     skillIds: _meraHarness.skillIds,
     now: () => Date.now()
   };
@@ -684,7 +686,8 @@ async function buildAgentPersona(agentId, languageName = appLanguageName()) {
       id: f.id,
       statement: f.statement,
       attribute: f.questionnaireAttribute ?? null,
-      places: (0, _factPlaces.describeFactPlaces)(f) ?? undefined
+      places: (0, _factPlaces.describeFactPlaces)(f) ?? undefined,
+      placeParts: (0, _factPlaces.factPlaceParts)(f)
     })),
     surface: agentId.endsWith('ONBOARDING') ? 'ONBOARDING' : 'CONFIG',
     languageName

@@ -10,6 +10,7 @@ exports.backfillSnapshotSource = backfillSnapshotSource;
 exports.bindTrackedTopic = bindTrackedTopic;
 exports.findActiveTrackedId = findActiveTrackedId;
 exports.getActiveForTopicReconcile = getActiveForTopicReconcile;
+exports.getActiveWithUnstampedLabel = getActiveWithUnstampedLabel;
 exports.getLegacyTrackedForMigration = getLegacyTrackedForMigration;
 exports.getTrackedStoryById = getTrackedStoryById;
 exports.isTracked = isTracked;
@@ -635,6 +636,25 @@ async function setLlmHeadline(id, headline, labelLanguage = null) {
       id,
       error: String(err)
     });
+  }
+}
+
+/** An active story whose label is not stamped English: what the English-label sweep reads. */
+
+/** Active stories with a headline whose stamp is not 'en'. Never throws (empty on error). */
+async function getActiveWithUnstampedLabel() {
+  try {
+    const rows = await collection.query(_watermelondb.Q.where('status', 'active')).fetch();
+    return rows.filter(r => r.status === 'active' && !!r.llmHeadline?.trim() && r.labelLanguage !== 'en').map(r => ({
+      id: r.id,
+      label: r.llmHeadline.trim(),
+      searchText: r.topicText?.trim() || null
+    }));
+  } catch (err) {
+    _logger.default.warn('[tracked-story] unstamped label read failed', {
+      error: String(err)
+    });
+    return [];
   }
 }
 
