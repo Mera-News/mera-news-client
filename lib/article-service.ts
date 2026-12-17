@@ -1374,7 +1374,8 @@ export class ArticleService {
      * size.
      *
      * Same fallback as `getArticlesForPublisher`: a server that predates
-     * `order` rejects the ordered document with GRAPHQL_VALIDATION_FAILED,
+     * `order` rejects the ordered document with GRAPHQL_VALIDATION_FAILED (a
+     * pod whose client predates it answers NOT_ALLOWED),
      * the argument is marked unsupported for the session, the page is asked
      * for once with the document without it, and `orderApplied: false` tells
      * the caller it got top headlines.
@@ -1397,11 +1398,13 @@ export class ArticleService {
                         query: GET_ARTICLES_FOR_COUNTRY_ORDERED,
                         variables: { ...base, order: options.order },
                         fetchPolicy: 'no-cache',
-                        context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
+                        context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'] },
                     });
                     return { ...(data?.articlesForCountry || empty), orderApplied: true };
                 } catch (error) {
-                    if (!graphQLErrorCodes(error).includes('GRAPHQL_VALIDATION_FAILED')) throw error;
+                    // NOT_ALLOWED: a paired pod whose installed client does not list the ordered document.
+                    const codes = graphQLErrorCodes(error);
+                    if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) throw error;
                     countryOrderUnsupported = true;
                     logger.info('[ArticleService] server has no articlesForCountry order; top headlines this session');
                 }

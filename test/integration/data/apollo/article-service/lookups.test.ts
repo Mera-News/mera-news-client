@@ -267,6 +267,20 @@ describe('getArticlesForCountry', () => {
         expect(top.orderApplied).toBe(true);
     });
 
+    it('on NOT_ALLOWED (a pod whose client lacks the ordered document) asks once without order', async () => {
+        const logs = spyLogger();
+        server.use(mockGqlError('GetArticlesForCountryOrdered', 'NOT_ALLOWED', { message: 'not a news operation' }));
+        const sent = recordOps();
+        const newest = await ArticleService.getArticlesForCountry('NLD', { order: 'NEWEST' });
+        expect(await opNames(sent)).toEqual(['GetArticlesForCountryOrdered', 'GetArticlesForCountry']);
+        expect(newest.orderApplied).toBe(false);
+        expect(logs.capture).not.toHaveBeenCalled();
+
+        const again = recordOps();
+        await ArticleService.getArticlesForCountry('NLD', { order: 'NEWEST' });
+        expect(await opNames(again)).toEqual(['GetArticlesForCountry']);
+    });
+
     it('propagates any other error on the ordered document without the fallback', async () => {
         spyLogger();
         server.use(mockGqlError('GetArticlesForCountryOrdered', 'INTERNAL_SERVER_ERROR', { message: 'boom' }));
