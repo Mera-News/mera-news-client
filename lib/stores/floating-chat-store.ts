@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import type { StagedProposal } from '../llm/types';
 import type { QuickFactCheckAnswer } from '../chat-tools/quick-fact-check-handler';
-import type { FeedbackAnswersHandoff, TrackFeedbackSubject } from '../news-harness/core/types';
+import type { ArticleSnapshot, FeedbackAnswersHandoff, TrackFeedbackSubject } from '../news-harness/core/types';
 import {
     MAX_TOPIC_PLAN_NOTES,
     type TopicPlanNote,
@@ -73,6 +73,9 @@ export type ChatContext =
           // Present when the chat was opened from a "Track" tap — the origin
           // snapshot the agent's proposeTrack tool follows against.
           trackSubject?: TrackFeedbackSubject;
+          // The article as its host read it, for an article the device holds no
+          // suggestion row for. The agent reads the row when there is one.
+          article?: ArticleSnapshot;
           // Feed-verdict handoff: the like/dislike the user gave on
           // the Feed tab, and the human-readable breadcrumb LABELS of the inline
           // feedback-tree options they tapped. Both feed the agent's <context>

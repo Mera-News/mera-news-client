@@ -15,6 +15,7 @@ import { ProcessingMode } from '../generated/graphql-types';
 import { enqueueJob, hasPendingJob } from '../database/services/inference-job-service';
 import { inferenceQueue } from '../inference/InferenceQueue';
 import logger from '../logger';
+import { chatGoesToOwnAiService } from '../llm/cloudComplete';
 import {
   filterFactChoiceGroups,
   normalizeStatement,
@@ -55,10 +56,13 @@ const MAX_EXPLAINER_SECTIONS = 3;
 export async function handleExplainMera(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  const { MERA_EXPLAINER_SECTIONS, PLAN_SIZES_TOKEN } =
+  const { MERA_EXPLAINER_SECTIONS, OWN_AI_SERVICE_SECTIONS, PLAN_SIZES_TOKEN } =
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require('@/lib/news-harness/prompts/mera-explainer-content') as typeof import('@/lib/news-harness/prompts/mera-explainer-content');
   const availableTopics = Object.keys(MERA_EXPLAINER_SECTIONS);
+  const sectionText: Record<string, string> = chatGoesToOwnAiService()
+    ? { ...MERA_EXPLAINER_SECTIONS, ...OWN_AI_SERVICE_SECTIONS }
+    : MERA_EXPLAINER_SECTIONS;
 
   const requested = args.topics;
   if (!Array.isArray(requested) || requested.length === 0) {
@@ -86,7 +90,7 @@ export async function handleExplainMera(
     .filter((t) => (seen.has(t) ? false : (seen.add(t), true)))
     .map((topic) => ({
       topic,
-      text: MERA_EXPLAINER_SECTIONS[topic as keyof typeof MERA_EXPLAINER_SECTIONS].replace(
+      text: sectionText[topic].replace(
         PLAN_SIZES_TOKEN,
         planSizesSentence(),
       ),

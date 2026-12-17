@@ -1,0 +1,181 @@
+// Onboarding's data seam against the in-memory database: the answers it writes, the counts and steps it
+// reads back, and the card plan a fact page commits through.
+import { firstValueFrom } from 'rxjs';
+
+import { searchSourceCountries } from '@/lib/algorithms/country-search';
+import { commitFactCard, factCardPlan, readReplaceTarget } from '@/lib/chat-session/cards/fact-card-plan';
+import { getFacts } from '@/lib/database/services/fact-service';
+import { runGeoDerivationSweep } from '@/lib/database/services/geo-derivation-service';
+import { getSetting, setSetting } from '@/lib/database/services/setting-service';
+import { CANONICAL_LOCATION_KEY } from '@/lib/mera-harness/core/combined-fact';
+import {
+  confirmOnboardingFact,
+  factChoiceFor,
+  pickOnboardingFollow,
+  saveOnboardingCountry,
+  saveOnboardingFact,
+  takeBackOnboardingFact,
+} from '@/lib/onboarding-data/answers';
+import { __resetOnboardingBackgroundForTests } from '@/lib/onboarding-data/background';
+import { isOnboardingDone, ONBOARDING_DONE_SETTING_KEY } from '@/lib/onboarding-data/done';
+import { observeOnboardingCounts, readOnboardingStep, writeOnboardingStep } from '@/lib/onboarding-data/progress';
+import { resetPickSlots } from '@/lib/onboarding-data/slots';
+import { firstUnmetStep, isOnboardingStepId, resolveStep } from '@/lib/onboarding-data/steps';
+
+jest.setTimeout(30_000);
+
+const counts = () => firstValueFrom(observeOnboardingCounts());
+const statements = async () => (await getFacts()).map((f) => f.statement).sort();
+const slots = async () => JSON.parse((await getSetting('onboarding_pick_slots')) ?? '{}') as Record<string, string>;
+
+beforeEach(() => {
+  __resetOnboardingBackgroundForTests();
+  resetPickSlots();
+});
+
+// A home fact starts the module-wide geo sweep: let it end before the next test's database reset.
+afterEach(async () => {
+  await runGeoDerivationSweep();
+});
+
+describe('country', () => {
+  it('saves the country and its home fact, and a new country replaces both', async () => {
+    await saveOnboardingCountry('nl');
+    expect((await counts()).country).toBe('NL');
+    expect(await statements()).toEqual(['Lives in the Netherlands']);
+    // The country step's own fact is the country answer, not a fact page's.
+    expect((await counts()).facts).toBe(0);
+
+    await saveOnboardingCountry('BE');
+    expect((await counts()).country).toBe('BE');
+    expect(await statements()).toEqual(['Lives in Belgium']);
+  });
+
+  it('keeps a home the reader typed', async () => {
+    await saveOnboardingFact('Lives in Amsterdam', { attribute: CANONICAL_LOCATION_KEY, skillId: 'topics/residence' });
+    await saveOnboardingCountry('NL');
+    expect(await statements()).toEqual(['Lives in Amsterdam']);
+  });
+});
+
+describe('steps', () => {
+  it('reads the stored step back and resolves a fact news page with no fact to its ask page', async () => {
+    await writeOnboardingStep('fact2News');
+    const step = await readOnboardingStep(isOnboardingStepId);
+    expect(step).toBe('fact2News');
+    expect(resolveStep(step!, await counts())).toBe('fact2');
+
+    await writeOnboardingStep('not-a-step');
+    expect(await readOnboardingStep(isOnboardingStepId)).toBeNull();
+  });
+
+  it('starts on World with nothing saved, then at the first unmet minimum', async () => {
+    expect(firstUnmetStep(await counts())).toBe('world');
+    await saveOnboardingCountry('NL');
+    expect(firstUnmetStep(await counts())).toBe('followIntro');
+  });
+});
+
+describe('done', () => {
+  it('counts a device with facts and no row as done, and writes the row', async () => {
+    expect(await isOnboardingDone()).toBe(false);
+    await saveOnboardingFact('Works as a nurse');
+    expect(await isOnboardingDone()).toBe(true);
+    expect(await getSetting(ONBOARDING_DONE_SETTING_KEY)).toBe('true');
+  });
+
+  it('never migrates a flow that was opened', async () => {
+    await setSetting(ONBOARDING_DONE_SETTING_KEY, 'false');
+    await saveOnboardingFact('Works as a nurse');
+    expect(await isOnboardingDone()).toBe(false);
+  });
+});
+
+describe('follow', () => {
+  it('follows the pick and records it as the page slot; another pick replaces it', async () => {
+    await pickOnboardingFollow('follow1', { label: 'War in Ukraine', search: 'War in Ukraine' }, undefined);
+    expect((await counts()).follows).toBe(1);
+    const first = (await slots()).follow1;
+    expect(first).toEqual(expect.any(String));
+
+    await pickOnboardingFollow(
+      'follow1',
+      { label: 'Gaza ceasefire talks', search: 'Gaza ceasefire talks' },
+      { label: 'War in Ukraine', search: 'War in Ukraine' },
+    );
+    expect((await counts()).follows).toBe(1);
+    expect((await slots()).follow1).not.toBe(first);
+  });
+});
+
+describe('fact card', () => {
+  it('reads a home as a replace of the country fact, and taking it back restores the country fact', async () => {
+    await saveOnboardingCountry('NL');
+    const facts = (await getFacts()).map((f) => ({ id: f.id, statement: f.statement, attribute: f.questionnaireAttribute ?? null }));
+    const countryFact = facts[0];
+
+    const choice = factChoiceFor('Lives in Amsterdam', facts, { typed: 'I live in Amsterdam', skillId: 'topics/residence' });
+    expect(choice).toEqual({ attribute: CANONICAL_LOCATION_KEY, replacesFactId: countryFact.id });
+    // Someone else's home is never the reader's.
+    expect(factChoiceFor('Lives in Amsterdam', facts, { typed: 'My son lives in Amsterdam' }).replacesFactId).toBeNull();
+
+    const replaces = await readReplaceTarget(countryFact.id);
+    expect(replaces).toEqual({ statement: 'Lives in the Netherlands', topicCount: expect.any(Number), attribute: CANONICAL_LOCATION_KEY });
+    const plan = factCardPlan({
+      role: { landing: true, skillId: 'topics/residence', asTyped: false },
+      hostAttribute: choice.attribute,
+      topicSkillId: null,
+      replacesFactId: choice.replacesFactId,
+      replaces,
+    });
+    expect(plan).toMatchObject({ isReplace: true, acceptBlocked: false, canKeepBoth: false, keepBothOffered: true });
+
+    const { resolution } = await commitFactCard({
+      statement: 'Lives in Amsterdam',
+      questionnaireAttribute: plan.questionnaireAttribute,
+      replacesFactId: choice.replacesFactId,
+      isReplace: plan.isReplace,
+      skillId: plan.skillId,
+      mode: 'replace-or-add',
+      replaces,
+    });
+    expect(resolution).toMatchObject({ outcome: 'replaced', statement: 'Lives in Amsterdam' });
+    expect(await statements()).toEqual(['Lives in Amsterdam']);
+
+    if (resolution.outcome !== 'replaced') throw new Error('not a replace');
+    await takeBackOnboardingFact(resolution.factId!, resolution.replaced);
+    expect(await statements()).toEqual(['Lives in the Netherlands']);
+  });
+
+  it('a plain row on a home card adds without replacing', () => {
+    const plan = factCardPlan({
+      role: { landing: false, skillId: null, asTyped: true },
+      hostAttribute: CANONICAL_LOCATION_KEY,
+      topicSkillId: null,
+      replacesFactId: 'f1',
+      replaces: null,
+    });
+    expect(plan).toEqual({
+      questionnaireAttribute: null,
+      skillId: null,
+      isReplace: false,
+      acceptBlocked: false,
+      canKeepBoth: false,
+      keepBothOffered: false,
+    });
+  });
+
+  it('confirming a fact records its slot and removes the fact the page held before', async () => {
+    const { factId: old } = await saveOnboardingFact('Works as a nurse');
+    const { factId } = await saveOnboardingFact('Works as a midwife');
+    await confirmOnboardingFact('fact1', factId, old);
+    expect((await slots()).fact1).toBe(factId);
+    expect(await statements()).toEqual(['Works as a midwife']);
+  });
+});
+
+describe('country search', () => {
+  it('finds the Netherlands from the start of its English name', () => {
+    expect(searchSourceCountries('neth', 'en').map((h) => h.alpha2)).toContain('NL');
+  });
+});

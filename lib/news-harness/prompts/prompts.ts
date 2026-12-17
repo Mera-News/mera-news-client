@@ -313,8 +313,10 @@ function buildFencedArticleBlock(
 /**
  * Builds the user message for batched relevance scoring (Pass 1).
  * Pairs with CLOUD_RELEVANCE_SYSTEM_PROMPT / LOCAL_RELEVANCE_SYSTEM_PROMPT — emits user facts once + each article
- * framed as `===== Article N =====`. The LLM returns a JSON array of N scores
- * in input order.
+ * framed as `===== Article N =====`. The LLM returns a JSON array of N `{"k","s"}`
+ * objects in input order. The trailer must ask for the same output as the system
+ * prompt: when they disagreed, models argued the conflict in prose and ran out of
+ * tokens inside the array.
  */
 export function buildBatchScoringUserMessage(params: {
   userContext: string;
@@ -342,7 +344,7 @@ export function buildBatchScoringUserMessage(params: {
   );
   const trailer = v3
     ? `Return a JSON array of ${articles.length} objects ({"i","rel","impact"}), one per article, in order.`
-    : `Return a JSON array of ${articles.length} numbers (one per article, in order).`;
+    : `Return a JSON array of ${articles.length} objects ({"k","s"}), one per article, in order.`;
   return `User Context: ${userContext}\n\n${blocks.join('\n\n')}\n\n${trailer}`;
 }
 

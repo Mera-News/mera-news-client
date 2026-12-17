@@ -376,6 +376,17 @@ export interface TrackFeedbackSubject {
   publicationName?: string | null;
 }
 
+/** An article as a host read it from the news server, for an article chat with no suggestion row
+ *  on the device. Publisher text: the agent brands every field before a prompt sees it. */
+export interface ArticleSnapshot {
+  title: string;
+  titleEn?: string | null;
+  description?: string | null;
+  publicationName?: string | null;
+  pubDate?: string | null;
+  stableClusterId?: string | null;
+}
+
 /** Serializable article snapshot for a `fact_check_claim` action — the minimal
  *  subset the on-device fact-check runner needs, with field names that map 1:1
  *  onto `enqueueFactCheck`'s parameters so the executor forwards it unchanged.
@@ -438,6 +449,8 @@ interface FeedbackSuggestion {
   isScored: boolean;
   relevance: number;
   reason?: UntrustedText | null;
+  /** Built from an ArticleSnapshot: the article was never one of the reader's suggestions. */
+  notSuggested?: true;
 }
 
 /** A suggestion joined with its matched topics and producing facts — the

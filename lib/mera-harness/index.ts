@@ -106,6 +106,7 @@ export {
 export {
   hasSkill,
   loadSkill,
+  ownAiServiceSkill,
   renderSkillIndex,
   skillIds,
   skillIndexRows,

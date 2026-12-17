@@ -409,7 +409,7 @@ export function buildFeedbackContext(input: FeedbackContextInput): string {
 
   // --- SUGGESTION STATUS ---
   let statusBlock: string;
-  if (!ctx) {
+  if (!ctx || ctx.suggestion.notSuggested) {
     statusBlock = '## SUGGESTION STATUS\nThis article was NOT one of your personalized suggestions.';
   } else if (ctx.suggestion.isScored) {
     // Internal relevance is 0.0–1.1; present on a 0–10 scale for the model.
