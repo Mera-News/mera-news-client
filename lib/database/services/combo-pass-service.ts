@@ -417,9 +417,9 @@ export async function applyComboTopicsForFact(
     const factUpdate = metadataChanged
       ? [
           fact.prepareUpdate((f) => {
-            // Spread `current`: `{ topics }` alone would drop topicGenError
-            // and topicsReviewedAt.
-            f.metadata = { ...current, topics: nextTopics };
+            // Spread the metadata as it is inside the write: `{ topics }` alone would drop
+            // topicGenError and topicsReviewedAt, and `current` may predate a feed_level patch.
+            f.metadata = { ...(f.metadata ?? {}), topics: nextTopics };
             f.updatedAt = now;
           }),
         ]

@@ -122,4 +122,22 @@ describe('buildFactRows with a floor', () => {
     const row = run([sugg({ _id: 'h', ...topic, relevance: 0.6, factLevelFloor: 0 })]).rows.find((r) => r.factId === 'f1');
     expect(row?.groups.map((g) => g.data._id)).toEqual(['h']);
   });
+
+  it('lists a reason_pending row the floor hides under discarded, as the Feed does', () => {
+    const pending = sugg({
+      _id: 'p',
+      ...topic,
+      status: ArticleSuggestionStatus.ReasonPending,
+      reason: '',
+      relevance: 0.6,
+      factLevelFloor: 0.8,
+    });
+    const result = buildFactRows([pending], snap, new Set(), NOW, DEFAULT_HARNESS_CONFIG, null, null, undefined, {
+      withDiscarded: true,
+      includeReasonPending: true,
+    });
+    const row = result.rows.find((r) => r.factId === 'f1');
+    expect(row?.groups.map((g) => g.data._id)).toEqual([]);
+    expect(row?.discarded?.map((d) => d.data._id)).toEqual(['p']);
+  });
 });

@@ -692,7 +692,12 @@ export function buildFactRows(
   const discardedPool = opts.withDiscarded
     ? suggestions.filter(
         (s) =>
-          ((s.status === ArticleSuggestionStatus.Complete && !relevancePassesGate(s)) ||
+          (((s.status === ArticleSuggestionStatus.Complete || s.status === ArticleSuggestionStatus.ReasonSkipped) &&
+            !relevancePassesGate(s)) ||
+            // Same as isReadBelowGate: a pending row the fact's level hides.
+            (s.status === ArticleSuggestionStatus.ReasonPending &&
+              (s.factLevelFloor ?? 0) > 0 &&
+              !relevancePassesGate(s)) ||
             s.status === ArticleSuggestionStatus.ReasonSkipped) &&
           isWithinWindow(s, cutoffMs) &&
           !isMutedPublication(s.publication_name, userCtx),

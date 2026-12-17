@@ -135,7 +135,8 @@ export async function appendFactMetadataTopics(
   }
   if (merged.length === existing.length) return; // nothing new
 
-  await record.updateFact(record.statement, { ...current, topics: merged });
+  // Merge into fresh metadata inside the write, so a concurrent feed_level patch survives.
+  await patchMetadataLocal(id, { topics: merged });
 }
 
 /**
@@ -154,17 +155,7 @@ export async function appendFactMetadataTopics(
  * button and the fact may have been deleted from another surface.
  */
 export async function markTopicsReviewed(id: string, at: Date = new Date()): Promise<void> {
-  let record: FactModel;
-  try {
-    record = await factsCollection.find(id);
-  } catch {
-    return;
-  }
-  const current = record.metadata ?? {};
-  await record.updateFact(record.statement, {
-    ...current,
-    topicsReviewedAt: [at.toISOString()],
-  });
+  await patchMetadataLocal(id, { topicsReviewedAt: [at.toISOString()] });
 }
 
 async function deleteFactLocal(id: string): Promise<void> {
@@ -664,7 +655,7 @@ export async function removeFactMetadataTopics(
   const { normalizeTopicText } = require('./topic-service') as typeof import('./topic-service');
   const kept = existing.filter((t) => !drop.has(normalizeTopicText(t)));
   if (kept.length === existing.length) return;
-  await record.updateFact(record.statement, { ...current, topics: kept });
+  await patchMetadataLocal(id, { topics: kept });
 }
 
 /** Persona-v3 fact snapshot for the fact-sectioned feed selector: carries the
@@ -741,7 +732,7 @@ export async function getFactsForTopicTexts(topicTexts: string[]): Promise<Fact[
 // All metadata writes below read and merge INSIDE one database.write: `updateFact`
 // replaces `metadata` wholesale and would drop `topics`.
 
-/** Merge into one fact's metadata in a single write; `undefined` deletes a key. Returns the metadata BEFORE. */
+/** Merge into one fact's metadata in a single write; `undefined` or `null` deletes a key. Returns the metadata BEFORE. */
 async function patchMetadataLocal(factId: string, patch: LooseMetadata): Promise<LooseMetadata | null> {
   return database.write(async () => {
     let record: FactModel;
@@ -752,7 +743,7 @@ async function patchMetadataLocal(factId: string, patch: LooseMetadata): Promise
     }
     const before = { ...((record.metadata ?? {}) as LooseMetadata) };
     const next: LooseMetadata = { ...before, ...patch };
-    for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
+    for (const k of Object.keys(next)) if (next[k] === undefined || next[k] === null) delete next[k];
     await record.update((f) => {
       f.metadata = next as Record<string, string[]>;
       f.updatedAt = new Date();
@@ -923,9 +914,9 @@ export function factFeedLevel(metadata: Record<string, unknown> | null | undefin
   return v === 'medium' || v === 'high' ? v : 'low';
 }
 
-/** Low removes the key, so a fact never written reads the same as one set back to low. */
+/** Low clears the key (null, since undefined is dropped by JSON on the pod wire), so a fact never written reads the same as one set back to low. */
 export async function setFactFeedLevel(factId: string, level: FactFeedLevel): Promise<void> {
-  await patchMetadata(factId, { feed_level: level === 'low' ? undefined : level });
+  await patchMetadata(factId, { feed_level: level === 'low' ? null : level });
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { requestSuggestionsRefresh } = require('../../services/SuggestionSyncService') as typeof import('../../services/SuggestionSyncService');
   void requestSuggestionsRefresh();

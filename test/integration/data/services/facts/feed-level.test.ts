@@ -2,7 +2,14 @@
 // Real services on the in-memory DB.
 import database from '@/lib/database';
 import type FactModel from '@/lib/database/models/Fact';
-import { factFeedLevel, patchMetadata, setFactFeedLevel } from '@/lib/database/services/fact-service';
+import {
+  appendFactMetadataTopics,
+  factFeedLevel,
+  markTopicsReviewed,
+  patchMetadata,
+  removeFactMetadataTopics,
+  setFactFeedLevel,
+} from '@/lib/database/services/fact-service';
 import { addFact } from '@/lib/database/services/fact-service';
 import { getRecent } from '@/lib/database/services/persona-change-log-service';
 import { testHost } from '@/test/helpers';
@@ -51,5 +58,28 @@ describe('setFactFeedLevel', () => {
       { name: 'patchMetadata', args: [fact.id, { feed_level: 'high' }] },
     ]);
     expect(await metaOf(fact.id)).not.toHaveProperty('feed_level');
+  });
+
+  it('with a host sink sends args that survive JSON when setting back to low', async () => {
+    const fact = await addFact('Follows chess');
+    const sent: { name: string; args: unknown[] }[] = [];
+    testHost.podCommand = async (c) => {
+      sent.push(c);
+      return {};
+    };
+
+    await setFactFeedLevel(fact.id, 'low');
+
+    expect(sent[0].args).toStrictEqual(JSON.parse(JSON.stringify(sent[0].args)));
+    expect(sent[0].args[1]).toHaveProperty('feed_level');
+  });
+
+  it('keeps feed_level when topics and the reviewed stamp are written after it', async () => {
+    const fact = await addFact('Follows chess');
+    await setFactFeedLevel(fact.id, 'high');
+    await appendFactMetadataTopics(fact.id, ['chess news']);
+    await markTopicsReviewed(fact.id);
+    await removeFactMetadataTopics(fact.id, ['chess news']);
+    expect(await metaOf(fact.id)).toMatchObject({ feed_level: 'high' });
   });
 });

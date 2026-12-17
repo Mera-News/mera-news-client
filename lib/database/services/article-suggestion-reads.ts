@@ -107,16 +107,16 @@ export async function loadSuggestions(): Promise<ForYouSuggestion[]> {
     const factIds = factIdsBySuggestion.get(row.id) ?? [];
     return toForYouSuggestion(row, factIds, rowFloor(factIds, floors));
   });
-  // A story shows at the most permissive floor among its copies, so one copy never hides it.
+  // A story shows at the most permissive floor among its fact-linked copies (a factless copy names no fact), so one copy never hides it.
   const storyFloor = new Map<string, number>();
   const storyOf = (s: ForYouSuggestion) => s.storyKey ?? s.clusters?.[0]?.stableClusterId ?? null;
   for (const s of out) {
     const k = storyOf(s);
-    if (k) storyFloor.set(k, Math.min(storyFloor.get(k) ?? Infinity, s.factLevelFloor ?? 0));
+    if (k && (s.factIds?.length ?? 0) > 0) storyFloor.set(k, Math.min(storyFloor.get(k) ?? Infinity, s.factLevelFloor ?? 0));
   }
   return out.map((s) => {
     const k = storyOf(s);
-    const floor = k ? storyFloor.get(k)! : s.factLevelFloor ?? 0;
+    const floor = k && storyFloor.has(k) && (s.factIds?.length ?? 0) > 0 ? storyFloor.get(k)! : s.factLevelFloor ?? 0;
     if (floor === (s.factLevelFloor ?? 0)) return s;
     const { factLevelFloor: _old, ...rest } = s;
     return floor > 0 ? { ...rest, factLevelFloor: floor } : rest;

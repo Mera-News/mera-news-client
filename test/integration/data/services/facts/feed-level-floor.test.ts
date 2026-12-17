@@ -37,6 +37,18 @@ describe('loadSuggestions factLevelFloor', () => {
     expect(await floors()).toEqual({ a: 0, b: 0, c: 0.8 });
   });
 
+  it('ignores a factless story sibling, which names no fact the reader set to Low', async () => {
+    const { x, mx } = await twoFacts();
+    await seed([article('linked', { story_key: 'S' } as never), article('headline', { story_key: 'S' } as never)], {
+      topics: { linked: [mx] },
+    });
+    await toComplete('linked', 0.7);
+    await toComplete('headline', 0.3);
+    await setFactFeedLevel(x.fact.id, 'high');
+
+    expect(await floors()).toEqual({ linked: 0.8, headline: 0 });
+  });
+
   it('reads 0 for a row with no facts and for a link to a fact that is gone', async () => {
     await seed([article('free'), article('gone')]);
     await toComplete('free', 0.7);
