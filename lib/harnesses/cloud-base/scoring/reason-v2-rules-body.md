@@ -8,8 +8,8 @@ above the resolvable bar at n=80. Interest-to-profession inflation fell from
 13% of rows to 1%, and medium-band overconfidence or denial from 43% to 18%.
 Specificity was already at 4.93 and did not move.
 
-What did NOT move, and is the reason a third arm exists: the "in Amsterdam"
-template stapled onto stories with no Dutch angle, 47% of rows before and 39%
+What did NOT move, and is the reason a third arm exists: the "in Copenhagen"
+template stapled onto stories with no Danish angle, 47% of rows before and 39%
 after. Rule 3 bans inventing a place and the model still reaches for the
 user's city as a sentence ending. That is a voice problem, not a fact problem.
 -->

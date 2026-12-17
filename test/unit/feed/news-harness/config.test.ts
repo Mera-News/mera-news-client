@@ -173,9 +173,11 @@ describe('DEFAULT_HARNESS_CONFIG.articlePipeline', () => {
       expect(p).toContain('An ended trip is no stake, and its city is foreign news again.');
       expect(p).toContain('a routine family-city change (civic news, prices, a protest)');
       expect(p).toContain('Routine crime against others and routine weather there are no stake;');
-      expect(p).toContain('A DECIDED change to household costs where the user lives (a tax, energy or fuel price, rent rule, childcare cost, consumer prices, an interest-rate decision)');
+      expect(p).toContain('A change to household costs where the user lives (a tax, energy or fuel price, rent rule, childcare cost, consumer prices, an interest-rate decision)');
       expect(p).toContain('a generic AI or tech launch, model release or funding round is no stake.');
-      expect(p).toContain('is a stake capped at 0.79; it rises to 0.80+ only when it changes the user\'s own paperwork, money or travel');
+      expect(p).toContain('only a DECIDED one reaches 0.80–0.94, and "may", proposals and talks stay POSSIBLE (0.59 at most) even for household costs');
+      expect(p).toContain('is a stake capped at 0.79, rising to 0.80+ only when it changes the user\'s own paperwork, money or travel');
+      expect(p).toContain('other than the user\'s origin country');
       expect(p).toContain('A POSSIBLE change never scores above 0.59.');
       expect(p).toContain('and `domain` only when its rule binds where the user lives or sells');
       // The Jersey worked example paid for these rules (.7); the island hard rule still names it.

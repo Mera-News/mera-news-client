@@ -150,21 +150,21 @@ describe('measured sizes after the promotion', () => {
   // Restated on purpose: the reason pass sends one call per article that clears
   // the gate, so these ride on every scored article.
   it('pins the promoted prompts', () => {
-    expect(estimateTokens(CLOUD_REASON_SYSTEM_PROMPT)).toBe(5832);
+    expect(estimateTokens(CLOUD_REASON_SYSTEM_PROMPT)).toBe(6126);
     // Smaller than its pre-promotion twin, not larger: the headline reason
     // prompt gained the 130-token rule and then dropped the 1428-token anchor
     // table to fit the gateway wire cap. golden-prompts.test.ts owns that guard.
-    expect(estimateTokens(CLOUD_HEADLINE_REASON_SYSTEM_PROMPT)).toBe(7288);
+    expect(estimateTokens(CLOUD_HEADLINE_REASON_SYSTEM_PROMPT)).toBe(7429);
   });
 
   it('pins the control arms, which are the current base minus the promoted rules, not the shipped bytes', () => {
     // reason-v1: the text reason-v2 beat, on the pre-geo base.
-    expect(estimateTokens(CLOUD_REASON_SYSTEM_PROMPT_V1)).toBe(5045);
-    expect(estimateTokens(CLOUD_HEADLINE_REASON_SYSTEM_PROMPT_V1)).toBe(7700);
+    expect(estimateTokens(CLOUD_REASON_SYSTEM_PROMPT_V1)).toBe(5339);
+    expect(estimateTokens(CLOUD_HEADLINE_REASON_SYSTEM_PROMPT_V1)).toBe(7994);
     // pre-geo-control: v2's rules, on the pre-geo base. What ships today beat
     // exactly these two strings.
-    expect(estimateTokens(CLOUD_REASON_SYSTEM_PROMPT_PRE_GEO)).toBe(5521);
-    expect(estimateTokens(CLOUD_HEADLINE_REASON_SYSTEM_PROMPT_PRE_GEO)).toBe(8177);
+    expect(estimateTokens(CLOUD_REASON_SYSTEM_PROMPT_PRE_GEO)).toBe(5815);
+    expect(estimateTokens(CLOUD_HEADLINE_REASON_SYSTEM_PROMPT_PRE_GEO)).toBe(8471);
   });
 
   it('costs 476 tokens per reason call to have promoted the v2 rules', () => {
@@ -194,7 +194,7 @@ describe('measured sizes after the promotion', () => {
     expect(
       estimateTokens(CLOUD_HEADLINE_REASON_SYSTEM_PROMPT_PRE_GEO)
         - estimateTokens(CLOUD_HEADLINE_REASON_SYSTEM_PROMPT),
-    ).toBe(889);
+    ).toBe(1042);
   });
 });
 
