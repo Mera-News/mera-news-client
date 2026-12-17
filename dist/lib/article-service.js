@@ -5,6 +5,7 @@ Object.defineProperty(exports, "__esModule", {
 });
 exports.RELATED_FILTERS_LIVE = exports.MAX_TOPICS_PER_BATCH = exports.MAX_CLUSTER_MEMBERSHIP_IDS = exports.ArticleService = void 0;
 exports.__resetClusterMembershipsSupport = __resetClusterMembershipsSupport;
+exports.__resetCountryOrderSupport = __resetCountryOrderSupport;
 exports.__resetExploreWindowSupport = __resetExploreWindowSupport;
 exports.__resetPersonaLanguageSupport = __resetPersonaLanguageSupport;
 exports.__resetPublisherOrderSupport = __resetPublisherOrderSupport;
@@ -65,6 +66,51 @@ const GET_ARTICLE_BY_ID = (0, _client.gql)`
 const GET_ARTICLES_FOR_COUNTRY = (0, _client.gql)`
   query GetArticlesForCountry($countryCode: String, $first: Int, $after: String) {
     articlesForCountry(countryCode: $countryCode, first: $first, after: $after) {
+      articles {
+        _id
+        title
+        title_en_internal_only
+        description
+        description_en_internal_only
+        pubDate
+        article_url
+        image_url
+        creator
+        source_uri
+        original_language_code
+        geo_tags {
+          city
+          region
+          countryCode
+        }
+        event_type
+        entities
+        publicationSource {
+          _id
+          publication_name
+          country_code
+        }
+      }
+      pageInfo {
+        endCursor
+        hasNextPage
+        pageSize
+      }
+    }
+  }
+`;
+
+// The same with `order`: NEWEST (newest first over 48h) or TOP_HEADLINES (the
+// server default). A server that predates the argument rejects it, so the
+// document above stays as it is for that server and for older app builds.
+const GET_ARTICLES_FOR_COUNTRY_ORDERED = (0, _client.gql)`
+  query GetArticlesForCountryOrdered(
+    $countryCode: String
+    $first: Int
+    $after: String
+    $order: PublisherArticleOrder
+  ) {
+    articlesForCountry(countryCode: $countryCode, first: $first, after: $after, order: $order) {
       articles {
         _id
         title
@@ -234,6 +280,11 @@ const PUBLISHER_ARTICLE_FIELDS = `
         creator
         source_uri
         original_language_code
+        geo_tags {
+          city
+          region
+          countryCode
+        }
         publicationSource {
           _id
           publication_name
@@ -707,6 +758,14 @@ let publisherOrderUnsupported = false;
 /** Test seam. */
 function __resetPublisherOrderSupport() {
   publisherOrderUnsupported = false;
+}
+
+/** Session flag: the server rejected `order` on articlesForCountry once. Never persisted. */
+let countryOrderUnsupported = false;
+
+/** Test seam. */
+function __resetCountryOrderSupport() {
+  countryOrderUnsupported = false;
 }
 
 /**
@@ -1260,31 +1319,73 @@ class ArticleService {
    * Get articles for a cluster, optionally excluding specific article IDs
    */
   /**
-   * Get a country's "top headlines" with pagination — last-24h articles
-   * across all the country's sources, sorted by largest cluster size on the
-   * server. Pass 'GLOBAL' (or omit) for all countries.
+   * Get a country's articles with pagination. Pass 'GLOBAL' (or omit) for
+   * all countries. `order` NEWEST is newest first over 48h; TOP_HEADLINES
+   * (the server default, and what the server answers without `order`) is
+   * the last 24h across the country's sources, sorted by largest cluster
+   * size.
+   *
+   * Same fallback as `getArticlesForPublisher`: a server that predates
+   * `order` rejects the ordered document with GRAPHQL_VALIDATION_FAILED (a
+   * pod whose client predates it answers NOT_ALLOWED),
+   * the argument is marked unsupported for the session, the page is asked
+   * for once with the document without it, and `orderApplied: false` tells
+   * the caller it got top headlines.
    */
   static async getArticlesForCountry(countryCode, options) {
+    const first = options?.first ?? 20;
+    const empty = {
+      articles: [],
+      pageInfo: {
+        endCursor: null,
+        hasNextPage: false,
+        pageSize: first
+      },
+      itemCursors: []
+    };
+    const base = {
+      countryCode: countryCode === 'GLOBAL' ? null : countryCode,
+      first,
+      after: options?.after
+    };
     try {
+      if (options?.order !== undefined && !countryOrderUnsupported) {
+        try {
+          const {
+            data
+          } = await _apolloClient.default.query({
+            query: GET_ARTICLES_FOR_COUNTRY_ORDERED,
+            variables: {
+              ...base,
+              order: options.order
+            },
+            fetchPolicy: 'no-cache',
+            context: {
+              expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED']
+            }
+          });
+          return {
+            ...(data?.articlesForCountry || empty),
+            orderApplied: true
+          };
+        } catch (error) {
+          // NOT_ALLOWED: a paired pod whose installed client does not list the ordered document.
+          const codes = graphQLErrorCodes(error);
+          if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) throw error;
+          countryOrderUnsupported = true;
+          _logger.default.info('[ArticleService] server has no articlesForCountry order; top headlines this session');
+        }
+      }
       const {
         data
       } = await _apolloClient.default.query({
         query: GET_ARTICLES_FOR_COUNTRY,
-        variables: {
-          countryCode: countryCode === 'GLOBAL' ? null : countryCode,
-          first: options?.first ?? 20,
-          after: options?.after
-        },
+        variables: base,
         fetchPolicy: 'no-cache'
       });
-      return data?.articlesForCountry || {
-        articles: [],
-        pageInfo: {
-          endCursor: null,
-          hasNextPage: false,
-          pageSize: options?.first ?? 20
-        },
-        itemCursors: []
+      return {
+        ...(data?.articlesForCountry || empty),
+        orderApplied: options?.order === undefined || options.order === 'TOP_HEADLINES'
       };
     } catch (error) {
       this.reportQueryError('getArticlesForCountry', error, {
