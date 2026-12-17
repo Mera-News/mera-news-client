@@ -1,0 +1,194 @@
+// One-time regeneration of fact-made topics after a topic-generation version bump. The sweep queues
+// one regenerate-mode topic_gen job per fact owing it; the real handler runs each; an old fact-made
+// topic is retired only after that fact's new topics landed; the setting is stamped once every fact
+// is done. Only the model, at the gateway edge, is faked.
+import database from '@/lib/database';
+import { addFact, getFacts } from '@/lib/database/services/fact-service';
+import { isComboPending } from '@/lib/database/services/combo-pass-service';
+import { getSetting, setSetting } from '@/lib/database/services/setting-service';
+import { recordDecline } from '@/lib/database/services/topic-decline-service';
+import { createTopics, getByFact, setWeight } from '@/lib/database/services/topic-service';
+import {
+  TOPIC_GENERATION_VERSION,
+  TOPIC_GENERATION_VERSION_KEY,
+  ensureTopicsRegenerated,
+} from '@/lib/database/services/topic-regeneration-service';
+import { trackStory } from '@/lib/database/services/tracked-story-service';
+import { handleTopicGenJob, type TopicGenPayload } from '@/lib/inference/handlers/topic-gen-handler';
+import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
+import { mockGateway, server } from '@/test/helpers';
+import { testHost } from '@/test/helpers/platform-host';
+import { installLlama } from '@/test/integration/chat/_helpers';
+import { cleanup, driveDone, jobRows, prepare } from './kit';
+
+beforeEach(async () => {
+  useMeraProtocolStore.getState().setModelState('downloaded');
+  installLlama([]);
+  await prepare();
+});
+afterEach(async () => {
+  testHost.podCommand = undefined;
+  await cleanup();
+});
+
+const reply = (text: string) => server.use(...mockGateway(() => text));
+const sweep = () => driveDone(ensureTopicsRegenerated());
+const version = () => getSetting(TOPIC_GENERATION_VERSION_KEY);
+const factVersion = async (id: string) =>
+  (await getFacts()).find((f) => f.id === id)?.metadata?.topic_gen_version as unknown;
+/** Runs every queued regenerate job through the real handler, in order. */
+async function runJobs(): Promise<void> {
+  for (const job of await jobRows('topic_gen')) {
+    await driveDone(handleTopicGenJob(job.payload as unknown as TopicGenPayload));
+  }
+}
+const state = async (factId: string) =>
+  (await getByFact(factId)).map((t) => `${t.text}|${t.provenance}|${t.status}`).sort();
+
+// Not a place fact: the core adds a "<place> news" topic to an empty answer for those, which is not a failure.
+async function oldInstallFact(statement = 'Works as a bus driver in Lisbon') {
+  const fact = await addFact(statement, undefined, { attribute: 'profession: job role and industry' }, { topicsStatus: 'done' });
+  await createTopics([
+    { factId: fact.id, text: 'Lisbon rent prices', weight: 1, provenance: 'llm' },
+    { factId: fact.id, text: 'Lisbon metro strikes', weight: 1, provenance: 'migration' },
+    { factId: fact.id, text: 'Portugal tax changes', weight: 1, provenance: 'combo' },
+    { factId: fact.id, text: 'Fado concerts', weight: 1, provenance: 'user' },
+  ]);
+  return fact;
+}
+
+describe('the sweep', () => {
+  it('a fresh install with no fact-made topics is stamped and queues nothing', async () => {
+    const fact = await addFact('Plays chess');
+    await createTopics([{ factId: fact.id, text: 'Chess openings', weight: 1, provenance: 'user' }]);
+
+    expect(await sweep()).toBe(0);
+
+    expect(await version()).toBe(String(TOPIC_GENERATION_VERSION));
+    expect(await jobRows('topic_gen')).toHaveLength(0);
+  });
+
+  it('an old install queues one regenerate job per fact and stamps nothing yet', async () => {
+    const a = await oldInstallFact();
+    const b = await oldInstallFact('Works as a tram driver in Rzeszow');
+
+    expect(await sweep()).toBe(2);
+
+    const jobs = await jobRows('topic_gen');
+    expect(jobs.map((j) => (j.payload as Record<string, unknown>).factId).sort()).toEqual([a.id, b.id].sort());
+    expect(jobs.every((j) => (j.payload as Record<string, unknown>).mode === 'regenerate')).toBe(true);
+    expect(await version()).toBeNull();
+    // A second sweep while the jobs wait queues no duplicates.
+    expect(await sweep()).toBe(0);
+  });
+
+  it('does nothing while paired with a pod', async () => {
+    await oldInstallFact();
+    testHost.podCommand = jest.fn();
+
+    expect(await sweep()).toBe(0);
+
+    expect(await jobRows('topic_gen')).toHaveLength(0);
+    expect(await version()).toBeNull();
+  });
+
+  it('does nothing once the version is stamped', async () => {
+    await oldInstallFact();
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    expect(await sweep()).toBe(0);
+    expect(await jobRows('topic_gen')).toHaveLength(0);
+  });
+});
+
+describe('a regenerate run', () => {
+  it('mints the new topics, retires the old fact-made ones, keeps the reader\'s own and declines, then stamps', async () => {
+    const fact = await oldInstallFact();
+    await recordDecline('Lisbon football', null);
+    await sweep();
+    reply('["Portugal cost of living", "Lisbon rent prices", "Lisbon football"]');
+
+    await runJobs();
+
+    expect(await state(fact.id)).toEqual([
+      'Fado concerts|user|active',
+      'Lisbon metro strikes|migration|retired',
+      'Lisbon rent prices|llm|active',
+      'Portugal cost of living|llm|active',
+      'Portugal tax changes|combo|active', // the combo pass owns this one
+    ]);
+    expect(await factVersion(fact.id)).toBe(TOPIC_GENERATION_VERSION);
+    expect(await version()).toBe(String(TOPIC_GENERATION_VERSION));
+    expect((await jobRows('topic_combo')).length > 0 || (await isComboPending())).toBe(true);
+  });
+
+  it('keeps every old topic and stamps nothing when the model throws or answers empty, and the next sweep retries', async () => {
+    const fact = await oldInstallFact();
+    const before = await state(fact.id);
+    await sweep();
+
+    server.use(...mockGateway(() => { throw new Error('boom'); }));
+    await runJobs();
+    expect(await state(fact.id)).toEqual(before);
+    expect(await factVersion(fact.id)).toBeUndefined();
+    expect(await version()).toBeNull();
+
+    reply('[]');
+    await runJobs();
+    expect(await state(fact.id)).toEqual(before);
+    expect(await version()).toBeNull();
+
+    // The queue drops a finished job; the next launch queues the fact again.
+    await driveDone(
+      database.write(async () => {
+        for (const job of await database.get('inference_jobs').query().fetch()) await job.destroyPermanently();
+      }),
+    );
+    expect(await sweep()).toBe(1);
+  });
+
+  it('rotates only the facts that succeeded, and stamps once the other one does', async () => {
+    const a = await oldInstallFact();
+    const b = await oldInstallFact('Works as a tram driver in Rzeszow');
+    await sweep();
+    const jobs = await jobRows('topic_gen');
+    const jobA = jobs.find((j) => (j.payload as Record<string, unknown>).factId === a.id)!;
+    const jobB = jobs.find((j) => (j.payload as Record<string, unknown>).factId === b.id)!;
+
+    reply('["Portugal cost of living"]');
+    await driveDone(handleTopicGenJob(jobA.payload as unknown as TopicGenPayload));
+    reply('[]');
+    await driveDone(handleTopicGenJob(jobB.payload as unknown as TopicGenPayload));
+
+    expect(await state(a.id)).toContain('Lisbon rent prices|llm|retired');
+    expect(await state(b.id)).toContain('Lisbon rent prices|llm|active');
+    expect(await version()).toBeNull();
+
+    reply('["Poland energy prices"]');
+    await driveDone(handleTopicGenJob(jobB.payload as unknown as TopicGenPayload));
+    expect(await state(b.id)).toContain('Lisbon rent prices|llm|retired');
+    expect(await version()).toBe(String(TOPIC_GENERATION_VERSION));
+  });
+
+  it('never retires a topic a followed story points at, a suppressed row or a negative-weight row', async () => {
+    const fact = await oldInstallFact();
+    const [followed, , negative] = await createTopics([
+      { factId: fact.id, text: 'Lisbon followed story', weight: 1, provenance: 'llm' },
+      { factId: fact.id, text: 'Lisbon suppressed', weight: 1, provenance: 'llm', status: 'suppressed' },
+      { factId: fact.id, text: 'Lisbon muted', weight: 1, provenance: 'llm' },
+    ]);
+    await setWeight(negative.id, -0.5);
+    await driveDone(
+      trackStory({ articleId: '', title: 'Lisbon followed story', originSurface: 'feed', topicId: followed.id, topicText: followed.text }),
+    );
+    await sweep();
+    reply('["Portugal cost of living"]');
+
+    await runJobs();
+
+    const rows = await state(fact.id);
+    expect(rows).toContain('Lisbon followed story|llm|active');
+    expect(rows).toContain('Lisbon suppressed|llm|suppressed');
+    expect(rows).toContain('Lisbon muted|llm|active');
+    expect(rows).toContain('Lisbon rent prices|llm|retired');
+  });
+});

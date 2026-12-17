@@ -131,6 +131,8 @@ export const BACKUP_SETTING_KEYS: readonly string[] = [
   'feed_show',
   'feed_algo',
   'saved_group_by',
+  // Says which topic-generation version made the restored topics; travels with them.
+  'topic_generation_version',
 ];
 
 /**

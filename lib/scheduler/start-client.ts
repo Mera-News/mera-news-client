@@ -33,6 +33,12 @@ export function startClient({ afterHydrate }: { afterHydrate?: () => void } = {}
         const { ensureEnglishStoryLabels } =
           require('@/lib/tracking/track-actions') as typeof import('@/lib/tracking/track-actions');
         void ensureEnglishStoryLabels();
+
+        // Once per topic-generation version: fact-made topics are rebuilt after an update that changed
+        // how they are made (skipped on a paired phone).
+        const { ensureTopicsRegenerated } =
+          require('@/lib/database/services/topic-regeneration-service') as typeof import('@/lib/database/services/topic-regeneration-service');
+        void ensureTopicsRegenerated();
       })
       .catch((error) =>
         logger.captureException(error, {

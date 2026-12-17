@@ -7,6 +7,10 @@ import { enqueueJob } from '../../database/services/inference-job-service';
 import { generateTopicsForFact } from '../../mera-protocol/topic-generation-service';
 import { useFloatingChatStore } from '../../stores/floating-chat-store';
 import { getByFact, normalizeTopicText } from '../../database/services/topic-service';
+import {
+  maybeFinishTopicRegeneration,
+  retireReplacedFactTopics,
+} from '../../database/services/topic-regeneration-service';
 import { getAllDeclinedNormalizedTexts } from '../../database/services/topic-decline-service';
 import {
   completeTopicGeneration,
@@ -30,8 +34,10 @@ export interface TopicGenPayload {
   factId: string;
   factStatement: string;
   useCloud?: boolean;
-  /** 'append' merges results into existing topics; default replaces them. */
-  mode?: 'replace' | 'append';
+  /** 'append' merges results into existing topics; default replaces them. 'regenerate' is the
+   *  one-time rebuild of a fact's fact-made topics (topic-regeneration-service): the old ones
+   *  are retired only after the new ones landed, and a failure changes nothing. */
+  mode?: 'replace' | 'append' | 'regenerate';
   totalCount?: number;
   /**
    * LEGACY. Still read so a job enqueued by an older bundle drains correctly,
@@ -77,6 +83,8 @@ export interface TopicGenResult {
  */
 async function readExclusionsNow(factId: string): Promise<{
   ownTopics: string[];
+  /** The own topics a regenerate run keeps: everything the fact owns that is not fact-made. */
+  keptTopics: string[];
   /** Any row at all, of any status: "empty" means none. A failed read says yes,
    *  so a bad read can never put a fact on the road to removal. */
   hasAnyTopics: boolean;
@@ -86,17 +94,20 @@ async function readExclusionsNow(factId: string): Promise<{
     logger.warn('[topic-gen] own-topic read failed', { factId, error: String(err) });
     return null;
   });
-  const ownTopics = (rows ?? [])
+  const own = (rows ?? [])
     // NOT combo rows: they name OTHER facts' subjects, and an
     // isolated call shown them drifts onto those subjects.
-    .filter((r) => r.status === 'active' && r.provenance !== 'combo')
+    .filter((r) => r.status === 'active' && r.provenance !== 'combo');
+  const ownTopics = own.map((r) => r.text).filter(Boolean);
+  const keptTopics = own
+    .filter((r) => r.provenance !== 'llm' && r.provenance !== 'migration')
     .map((r) => r.text)
     .filter(Boolean);
   const declined = await getAllDeclinedNormalizedTexts().catch((err: unknown) => {
     logger.warn('[topic-gen] declined-topic read failed', { factId, error: String(err) });
     return new Set<string>();
   });
-  return { ownTopics, hasAnyTopics: rows === null || rows.length > 0, declined };
+  return { ownTopics, keptTopics, hasAnyTopics: rows === null || rows.length > 0, declined };
 }
 
 /** What a run may still mint: never a declined text and never one the fact
@@ -240,13 +251,39 @@ export async function handleTopicGenJob(payload: TopicGenPayload): Promise<Topic
   }
 }
 
+/**
+ * A regenerate run's answer. Mint what is new, then retire the fact's old fact-made topics the answer
+ * did not keep and stamp the fact, in one write. An answer with nothing usable changes nothing, so the
+ * next launch retries this fact. Returning an old topic again keeps it.
+ */
+async function finishRegenerate(
+  factId: string,
+  generated: string[],
+  ownTopics: string[],
+  declined: Set<string>,
+): Promise<TopicGenResult> {
+  const wanted = freshTopics(generated, [], declined);
+  if (wanted.length === 0) return { topics: [], outcome: 'nothing-new' };
+  const fresh = freshTopics(wanted, ownTopics, declined);
+  if (fresh.length > 0) await completeTopicGeneration(factId, fresh);
+  const retired = await retireReplacedFactTopics(factId, new Set(wanted.map(normalizeTopicText)));
+  logger.info('[topic-gen] regenerated', { factId, minted: fresh.length, retired });
+  useFloatingChatStore.getState().notifyFactMutation();
+  if (fresh.length > 0) followWithFeedSync();
+  await maybeFinishTopicRegeneration();
+  return { topics: fresh, outcome: fresh.length > 0 ? 'added' : 'nothing-new' };
+}
+
 async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
   const allFacts = await getFacts();
   const fact = allFacts.find((f) => f.id === payload.factId);
   // Deleted before its job ran: nothing to generate for and nothing to settle.
   if (!fact) return { topics: [], outcome: 'nothing-new' };
-  const { ownTopics, hasAnyTopics, declined } = await readExclusionsNow(payload.factId);
+  const { ownTopics, keptTopics, hasAnyTopics, declined } = await readExclusionsNow(payload.factId);
   const append = payload.mode === 'append';
+  const regenerate = payload.mode === 'regenerate';
+  // A regenerate run is not vetoed by its own old fact-made topics: it writes a fresh set.
+  const vetoTopics = regenerate ? keptTopics : ownTopics;
   const background = payload.background === true;
 
   let generated: string[];
@@ -254,7 +291,7 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
   try {
     // A job queued in cloud mode runs the on-device branch if the mode has since changed.
     if (payload.useCloud && !(await isOnDeviceMode())) {
-      const run = await runSkillGuided(payload, fact, ownTopics, declined);
+      const run = await runSkillGuided(payload, fact, vetoTopics, declined);
       generated = run.topics;
       dropped = run.dropped;
     } else {
@@ -268,7 +305,7 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
         otherFacts: [],
         useCloud: false,
         totalCount: payload.totalCount,
-        excludeTopics: [...ownTopics, ...declined],
+        excludeTopics: [...vetoTopics, ...declined],
       });
     }
   } catch (err: unknown) {
@@ -295,7 +332,7 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
       });
       await failTopicGeneration(payload.factId, message);
     }
-    if (background && isUnreadableAnswer(err)) await noteUnreadableLadder(payload.factId);
+    if (background && !regenerate && isUnreadableAnswer(err)) await noteUnreadableLadder(payload.factId);
     return { topics: [], outcome: 'error' };
   }
 
@@ -308,6 +345,8 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
     }
     return { topics: [], outcome: 'nothing-new' };
   }
+
+  if (regenerate) return finishRegenerate(payload.factId, generated, ownTopics, declined);
 
   const topics = freshTopics(generated, ownTopics, declined);
   // Counts only: a debug line is a breadcrumb in development builds and on anyone's console.

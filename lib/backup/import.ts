@@ -239,6 +239,7 @@ async function restore(options: ImportOptions): Promise<ImportResult> {
   const perTable: Record<string, number> = {};
   const droppedColumns: Record<string, Set<string>> = {};
   const refusedSettingKeys: string[] = [];
+  let sawTopicVersion = false;
   let rowsRestored = 0;
 
   // AUTHENTICATE BEFORE CLEARING ANYTHING. `openBlob` parses the header, which
@@ -326,6 +327,7 @@ async function restore(options: ImportOptions): Promise<ImportResult> {
         }
         // `id` is deliberately not carried: the upsert matches on `key` and an
         // existing row keeps its own id.
+        if (settingKey === 'topic_generation_version' && parsed.value != null) sawTopicVersion = true;
         pending.push({ key: settingKey, value: parsed.value });
       } else {
         // Only the tables a restore replaces. A table this build lacks is in skippedTables; one the
@@ -397,6 +399,11 @@ async function restore(options: ImportOptions): Promise<ImportResult> {
 
     await flush();
     endSection();
+    // Settings are upserted and never deleted, so a blob from before the version row existed would keep
+    // this device's current stamp over old topics and nothing would regenerate.
+    if ((perTable.topics ?? 0) > 0 && !sawTopicVersion) {
+      await sink.upsertSettings([{ key: 'topic_generation_version', value: '1' }]);
+    }
     await sink.finishRestore();
   } catch (err) {
     await sink.abortRestore();

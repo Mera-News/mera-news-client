@@ -1,8 +1,9 @@
-import { FORBIDDEN_SETTING_KEYS } from '@/lib/backup/allowlist';
+import { BACKUP_SETTING_KEYS, FORBIDDEN_SETTING_KEYS } from '@/lib/backup/allowlist';
 import appSchema from '@/lib/database/schema';
 import {
   MARK_TABLES,
   PHONE_ONLY_TABLES,
+  PAIRING_KEEP_SETTING_KEYS,
   PHONE_WINS_SETTING_KEYS,
   POD_OWNED_SETTING_KEYS,
   SHARED_SETTING_KEYS,
@@ -53,6 +54,12 @@ describe('sync tables', () => {
     expect(isSyncSettingKey('feed_card_state_v1')).toBe(true);
     expect(isAppliedSettingKey('feed_card_state_v1')).toBe(false);
     expect(isAppliedSettingKey('feed_metadata')).toBe(true);
+  });
+
+  it('keeps the topic generation version device-local: backed up, never synced or kept through pairing', () => {
+    expect(isSyncSettingKey('topic_generation_version')).toBe(false);
+    expect(PAIRING_KEEP_SETTING_KEYS).not.toContain('topic_generation_version');
+    expect(BACKUP_SETTING_KEYS).toContain('topic_generation_version');
   });
 
   it('does not count a card state mark as a change to any table', () => {

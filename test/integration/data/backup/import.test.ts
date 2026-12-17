@@ -260,6 +260,27 @@ describe('settings are upserted by key, never cleared, and re-filtered on the wa
     await importInto(blob);
     expect(await getSetting('headline_depth:FR')).toBe('2');
   });
+
+  it('marks restored topics as made by version 1 when the blob has no topic-generation row', async () => {
+    await seedDevice();
+    const { blob } = await exportDevice();
+    await setSetting('topic_generation_version', '2');
+
+    await importInto(blob);
+
+    expect(await getSetting('topic_generation_version')).toBe('1');
+  });
+
+  it('keeps the version the blob carries', async () => {
+    await seedDevice();
+    await setSetting('topic_generation_version', '2');
+    const { blob } = await exportDevice();
+    await setSetting('topic_generation_version', '1');
+
+    await importInto(blob);
+
+    expect(await getSetting('topic_generation_version')).toBe('2');
+  });
 });
 
 describe('a restore replaces the persona, whatever the blob declares', () => {
