@@ -7,6 +7,8 @@ import { commitFactCard, factCardPlan, readReplaceTarget } from '@/lib/chat-sess
 import { getFacts } from '@/lib/database/services/fact-service';
 import { runGeoDerivationSweep } from '@/lib/database/services/geo-derivation-service';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
+import database from '@/lib/database';
+import { useAppLanguageStore } from '@/lib/stores/app-language-store';
 import { CANONICAL_LOCATION_KEY } from '@/lib/mera-harness/core/combined-fact';
 import {
   confirmOnboardingFact,
@@ -105,6 +107,19 @@ describe('follow', () => {
     );
     expect((await counts()).follows).toBe(1);
     expect((await slots()).follow1).not.toBe(first);
+  });
+});
+
+describe('follow label language', () => {
+  it('stamps the follow with the app language', async () => {
+    useAppLanguageStore.setState({ appLanguage: 'de' });
+    try {
+      await pickOnboardingFollow('follow1', { label: 'Krieg in der Ukraine', search: 'War in Ukraine' }, undefined);
+    } finally {
+      useAppLanguageStore.setState({ appLanguage: 'en' });
+    }
+    const rows = await database.get('tracked_stories').query().fetch();
+    expect(rows.map((r) => (r as unknown as { labelLanguage: string | null }).labelLanguage)).toEqual(['de']);
   });
 });
 
