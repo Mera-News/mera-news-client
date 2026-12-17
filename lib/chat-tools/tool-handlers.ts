@@ -4,7 +4,7 @@
 import {
   deleteFact,
   getFacts,
-  updateFact,
+  patchMetadata,
 } from '../database/services/fact-service';
 import { getSetting } from '../database/services/setting-service';
 import { AccountService } from '../account-service';
@@ -284,8 +284,7 @@ async function readFactMetadata(factId: string): Promise<Record<string, string[]
 async function clearTopicGenError(factId: string): Promise<void> {
   const metadata = await readFactMetadata(factId);
   if (!metadata.topicGenError) return;
-  const { topicGenError: _dropped, ...rest } = metadata;
-  await updateFact(factId, { metadata: rest });
+  await patchMetadata(factId, { topicGenError: undefined });
   useFloatingChatStore.getState().notifyFactMutation();
 }
 

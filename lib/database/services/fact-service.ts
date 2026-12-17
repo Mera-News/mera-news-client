@@ -21,6 +21,7 @@ import {
   type PlacesBy,
 } from '../../news-harness/persona-management/fact-places';
 import { command } from '../../sync/command';
+import { DEFAULT_HARNESS_CONFIG } from '../../news-harness/core/config';
 
 const factsCollection = database.get<FactModel>('facts');
 
@@ -905,6 +906,29 @@ export async function setFactNewsStopped(factId: string, stopped: boolean): Prom
 
 export function isNewsStopped(fact: { metadata?: Record<string, unknown> | null }): boolean {
   return fact.metadata?.news_stopped === true;
+}
+
+export type FactFeedLevel = 'low' | 'medium' | 'high';
+
+/** The lowest relevance band a fact's stories show at in the Feed. */
+export const FEED_LEVEL_FLOOR: Record<FactFeedLevel, number> = {
+  low: 0,
+  medium: DEFAULT_HARNESS_CONFIG.articlePipeline.mediumPriorityCutoff,
+  high: DEFAULT_HARNESS_CONFIG.articlePipeline.highPriorityCutoff,
+};
+
+/** Absent or unknown reads as low. */
+export function factFeedLevel(metadata: Record<string, unknown> | null | undefined): FactFeedLevel {
+  const v = metadata?.feed_level;
+  return v === 'medium' || v === 'high' ? v : 'low';
+}
+
+/** Low removes the key, so a fact never written reads the same as one set back to low. */
+export async function setFactFeedLevel(factId: string, level: FactFeedLevel): Promise<void> {
+  await patchMetadata(factId, { feed_level: level === 'low' ? undefined : level });
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { requestSuggestionsRefresh } = require('../../services/SuggestionSyncService') as typeof import('../../services/SuggestionSyncService');
+  void requestSuggestionsRefresh();
 }
 
 /** Retire the fact's active non-tracked topics (one logged, undoable retire_topic row each), then flag the fact. */

@@ -94,4 +94,23 @@ describe('remove_topics', () => {
     ]);
     expect((await factService.getFacts())[0].metadata).toEqual({ topics: ['keep'] });
   });
+
+  it('keeps a feed level set while the retires ran', async () => {
+    const fact = await factService.addFact('s', { topics: ['alpha', 'beta'] });
+    const w = { weight: 0.5, status: 'active' as const, provenance: 'llm' as const };
+    await createTopics([
+      { factId: fact.id, text: 'alpha', ...w },
+      { factId: fact.id, text: 'beta', ...w },
+    ]);
+    jest.restoreAllMocks(); // the case above leaves its spy on the executor
+    const real = executor.applyPersonaAction;
+    jest.spyOn(executor, 'applyPersonaAction').mockImplementation(async (a, source) => {
+      await factService.patchMetadata(fact.id, { feed_level: 'high' });
+      return real(a, source);
+    });
+
+    await executeProposalActions([{ type: 'remove_topics', fact_id: fact.id, topics: ['alpha'] }]);
+
+    expect((await factService.getFacts())[0].metadata).toEqual({ topics: ['beta'], feed_level: 'high' });
+  });
 });

@@ -7,6 +7,7 @@ import {
   deleteFact,
   getFacts,
   setFactPlaces,
+  patchMetadata,
   updateFact,
 } from '../database/services/fact-service';
 import type { Fact } from '../mera-protocol-toolkit/types';
@@ -228,9 +229,7 @@ export async function executeProposalActions(
           }
           applied = before + 1; // once per action, however many rows retired
           const next = (fact.metadata?.topics ?? []).filter((t) => !remove.has(normalizeTopicText(t)));
-          await updateFact(action.fact_id, {
-            metadata: { ...(fact.metadata ?? {}), topics: next },
-          });
+          await patchMetadata(action.fact_id, { topics: next });
           break;
         }
         case 'submit_feature_request': {
