@@ -18,11 +18,11 @@ import type {
   PendingProposalView,
   Place,
 } from '@/lib/mera-harness';
-import { isCombinedOriginFact, isLocationKey, isRelationalStatement, loadSkill, ownAiServiceSkill, skillIds } from '@/lib/mera-harness';
+import { isCombinedOriginFact, isLocationKey, isRelationalStatement, loadSkill, skillIds } from '@/lib/mera-harness';
 import countries from 'i18n-iso-countries';
 import { findSimilarFacts } from '../database/services/fact-similarity-service';
 import { PLACE_CANDIDATE_LIMIT, lookupPlace, searchPlaces } from '../place-service';
-import { chatGoesToOwnAiService, cloudChatStream, usesGateway, type WireMessage } from '../llm/cloudComplete';
+import { cloudChatStream, usesGateway, type WireMessage } from '../llm/cloudComplete';
 import { REQUIRED_TOOL_REASK } from '@/lib/harnesses/text-tool-protocol';
 import { stepKindForTool, type PhaseSignal } from '@/lib/services/chat-phase';
 import type { LiveTool } from '@/lib/llm/chat-phase-store';
@@ -608,10 +608,7 @@ export function makeAgentDeps(
       }
     },
     tools: stop ? haltable(tools, stop) : tools,
-    loadSkill: (id) => {
-      const body = loadSkill(id);
-      return body !== null && chatGoesToOwnAiService() ? ownAiServiceSkill(id, body) : body;
-    },
+    loadSkill,
     skillIds,
     now: () => Date.now(),
   };
