@@ -23,15 +23,15 @@ from, that they are an expat in their current country, and where they live. They
 different days, and a move must never rewrite an origin.
 
 ## What to offer
-- The origin: "From India", or the region when they said it ("From Kerala, India").
+- The origin: "From Vietnam", or the region when they said it ("From Da Nang, Vietnam").
   `questionnaire_attribute` is exactly `background: country of origin`.
 - The expat status, when they live in a different country from their origin (said in the turn or
-  in Known Facts): "Expat in The Netherlands", naming the COUNTRY only.
+  in Known Facts): "Expat in Germany", naming the COUNTRY only.
   `questionnaire_attribute` is exactly `background: expat in country of residence`.
 - The current city, only when the turn names it: written and looked up exactly as the residence
   guideline says, under `location: neighborhood/area, city, and country (preserve specifics)`.
 
-Never write two of these into one statement ("Expat from India living in Amsterdam"). Never offer
+Never write two of these into one statement ("Expat from Vietnam living in Hamburg"). Never offer
 "Expatriate" or "Lives outside country of origin": it names no country and retrieves nothing.
 
 ## Both lookups in one leg

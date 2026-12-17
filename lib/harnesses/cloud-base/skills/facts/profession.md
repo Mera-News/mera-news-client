@@ -44,7 +44,7 @@ The exception is an employer whose name contains a place, which is the employer'
 exactly as they said it.
 
 ## Split, and infer the obvious sibling
-- SPLIT what is two things. "software engineer and expat from India" is a profession element and an
+- SPLIT what is two things. "software engineer and expat from Vietnam" is a profession element and an
   identity element. Offer the profession one here and let the identity element carry its own
   attribute key.
 - INFER the obvious sibling as a SECOND element, never by rewriting the first. "Works at Google"

@@ -10,20 +10,21 @@ when:
 outputs:
   - "a JSON array of 2-to-5-word topic strings, 10 to 20 of them, nothing before or after it"
   - "one topic per rung the fact names, FIRST in the array, in rung order, before anything else"
-  - "one SAFETY topic at the place the user actually lives, always"
+  - "one SAFETY topic at the city the user lives in, always"
   - "[] when the fact names no place to ladder"
 examples:
   - "Alfama neighbourhood news"
   - "Lisbon news"
   - "Portugal tax changes"
   - "EU migration policy"
-  - "Alfama shootings stabbings incidents"
+  - "Lisbon shootings stabbings incidents"
   - "Lisbon housing rules"
   - "Lisbon metro disruptions"
   - "Portugal energy prices"
   - "Bank of Portugal interest rates"
   - "Portugal flu season"
   - "Portugal cyberattacks"
+  - "Portugal terror threat level"
   - "Portugal rail strikes"
 ---
 
@@ -72,9 +73,9 @@ topic each, and merge neighbours:
 - Travel and transport disruption: rail, airports, strikes.
 
 ## The city rung: a few topics only
-Housing, local government, transport disruption, and ONE safety topic at the place the user
-actually lives: the neighbourhood rung when the fact names one, the city rung otherwise. Phrase
-safety as the beat, "Alfama shootings stabbings incidents", never at the country rung, which
+Housing, local government, transport disruption, and ONE safety topic at the city rung: the city the user
+lives in, never the neighbourhood, which retrieves almost nothing. Phrase
+safety as the beat, "Lisbon shootings stabbings incidents", never at the country rung, which
 retrieves national crime statistics nobody lives inside, and never as a worry: "Is Alfama
 dangerous" fetches the worst article on the page. One safety topic, two at most.
 
@@ -100,7 +101,7 @@ city beats and the one safety topic. "Portugal healthcare reform" is excluded, s
 topic repeats it.
 
 ```json
-["Alfama neighbourhood news", "Lisbon news", "Portugal tax changes", "EU migration policy", "Portugal energy prices", "Bank of Portugal interest rates", "Portugal flu season", "Portugal cyberattacks", "Portugal rail strikes", "Lisbon housing rules", "Lisbon metro disruptions", "Alfama shootings stabbings incidents"]
+["Alfama neighbourhood news", "Lisbon news", "Portugal tax changes", "EU migration policy", "Portugal energy prices", "Bank of Portugal interest rates", "Portugal flu season", "Portugal cyberattacks", "Portugal terror threat level", "Portugal rail strikes", "Lisbon housing rules", "Lisbon metro disruptions", "Lisbon shootings stabbings incidents"]
 ```
 
 Twelve, with room under twenty for more.

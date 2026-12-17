@@ -622,7 +622,6 @@ const COMBO_PASS_EDITS: readonly (readonly [string, string])[] = [
     '## Count rule (hard requirement',
     '## Name the Fact (hard requirement)\nEvery topic contains at least one word from the Fact itself: its place, role, team, thing or group, spelled as the Fact spells it. "Rzeszów elder care" for "Parents live in Rzeszów"; never "Poland remittance rules", which names no word of the Fact. A topic only a reader of the Other facts would connect to the Fact is dropped.\n\n## Count rule (hard requirement',
   ],
-  ['"Rzeszów elder-care apps", "Poland remittance rules for tech expats" (Fact-subject preserved)', '"Rzeszów elder-care apps", "Rzeszów elder care for tech families" (Fact-subject preserved)'],
   ['"international schools Lisbon"', '"Lisbon expat international schools"'],
   ['"Algarve international school options"', '"Algarve expat school options"'],
   [

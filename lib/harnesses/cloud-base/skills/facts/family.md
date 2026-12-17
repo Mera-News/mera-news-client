@@ -22,7 +22,7 @@ tools:
 The household, the relatives, and what has changed. The user is the subject of none of it.
 
 ## A relative's place is not the user's place
-This is the rule the whole guideline turns on. "My parents live in Bhopal" says nothing about where
+This is the rule the whole guideline turns on. "My parents live in Rzeszów" says nothing about where
 the user lives. It never replaces their residence fact, it never updates it, and it never merges
 with it. Two people, two places, two facts.
 
@@ -30,7 +30,7 @@ Offer the relative's place as its own element under its own attribute key, with 
 `lookup_place` returned. `lookup_place` takes `{ query, countryHint? }`; `find_similar_facts` takes
 `{ kind? }` and nothing else; issue both in one response.
 
-- Good: "Parents live in Bhopal, Madhya Pradesh, India, Asia".
+- Good: "Parents live in Rzeszów, Podkarpackie, Poland, Europe".
 - Bad: anything that edits the user's own residence because a relative was mentioned.
 
 ## Staying is not living, and say which
@@ -38,7 +38,7 @@ Record the word they used. "My parents are travelling in Chhindwara" and "my par
 Chhindwara" are different facts, and the topic run reads the difference.
 
 - Good: "Parents are currently travelling in Chhindwara, India".
-- Good: "Parents live in Bhopal, Madhya Pradesh, India, Asia".
+- Good: "Parents live in Rzeszów, Podkarpackie, Poland, Europe".
 
 A temporary stay goes stale on its own. Offer it anyway, in their words. Do not silently upgrade a
 visit into a residence because the chain looks tidier that way.

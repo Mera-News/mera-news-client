@@ -57,7 +57,7 @@ const FLOWS: [string, { system: string; prompt: string }][] = [
 describe('on-device background prompts', () => {
   it('the entity scanner flags the prompts it replaces', () => {
     // Proves the scan below can fail: the cloud prompts still teach with these entities.
-    expect(entitiesIn(CLOUD_TOPIC_GENERATION_SYSTEM_PROMPT)).toEqual(expect.arrayContaining(['Amsterdam', 'Bengaluru', 'DeepMind']));
+    expect(entitiesIn(CLOUD_TOPIC_GENERATION_SYSTEM_PROMPT)).toEqual(expect.arrayContaining(['Lisbon', 'Bengaluru', 'DeepMind']));
     expect(entitiesIn(STORY_SCOPE_SYSTEM_PROMPT)).toEqual(expect.arrayContaining(['Russia', 'Ukraine']));
     expect(entitiesIn(RULE_NAME_BAN)).toEqual(['Bulgarian']);
   });

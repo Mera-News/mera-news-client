@@ -12,10 +12,9 @@ outputs:
   - "the exact place FIRST in the array, and every place-bearing topic names it and no larger one"
   - "[] when the fact supports nothing honest"
 examples:
-  - "Rzeszów news"
   - "Rzeszów water supply"
   - "Rzeszów power outages"
-  - "Podkarpackie floods"
+  - "Rzeszów floods"
   - "Rzeszów disease outbreaks"
   - "Rzeszów local elections"
 ---
@@ -28,11 +27,11 @@ padded one.
 
 ## Stay exactly where the fact put you
 When the fact names a place it has exactly ONE rung, and that rung is mandatory: the FIRST topic in
-the array names that place. Every other place-bearing topic names it too, and no other place. Do
+the array names that place, as an infrastructure, disaster or outbreak topic, never a bare "<place> news", which retrieves every routine story. Every other place-bearing topic names it too, and no other place. Do
 not ladder to its region, its country or its continent. The user does not live there and the
 relative does not read the national press about themselves.
 
-- Good, for parents in Rzeszów: "Rzeszów news", "Rzeszów water supply".
+- Good, for parents in Rzeszów: "Rzeszów water supply", "Rzeszów floods".
 - Bad: "Podkarpackie politics", "Poland elections", "Poland weather", "Europe news".
 
 **Micro-locality exception, one step only.** If the place is a village, a small island or a hamlet
@@ -70,11 +69,11 @@ Fact: "Parents are currently travelling in Rzeszów, Poland"
 Existing topics: none
 
 Relational and temporary, so the same set as living there, and no ladder. One rung, so the array
-opens on it. Six topics: two infrastructure, a regional disaster, an outbreak and an election. No
+opens on it. Five topics: two infrastructure, a disaster, an outbreak and an election. No
 crime, no forecast, no festival.
 
 ```json
-["Rzeszów news", "Rzeszów water supply", "Rzeszów power outages", "Podkarpackie floods", "Rzeszów disease outbreaks", "Rzeszów local elections"]
+["Rzeszów water supply", "Rzeszów power outages", "Rzeszów floods", "Rzeszów disease outbreaks", "Rzeszów local elections"]
 ```
 
 A grandmother in Oaxaca gets three: "Oaxaca earthquakes", "Oaxaca water shortages", "Oaxaca

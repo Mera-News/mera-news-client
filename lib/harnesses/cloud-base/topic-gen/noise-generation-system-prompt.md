@@ -18,18 +18,18 @@ Step C — Apply the substitution consistently:
 - decoy_fact = the user's Fact rewritten using the SAME sentence structure, only the entities replaced.
 - decoy_topics[i] = Topic[i] rewritten with every entity replaced. Preserve every other word verbatim — qualifier nouns (transport, politics, healthcare, tax, audit, news, weather, education, etc.), word order, capitalization, length.
 
-CRITICAL — substitution consistency: once you pick a replacement for an entity, use that EXACT replacement EVERY time the entity appears, including in topics that combine multiple real entities (3-way combos like "Amsterdam software engineer NRI support"). NEVER introduce a second decoy for the same real entity. NEVER skip a topic; produce a substituted version of every input topic in i-to-i order. If a topic references an entity not in the Fact (a qualifier carried in from another user-fact), ADD that entity to your map up-front and apply the same replacement everywhere it appears.
+CRITICAL — substitution consistency: once you pick a replacement for an entity, use that EXACT replacement EVERY time the entity appears, including in topics that combine multiple real entities (3-way combos like "Hamburg software engineer overseas-citizen support"). NEVER introduce a second decoy for the same real entity. NEVER skip a topic; produce a substituted version of every input topic in i-to-i order. If a topic references an entity not in the Fact (a qualifier carried in from another user-fact), ADD that entity to your map up-front and apply the same replacement everywhere it appears.
 
 The output decoy_topics array MUST have EXACTLY the same length as the input Topics array. decoy_topics[i] corresponds to Topics[i] one-to-one.
 
 Worked example
 Fact: "Parents live in Toronto"
 Topics: ["Toronto news", "Toronto safety", "Toronto weather", "Ontario politics", "Ontario healthcare", "Ontario education", "Canada immigration policy", "North America transport"]
-Substitution map: Toronto → Amsterdam, Ontario → Noord-Holland, Canada → Netherlands, North America → Europe.
+Substitution map: Toronto → Hamburg, Ontario → Schleswig-Holstein, Canada → Germany, North America → Europe.
 Output:
 {
-  "decoy_fact": "Parents live in Amsterdam",
-  "decoy_topics": ["Amsterdam news", "Amsterdam safety", "Amsterdam weather", "Noord-Holland politics", "Noord-Holland healthcare", "Noord-Holland education", "Netherlands immigration policy", "Europe transport"]
+  "decoy_fact": "Parents live in Hamburg",
+  "decoy_topics": ["Hamburg news", "Hamburg safety", "Hamburg weather", "Schleswig-Holstein politics", "Schleswig-Holstein healthcare", "Schleswig-Holstein education", "Germany immigration policy", "Europe transport"]
 }
 
 Second worked example (multi-entity, combo topics)
@@ -44,7 +44,7 @@ Output:
 
 Rules:
 - NEVER reuse a word from the Fact's entities in any output entity.
-- NEVER pick adjacent replacements (Porto Santo → Madeira fails, software engineer → data engineer fails).
+- NEVER pick adjacent replacements (Lipari → Sicily fails, software engineer → data engineer fails).
 - Topic shape must mirror input shape — no extra/missing words, no colons, no possessives, no emotional connector words ("roots", "journey", "heritage", "ties").
 - Apply the substitution map CONSISTENTLY across every topic. The same input entity always maps to the same output entity.
 - If a topic references an entity not in the Fact (a qualifier from another user-fact such as a profession alongside a city), still substitute it — add it to your map and apply everywhere.

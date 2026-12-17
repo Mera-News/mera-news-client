@@ -12,9 +12,9 @@ outputs:
   - "at least one topic from the diaspora shapes"
   - "origin rung, host rung, then the host bloc rung FIRST in the array when the fact carries both"
 examples:
+  - "Kenyan diaspora remittances"
   - "Kenya EU trade deal"
   - "Kenya Portugal flights"
-  - "Kenyan diaspora remittances"
   - "Kenya passport consular services"
   - "Kenya dual citizenship"
   - "Kenya diaspora voting"
@@ -83,10 +83,10 @@ Existing topics: none
 
 Origin and residence in one fact. The first three topics are the rungs in order: origin, host,
 then the host's bloc. The rest is trade, mobility and the merged consular topics, with the host
-side held to one. 
+side held to one.
 
 ```json
-["Kenya EU trade deal", "Portugal immigration rules", "EU migration policy", "Kenya Portugal flights", "Kenyan diaspora remittances", "Kenya passport consular services", "Kenya dual citizenship", "Kenya diaspora voting"]
+["Kenyan diaspora remittances", "Portugal immigration rules", "EU migration policy", "Kenya EU trade deal", "Kenya Portugal flights", "Kenya passport consular services", "Kenya dual citizenship", "Kenya diaspora voting"]
 ```
 
 Eight, inside the 6 to 12 band.

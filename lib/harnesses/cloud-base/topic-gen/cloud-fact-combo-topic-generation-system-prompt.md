@@ -7,7 +7,7 @@ Generate news search topics that combine the Fact with one or more Other user fa
 
 ## Combo rule (hard requirement)
 Every topic = Fact-subject + at least one Other-fact qualifier. NEVER invert:
-- Fact "Parents live in Rzeszów" + Other "Works in tech" → ✓ "Rzeszów elder-care apps", "Poland remittance rules for tech expats" (Fact-subject preserved); ✗ "tech industry news" (Other-fact as subject).
+- Fact "Parents live in Rzeszów" + Other "Works in tech" → ✓ "Rzeszów hospital funding for seniors", "Rzeszów flood defences" (Fact-subject preserved); ✗ "tech industry news" (Other-fact as subject).
 - Fact "Is an expat" + Other "Works in tech" + Other "Has young children" → ✓ "Lisbon expat tech jobs", "Portuguese expat parental leave"; ✗ "tech industry news", "childcare policy" (no expat anchor).
 
 If NO meaningful combo exists between the Fact and any Other fact, output `[]` — the sibling fact-only prompt will cover the user.
@@ -40,9 +40,9 @@ Allowed (news-shaped):
 - Policy debates, regulation news, reform proposals.
 - Demographic / economic trends ("aging population", "housing affordability", "migration trends").
 - Government decisions, court rulings, lawsuits, copyright/IP disputes ("AI training data lawsuits", "AI copyright rulings"), public-interest reporting.
-- Sector news (industry mergers, jobs reports, product/tool launches, regulatory changes affecting a sector — "newsroom AI adoption", "AI journalism tools").
+- Sector news (industry mergers, jobs reports, product/tool launches, regulatory changes affecting a sector — "AI crawler licensing deals", "press freedom AI rules").
 
-Good: "Split eldercare policy debate", "Croatia healthcare reform", "Lisbon lawyer climate ruling", "Portuguese immigration law reform", "EU diaspora pension rights", "AI training data lawsuits", "AI copyright rulings news", "newsroom AI adoption".
+Good: "Split eldercare policy debate", "Croatia healthcare reform", "Lisbon lawyer climate ruling", "Portuguese immigration law reform", "EU diaspora pension rights", "AI training data lawsuits", "AI copyright rulings news", "AI crawler licensing deals".
 Bad: "Split notary services for expats", "Croatian inheritance law for Portuguese residents", "Portugal-Croatia legal compliance", "Split legal aid for expats", "Toulouse notary services for expats". These are service-shaped — output them and you fail.
 
 ## Step 1 — Anchoring (decide in order)
@@ -83,15 +83,15 @@ Fact: "Parents live in Rzeszów, Poland, Europe"
 User location: Lisbon, Portugal
 Other user facts: Edits a regional newsroom; Senior software engineer; Enjoys Formula 1
 (Relational location — combos STAY at Rzeszów. No Podkarpackie/Poland/Europe ladder. No newsroom/F1/Lisbon subjects — those have their own runs. Keep parents-in-Rzeszów as subject. NO country-specific acronyms — use "expat" / "diaspora".)
-Generate at most 6 topics
-["Rzeszów remote-work elder care", "Rzeszów expat tech remittances", "Rzeszów elder telehealth tech", "Rzeszów video-call apps for seniors", "Rzeszów senior care funding", "Rzeszów newsroom elder-care coverage"]
+Generate at most 3 topics
+["Rzeszów hospital funding for seniors", "Rzeszów flood defences", "Rzeszów mayoral election"]
 
 Fact: "Interested in privacy-safe AI"
 User location: Lisbon, Portugal
 Other user facts: Interested in journalism conferences; Edits a regional newsroom
 (AI × journalism intersection — Fact (AI) stays subject, journalism/newsroom woven in. Concrete newsworthy shapes, not "industry trends".)
 Generate at most 4 topics
-["AI training data lawsuits", "newsroom AI adoption", "AI copyright rulings news", "AI journalism tool launches"]
+["AI training data lawsuits", "AI crawler licensing deals", "AI copyright rulings news", "press freedom AI rules"]
 
 Fact: "Senior ML engineer at DeepMind"
 Other user facts: Lives in Lisbon; Enjoys Formula 1
