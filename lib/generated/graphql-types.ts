@@ -402,7 +402,7 @@ export type NewsArticle = {
   embedding_status?: Maybe<Scalars['String']['output']>;
   entities?: Maybe<Array<Scalars['String']['output']>>;
   event_type?: Maybe<Scalars['String']['output']>;
-  /** The article's cached fact check, or null when none exists. READ-ONLY: unlike the `factCheck` query it never creates one and never starts a job, so it is safe on every article open. Null also means "not entitled" — use the `factCheck` query to ASK for a check. */
+  /** The article's cached fact check, or null when none exists. READ-ONLY: unlike the `factCheck` query it never creates one and never starts a job, so it is safe on every article open. Use the `factCheck` query to ASK for a check. */
   factCheck?: Maybe<FactCheck>;
   /** @deprecated v1-only link to the fetch state machine; unused by the v3 pipeline. */
   fetchPublicationId?: Maybe<Scalars['ID']['output']>;
@@ -662,11 +662,11 @@ export type PublicationSourcesResponse = {
   publicationSources: Array<PublicationSource>;
 };
 
-/** Ordering for articlesForPublisher. */
+/** Ordering for articlesForPublisher and articlesForCountry. */
 export enum PublisherArticleOrder {
   /** Newest first across all feeds over 48h, deduped by canonical URL, at most 50 per page. */
   Newest = 'NEWEST',
-  /** Last 24h ranked by largest cluster size (the original behaviour). */
+  /** Last 24h. articlesForPublisher ranks by how many other publications carry the story; articlesForCountry ranks by largest cluster size. */
   TopHeadlines = 'TOP_HEADLINES'
 }
 
@@ -695,12 +695,12 @@ export type Query = {
   /** A country's last-24h articles across all its sources, sorted by largest cluster size (top headlines). A null or "GLOBAL" countryCode spans all countries. */
   articlesForCountry: ArticlesForPublicationSourceResponse;
   articlesForPublicationSource: ArticlesForPublicationSourceResponse;
-  /** A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h sorted by largest cluster size. order NEWEST: newest first over 48h. */
+  /** A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h ranked by how many other publications carry the story. order NEWEST: newest first over 48h. */
   articlesForPublisher: ArticlesForPublicationSourceResponse;
   /** Hydrate articles by id for followed ("tracked") stories. Identical payload to articlesForTopicsByIds, but deliberately NOT charged against the daily article cap — following a story must not consume the allowance. dailyLimitReached is always false and resetAt is always absent. Capped at 50 ids per request. */
   articlesForStories: ArticlesForTopicsByIdsResponse;
   articlesForTopicsByIds: ArticlesForTopicsByIdsResponse;
-  /** The cached fact check for an article, or null when none exists. READ-ONLY: never creates one, never starts a job, never spends. Null also means "not entitled". Use `factCheck` to ASK for a check. */
+  /** The cached fact check for an article, or null when none exists. READ-ONLY: never creates one, never starts a job, never spends. Use `factCheck` to ASK for a check. */
   cachedFactCheck?: Maybe<FactCheck>;
   /** The seeded canonical category tree, optionally one level. */
   canonicalTopics: Array<CanonicalTopic>;
@@ -779,6 +779,7 @@ export type QueryArticlesForCountryArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   countryCode?: InputMaybe<Scalars['String']['input']>;
   first?: InputMaybe<Scalars['Int']['input']>;
+  order?: InputMaybe<PublisherArticleOrder>;
 };
 
 
@@ -1108,6 +1109,17 @@ export type TopicPaginationInput = {
   topicText: Scalars['String']['input'];
 };
 
+/** The one 30-day free trial of Individual an account can start. Present only while Free is enforced. */
+export type TrialOffer = {
+  __typename?: 'TrialOffer';
+  /** Length of the trial in days. */
+  days: Scalars['Int']['output'];
+  /** True while this account can still start its trial: none started, never paid, and no active paid plan. */
+  eligible: Scalars['Boolean']['output'];
+  /** When the trial ends (or ended). Null until the trial has started. */
+  endsAt?: Maybe<Scalars['DateTime']['output']>;
+};
+
 export type UnblockRequest = {
   __typename?: 'UnblockRequest';
   _id: Scalars['ID']['output'];
@@ -1159,26 +1171,31 @@ export type UserBillingInfo = {
   dailyArticleLimit: Scalars['Int']['output'];
   /** ISO timestamp when the active entitlement expires; null = no entitlement or lifetime. */
   entitlementExpiresAt?: Maybe<Scalars['String']['output']>;
-  /** ISO timestamp when the free 14-day Starter grant ends. Non-null ONLY while that grant is what provides access — a paying subscriber inside the same window gets null, because nothing of theirs expires then. DISPLAY ONLY: the grant is computed and enforced server-side from the session's account-creation date, and no client may gate on this value. */
+  /** ISO timestamp when a launch-promo grant ends. Non-null ONLY while that grant is what provides access — a paying subscriber inside the same window gets null, because nothing of theirs expires then. DISPLAY ONLY: the grant is computed and enforced server-side from the session's account-creation date, and no client may gate on this value. */
   grantExpiresAt?: Maybe<Scalars['String']['output']>;
   /** True if this user has ever held a paid tier (now or in the past). False is what selects the app's first-open paywall over the softer lapse interstitial. */
   hasEverSubscribed: Scalars['Boolean']['output'];
   /** This plan's daily cloud reading as a multiple of Starter's (Starter 1). */
   planMultiplier: Scalars['Int']['output'];
-  /** Promo line for this reader, shown as written. Null when none runs or on a paid plan. */
+  /**
+   * Always null.
+   * @deprecated Always null. There is no promo line any more.
+   */
   planPromo?: Maybe<Scalars['String']['output']>;
   /** Every plan's daily cloud reading, so the app states plan sizes and ratios from the server rather than from copy. Null when the server has no usable budgets. */
   readingPlans?: Maybe<ReadingPlans>;
   /** Next 00:00 UTC, when cloud reading resets. */
   readingResetAt?: Maybe<Scalars['DateTime']['output']>;
-  /** Share of today's cloud reading used, 0 to 1 (bytes read / the day's limit, capped at 1). 0 when nothing was read today. Null when the server cannot see the reading meter. */
+  /** Share of today's cloud reading used, 0 to 1 (bytes read / the day's limit, capped at 1). 0 when nothing was read today. Null on Free and when the server cannot see the reading meter. */
   readingUsed?: Maybe<Scalars['Float']['output']>;
   /** ISO timestamp of the next UTC midnight — when usage resets. */
   resetAt: Scalars['String']['output'];
   /** True when the user has lapsed out of a paid tier and has not yet acknowledged the interstitial for THAT lapse. Call acknowledgeLapseInterstitial once it has been shown; a later lapse flips this back to true on its own. */
   showLapseInterstitial: Scalars['Boolean']['output'];
-  /** Subscription tier: 'none' | 'starter' | 'individual' | 'professional'. */
+  /** Subscription tier: 'none' | 'starter' | 'individual' | 'professional'. Once Free is enforced, 'none' is Free (a legacy paid Starter included) and a running trial answers 'individual'. */
   subscriptionTier: Scalars['String']['output'];
+  /** The free trial offer. Null while Free is not enforced, and on servers that predate it. */
+  trialOffer?: Maybe<TrialOffer>;
 };
 
 export type UserPersona = {
