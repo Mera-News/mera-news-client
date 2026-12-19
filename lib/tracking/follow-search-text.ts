@@ -34,9 +34,17 @@ const FILLER = new Set(
 
 const isFiller = (word: string): boolean => FILLER.has(word.normalize('NFC').toLowerCase().replace(/^[\p{P}]+|[\p{P}]+$/gu, ''));
 
+/** Words that only join a leading filler to its subject ("news from Bhopal", "updates on the protest"). */
+const JOINERS = new Set(['on', 'about', 'from', 'in', 'of', 'for']);
+
 /** The search text with standalone filler words dropped; the text itself when nothing else is left. */
 export function followSearchText(text: string): string {
   const words = text.trim().split(/\s+/).filter(Boolean);
-  const kept = words.filter((w) => !isFiller(w));
+  let start = 0;
+  while (start < words.length && isFiller(words[start])) {
+    start++;
+    if (start < words.length && JOINERS.has(words[start].toLowerCase())) start++;
+  }
+  const kept = words.slice(start).filter((w) => !isFiller(w));
   return (kept.length > 0 ? kept : words).join(' ');
 }

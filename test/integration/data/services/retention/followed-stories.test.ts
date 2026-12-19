@@ -186,7 +186,8 @@ describe('trackStoryWithProposal', () => {
 
     await trackStoryWithProposal(subject(s.articleId, { stableClusterId: 'clu-1' }), { label: ' Protest updates ', searchText: ' Updates on the protest ' });
 
-    const [topic] = await getAllByNormalizedText('updates on the protest');
+    // The topic searches without the filler; the story keeps the scope as given.
+    const [topic] = await getAllByNormalizedText('the protest');
     expect(topic).toMatchObject({ status: 'active', provenance: 'tracked', highPriority: true, weight: 0.85 });
     const id = (await findActiveTrackedId({ articleId: s.articleId }))!;
     expect(await story(id)).toMatchObject({
@@ -313,7 +314,7 @@ describe('trackStoryWithProposal', () => {
       await trackStoryWithProposal(FREE_TEXT, { label: 'Protest updates', searchText: 'Updates on the protest' });
 
       const [row] = await observeAll();
-      const [topic] = await getAllByNormalizedText('updates on the protest');
+      const [topic] = await getAllByNormalizedText('the protest');
       expect(row).toMatchObject({
         topicId: topic.id,
         topicText: 'Updates on the protest',
