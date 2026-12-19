@@ -185,4 +185,19 @@ describe('regenerateTopicsForFact gates', () => {
     expect(byText.get('Amsterdam news')).toBe('retired');
     expect(byText.get('Amsterdam rent rules')).toBe('retired');
   });
+
+  it('refills only what it retired: the reader\'s kept topics count toward the total', async () => {
+    const { fact } = await seedFact('Lives in Amsterdam', [
+      { text: 'Amsterdam news', provenance: 'llm' },
+      { text: 'Amsterdam canal tours', provenance: 'user' },
+      { text: 'Amsterdam football', provenance: 'user' },
+    ]);
+    await addFact('Works as a nurse');
+    server.use(...mockGateway(() => '["Amsterdam housing rules", "Amsterdam tram strikes", "Netherlands energy prices"]'));
+
+    const out = await advanceUntilDone(regenerateTopicsForFact(fact.id));
+
+    expect(out).toMatchObject({ ok: true, minted: 1, retired: 1 });
+    expect((await getByFact(fact.id)).filter((t) => t.status === 'active')).toHaveLength(3);
+  });
 });

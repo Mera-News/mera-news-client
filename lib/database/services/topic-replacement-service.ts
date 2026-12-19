@@ -127,11 +127,12 @@ export async function generateAndReplace(
       return FAILED;
     }
 
+    // The prompt asks for at most requestCount; a model that sends more must not overfill the fact.
     const texts = parseTopicsFromOutput(
       result.output,
       target.statement,
       appHarnessLogger,
-    );
+    ).slice(0, candidate.requestCount);
 
     if (shouldCommit && !(await shouldCommit())) return FAILED;
 
