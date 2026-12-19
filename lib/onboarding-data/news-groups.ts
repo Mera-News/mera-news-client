@@ -108,8 +108,10 @@ function followGroup(
     const cards = onePerStory(
         rows
             .filter((s) => !isTerminal(s))
-            .filter((s) =>
-                story.topicId != null ? s.matchedTopics.some((m) => m.topicId === story.topicId) : members.has(s.articleId),
+            // A row already on the phone when the story was followed never stores its new topic id, but the
+            // follow's own sync grows the story's member ids from the server's answer: match either.
+            .filter(
+                (s) => members.has(s.articleId) || (story.topicId != null && s.matchedTopics.some((m) => m.topicId === story.topicId)),
             )
             .sort(newestFirst),
     )
