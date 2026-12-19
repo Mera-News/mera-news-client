@@ -9,14 +9,12 @@ const FILLER = new Set(
     'latest',
     'update',
     'updates',
-    'breaking',
     'headlines',
     'nieuws',
     'nachrichten',
     'noticias',
     'notícias',
     'notizie',
-    'nouvelles',
     'actualités',
     'wiadomości',
     'haberleri',
@@ -35,7 +33,12 @@ const FILLER = new Set(
 const isFiller = (word: string): boolean => FILLER.has(word.normalize('NFC').toLowerCase().replace(/^[\p{P}]+|[\p{P}]+$/gu, ''));
 
 /** Words that only join a leading filler to its subject ("news from Bhopal", "updates on the protest"). */
-const JOINERS = new Set(['on', 'about', 'from', 'in', 'of', 'for']);
+const JOINERS = new Set([
+  ...['on', 'about', 'from', 'in', 'of', 'for'],
+  ...['uit', 'over', 'van', 'aus', 'über', 'von', 'zu'],
+  ...['de', 'del', 'sobre', 'da', 'do', 'di', 'su', 'dal', 'sur', 'du', 'des'],
+  ...['z', 'o', 'hakkında'],
+]);
 
 /** The search text with standalone filler words dropped; the text itself when nothing else is left. */
 export function followSearchText(text: string): string {
