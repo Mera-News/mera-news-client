@@ -6,8 +6,10 @@ Object.defineProperty(exports, "__esModule", {
 exports.__resetMeraAiAccessForTests = __resetMeraAiAccessForTests;
 exports.blockMeraAi = blockMeraAi;
 exports.meraAiAllowed = meraAiAllowed;
+exports.notePlanRefused = notePlanRefused;
 exports.notifyMeraAiAccessChange = notifyMeraAiAccessChange;
 exports.onMeraAiAccessChange = onMeraAiAccessChange;
+exports.planRefusalHeld = planRefusalHeld;
 var _platform = require("../platform");
 // Mera AI access: one yes/no the host owns and the package reads at call time.
 //
@@ -22,6 +24,18 @@ var _platform = require("../platform");
 const FACADE = 'lib/subscription/ai-access-gate';
 let lastKnown = null;
 const listeners = new Set();
+
+// A gateway 402 `plan-required` while the host still answers allowed (answer not landed yet, or a
+// stale token): hold further job posts briefly instead of re-sending every poll tick. Any host
+// notification clears it, since the answer may have just changed.
+const PLAN_REFUSAL_HOLD_MS = 60_000;
+let planRefusedUntil = 0;
+function notePlanRefused() {
+  planRefusedUntil = Date.now() + PLAN_REFUSAL_HOLD_MS;
+}
+function planRefusalHeld() {
+  return Date.now() < planRefusedUntil;
+}
 
 /** True when this host lets Mera AI run. Absent host member means allowed. */
 function meraAiAllowed() {
@@ -47,6 +61,7 @@ function onMeraAiAccessChange(listener) {
 
 /** The host's signal that its answer may have changed. Acts only on a real flip. */
 function notifyMeraAiAccessChange() {
+  planRefusedUntil = 0;
   const was = lastKnown;
   lastKnown = null;
   const allowed = meraAiAllowed();
@@ -66,5 +81,6 @@ function notifyMeraAiAccessChange() {
 }
 function __resetMeraAiAccessForTests() {
   lastKnown = null;
+  planRefusedUntil = 0;
   listeners.clear();
 }

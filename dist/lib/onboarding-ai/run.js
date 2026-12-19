@@ -99,7 +99,11 @@ async function runTask(input, opts) {
       }, {
         lane: 'interactive',
         requestTimeoutMs: REQUEST_TIMEOUT_MS,
-        signal: controller.signal
+        signal: controller.signal,
+        // Follow suggestions stay open to readers without Mera AI access.
+        ...(input.task === 'follow-hints' || input.task === 'follow-complete' ? {
+          meraLane: 'follow'
+        } : {})
       });
       value = controller.signal.aborted ? undefined : (0, _structuredJson.readStructured)(text, cloudSchema(input.task));
     }

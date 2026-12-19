@@ -101,7 +101,7 @@ async function sendInferenceRequest(args) {
 
   // The one place a job is POSTed, so the one gate every caller passes. While
   // the day's reading is used up, sending would only collect another 429.
-  if (!(0, _aiAccessGate.meraAiAllowed)()) return {
+  if (!(0, _aiAccessGate.meraAiAllowed)() || (0, _aiAccessGate.planRefusalHeld)()) return {
     status: 'ai-not-allowed'
   };
   if ((0, _readHold.isReadHeld)()) return {
@@ -362,6 +362,7 @@ async function sendInferenceRequest(args) {
   const quota = await dailyQuotaRefusal(res);
   if (quota === 'plan-required') {
     _logger.default.debug(`${TAG} gateway says Mera AI access is needed`);
+    (0, _aiAccessGate.notePlanRefused)();
     return {
       status: 'ai-not-allowed'
     };

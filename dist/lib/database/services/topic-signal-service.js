@@ -13,6 +13,7 @@ var _articleSuggestionStatus = require("../article-suggestion-status");
 var _factRowsSelector = require("../../stores/fact-rows-selector");
 var _factHygiene = require("../../news-harness/persona-management/fact-hygiene");
 var _platform = require("../../platform");
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _topicService = require("./topic-service");
 var _settingService = require("./setting-service");
 var _logger = _interopRequireDefault(require("../../logger"));
@@ -49,6 +50,11 @@ function matchedTexts(json) {
 async function stampTopicSignalsFromFeed(nowMs = Date.now()) {
   try {
     if ((0, _platform.platform)('lib/database/services/topic-signal-service').podCommand) return 0;
+    // While Mera AI is off nothing is scored, so the marker follows now and survives a restart.
+    if (!(0, _aiAccessGate.meraAiAllowed)()) {
+      await advanceTopicSignalSince(nowMs);
+      return 0;
+    }
     if (!(await (0, _settingService.getSetting)(TOPIC_SIGNAL_SINCE_KEY))) {
       await (0, _settingService.setSetting)(TOPIC_SIGNAL_SINCE_KEY, String(nowMs));
     }

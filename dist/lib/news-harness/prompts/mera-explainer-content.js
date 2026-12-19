@@ -148,7 +148,7 @@ What is being built is one new repository with four deployable parts, all source
 
 None of that is finished. It is described in the future tense on purpose.`,
   // ---------------------------------------------------------------------------
-  plans_and_limits: `Mera AI access is what lets Mera work for you in the cloud: reading the news against your profile, chat with Mera, fact checks, notes and topics. Whether an account has it depends on its plan.{{PLAN_FREE_KEEPS}}{{PLAN_TRIAL}}
+  plans_and_limits: `Mera AI access is what lets Mera work for you in the cloud: reading the news against your profile, chat with Mera, notes and topics. Whether an account has it depends on its plan.{{PLAN_FREE_KEEPS}}{{PLAN_TRIAL}}
 
 When an account has Mera AI access, Mera reads every article that matches your profile, sets aside the noise and shows you what affects you. What a plan sets is how much Mera reads for you in the cloud each day.{{PLAN_SIZES}} Settings in the app shows how much of today's cloud reading is used; when Mera reads on the phone instead, it shows that reading is unlimited.
 
