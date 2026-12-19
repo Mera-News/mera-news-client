@@ -13,6 +13,7 @@ exports.hasPendingJob = hasPendingJob;
 exports.pruneCompletedJobs = pruneCompletedJobs;
 exports.purgeFailedJobs = purgeFailedJobs;
 exports.recoverCrashedJobs = recoverCrashedJobs;
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _watermelondb = require("@nozbe/watermelondb");
 var _index = _interopRequireDefault(require("../index"));
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
@@ -42,6 +43,8 @@ const DEFAULT_MAX_ATTEMPTS = 3;
  * Enqueue a new inference job. Returns the created record's ID.
  */
 async function enqueueJob(jobType, payload, opts) {
+  // Without Mera AI access no topic job is made. '' is the no-job id.
+  if (jobType === 'topic_gen' && !(0, _aiAccessGate.meraAiAllowed)()) return '';
   let createdId = '';
   await _index.default.write(async () => {
     const record = await jobsCollection.create(job => {

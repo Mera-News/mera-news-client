@@ -8,6 +8,7 @@ exports.inferenceQueue = void 0;
 var _reactNative = require("../platform/react-native");
 var _inferenceJobService = require("../database/services/inference-job-service");
 var _comboPassService = require("../database/services/combo-pass-service");
+var _aiAccessGate = require("../subscription/ai-access-gate");
 var _jobDefer = require("./job-defer");
 var _factService = require("../database/services/fact-service");
 var _topicService = require("../database/services/topic-service");
@@ -67,6 +68,8 @@ const DEFERRABLE_TYPES = new Set(['topic_combo', 'topic_gen']);
 /** Types `onDrain` does not wait for. A combination pass can sit deferred for
  *  as long as the device is offline, and a fact's "generating more" spinner
  *  must not wait on it. */
+/** Types that wait while Mera AI access is off. */
+const AI_ONLY_TYPES = ['topic_gen', 'topic_combo'];
 const DRAIN_IGNORES = ['topic_combo'];
 
 /**
@@ -329,6 +332,8 @@ class InferenceQueueImpl {
       if (until > now) out.push(type);else this.gateUntil.delete(type);
     }
     for (const type of this.heldTypes) if (!out.includes(type)) out.push(type);
+    // Without Mera AI access topic jobs wait, with no attempt spent; they run once access begins.
+    if (!(0, _aiAccessGate.meraAiAllowed)()) for (const type of AI_ONLY_TYPES) if (!out.includes(type)) out.push(type);
     return out;
   }
   deferType(type, reason) {
@@ -415,7 +420,7 @@ class InferenceQueueImpl {
       this.idleDelay = POLL_INTERVAL_MIN;
 
       // Check state again after dequeue (might have been paused/stopped or held while querying)
-      if (this.state !== 'running' || this.heldTypes.has(job.jobType)) continue;
+      if (this.state !== 'running' || this.heldTypes.has(job.jobType) || this.gatedTypes().includes(job.jobType)) continue;
       const isCombo = job.jobType === 'topic_combo';
 
       // Combo pre-check, BEFORE markRunning so a "not now" spends no attempt.

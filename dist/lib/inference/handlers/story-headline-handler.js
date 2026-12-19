@@ -59,6 +59,8 @@ async function handleStoryHeadlineJob(payload) {
         prompt: user,
         maxTokens: 128,
         temperature: 0.3
+      }, {
+        meraLane: 'story_headline'
       });
     } else {
       raw = await (0, _completeLocal.completeLocal)({

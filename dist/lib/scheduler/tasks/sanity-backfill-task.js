@@ -1,5 +1,6 @@
 "use strict";
 
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _sanityBackfillService = require("../../database/services/sanity-backfill-service");
 var _AppScheduler = require("../AppScheduler");
 var _backgroundIdle = require("../background-idle");
@@ -31,6 +32,10 @@ _AppScheduler.AppScheduler.register({
   maxAttempts: 2,
   exclusive: true,
   handler: async (_input, ctx) => {
+    if (!(0, _aiAccessGate.meraAiAllowed)()) {
+      ctx.log('sanity backfill skipped, no Mera AI access');
+      return;
+    }
     const result = await (0, _sanityBackfillService.runSanityBackfillChunk)();
     if (!result.ran) {
       ctx.log(`sanity backfill skipped — ${result.reason ?? 'retrying next tick'}`);

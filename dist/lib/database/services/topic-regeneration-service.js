@@ -9,6 +9,7 @@ exports.maybeFinishTopicRegeneration = maybeFinishTopicRegeneration;
 exports.noteRegenerateFailure = noteRegenerateFailure;
 exports.readTopicGenerationVersion = readTopicGenerationVersion;
 exports.retireReplacedFactTopics = retireReplacedFactTopics;
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _watermelondb = require("@nozbe/watermelondb");
 var _index = _interopRequireDefault(require("../index"));
 var _logger = _interopRequireDefault(require("../../logger"));
@@ -177,6 +178,8 @@ function ensureTopicsRegenerated() {
   const run = (async () => {
     try {
       if ((0, _platform.platform)('lib/database/services/topic-regeneration-service').podCommand) return 0;
+      // Left unstamped: the version finishes after Mera AI access begins.
+      if (!(0, _aiAccessGate.meraAiAllowed)()) return 0;
       if ((await readTopicGenerationVersion()) >= TOPIC_GENERATION_VERSION) return 0;
       const owed = await factsStillOwed();
       if (owed.length === 0) {

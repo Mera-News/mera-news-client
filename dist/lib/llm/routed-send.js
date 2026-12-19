@@ -5,6 +5,7 @@ Object.defineProperty(exports, "__esModule", {
 });
 exports.attemptOnProfile = attemptOnProfile;
 exports.chainFor = chainFor;
+exports.meraLaneFor = meraLaneFor;
 exports.perRequestProfile = perRequestProfile;
 exports.sendOnLane = sendOnLane;
 exports.sendToProfile = sendToProfile;
@@ -25,6 +26,24 @@ var _router = require("./router");
 // FIRST failure surfaces (the head's, as the old fallback did: a later profile must never mask
 // the real error), so callers see the same errors they always did.
 
+/** The `X-Mera-Lane` of a call: the caller's own label, else what its routing lane is for. */
+function meraLaneFor(lane, options) {
+  if (options.meraLane) return options.meraLane;
+  switch (lane) {
+    case 'scoring':
+      return 'scoring';
+    case 'topics':
+      return 'topic';
+    case 'translate':
+      return 'translate';
+    case 'chat-tools':
+    case 'chat-single':
+      return 'chat';
+    default:
+      return 'notes';
+  }
+}
+
 /** A request that reached the gateway: its answer, the context that opens it, and who served it. */
 
 /** The profiles `lane` would try, in order (empty for a batch when only RedPill is left). Throws when the mode keeps the lane off the cloud. */
@@ -44,7 +63,8 @@ async function sendToProfile(url, lane, profile, build, options) {
     ...built.init,
     headers: {
       ...built.init.headers,
-      ...(0, _providerE2ee.providerHeader)(profile)
+      ...(0, _providerE2ee.providerHeader)(profile),
+      'X-Mera-Lane': meraLaneFor(lane, options)
     },
     ...(options.signal ? {
       signal: options.signal

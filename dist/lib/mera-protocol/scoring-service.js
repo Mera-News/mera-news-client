@@ -39,6 +39,7 @@ exports.resolveReasonCallId = resolveReasonCallId;
 exports.resolveReasonResultIds = resolveReasonResultIds;
 exports.retryMissingReasons = retryMissingReasons;
 exports.runFeedVerifierPass = runFeedVerifierPass;
+var _aiAccessGate = require("../subscription/ai-access-gate");
 var _completeLocal = require("../llm/completeLocal");
 var _jobDefer = require("../inference/job-defer");
 var _cloudComplete = require("../llm/cloudComplete");
@@ -749,6 +750,8 @@ async function sweepNotes(batchSize) {
   }
 }
 async function scoreUnscoredRows(onProgress, batchSize, onBatchComplete, shouldContinue) {
+  // Without Mera AI access nothing is scored and no note is written; the rows wait.
+  if (!(0, _aiAccessGate.meraAiAllowed)()) return 0;
   const totalUnscored = await (0, _articleSuggestionReads.countUnscoredSuggestions)();
   if (totalUnscored === 0) {
     onProgress?.(0, 0);
@@ -767,7 +770,7 @@ async function scoreUnscoredRows(onProgress, batchSize, onBatchComplete, shouldC
   onProgress?.(0, totalUnscored);
   let stopped = false;
   while (true) {
-    if (!shouldContinue()) {
+    if (!shouldContinue() || !(0, _aiAccessGate.meraAiAllowed)()) {
       stopped = true;
       break;
     }

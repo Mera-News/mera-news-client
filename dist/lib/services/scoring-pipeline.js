@@ -26,6 +26,7 @@ exports.pollTick = pollTick;
 exports.recover = recover;
 exports.staleRunVerdict = staleRunVerdict;
 exports.submitScoringForBackground = submitScoringForBackground;
+var _aiAccessGate = require("../subscription/ai-access-gate");
 var _reactNative = require("../platform/react-native");
 var _logger = _interopRequireDefault(require("../logger"));
 var coldstartTimeline = _interopRequireWildcard(require("../diagnostics/coldstart-timeline"));
@@ -709,7 +710,12 @@ function noteScoringOutage(err, where) {
  * cloudBatchComplete). Background wakes never get here: they never use RedPill.
  */
 function inlineScoringPossible() {
-  return _reactNative.AppState.currentState === 'active' && !isOnDeviceProcessing() && (0, _routedSend.perRequestProfile)('scoring') !== null;
+  return (0, _aiAccessGate.meraAiAllowed)() && _reactNative.AppState.currentState === 'active' && !isOnDeviceProcessing() && (0, _routedSend.perRequestProfile)('scoring') !== null;
+}
+
+/** New scoring work waits on the day's reading limit and on Mera AI access. */
+function scoringHeld() {
+  return (0, _readHold.isReadHeld)() || !(0, _aiAccessGate.meraAiAllowed)();
 }
 let inlinePass = null;
 
@@ -782,7 +788,8 @@ async function persistCandidateBatches(ids, flushPartial, coveredIdsByRep, e2ee 
   // The day's cloud reading is used up: make no new batches. The rows stay
   // unscored and the next enqueue after the reset picks them up. Nothing is
   // deferred, so feed-sync has nothing to flush and no loop starts.
-  if ((0, _readHold.isReadHeld)()) return {
+  // Without Mera AI access nothing new is made either (an in-flight run is still collected).
+  if (scoringHeld()) return {
     deferred: [],
     hadRun,
     dispatched: 0
@@ -1081,7 +1088,7 @@ async function runGatewayActions(context, opts) {
     // While held, every POST would come back 429: skip submits of both kinds
     // so the loop moves on to polls (jobs already in flight still land) and
     // ends, instead of re-picking the same requeued batch.
-    if ((action.kind === 'submit' || action.kind === 'submit-reasons') && (0, _readHold.isReadHeld)()) {
+    if ((action.kind === 'submit' || action.kind === 'submit-reasons') && scoringHeld()) {
       skip.add(action.batchId);
       continue;
     }
@@ -1244,7 +1251,7 @@ function isRetryLater(status) {
   // A held reservation lasts up to a minute on the gateway; back the whole
   // device off briefly rather than re-driving the same key every tick.
   if (status === 'in-progress') gatewayRateLimiter.pauseFor(IN_PROGRESS_PAUSE_MS);
-  return status === 'throttled' || status === 'in-progress' || status === 'no-auth' || status === 'read-held';
+  return status === 'throttled' || status === 'in-progress' || status === 'no-auth' || status === 'read-held' || status === 'ai-not-allowed';
 }
 async function doSubmit(batchId, context, grantAlreadyHeld = false, io) {
   const snap = await (0, _scoringPipelineStore.getPipeline)();
@@ -3239,7 +3246,7 @@ async function advanceWaitingForBackground(opts) {
       // 1. Reasons owed by batches whose relevance is already applied. Skipped
       //    while held; collecting finished jobs below costs no reading.
       for (const b of snap.run.batches) {
-        if ((0, _readHold.isReadHeld)()) break;
+        if (scoringHeld()) break;
         if (b.phase !== 'needs-reasons-submit') continue;
         if (timeLeft(opts.deadlineAt) < TASK_NO_NEW_POST_MS) {
           return {
@@ -3334,7 +3341,7 @@ async function submitScoringForBackground(opts) {
   // A background wake never runs hydrateAllStores; without this every cold
   // wake would spend one POST rediscovering the 429.
   await (0, _readHold.hydrateReadHold)();
-  if ((0, _readHold.isReadHeld)()) return {
+  if (scoringHeld()) return {
     submitted: 0,
     stoppedBy: 'read-hold'
   };
@@ -3429,6 +3436,10 @@ async function submitScoringForBackground(opts) {
         // The batch went back to queued; continuing would re-pick it.
         if (step === 'read-held') {
           result.stoppedBy = 'read-hold';
+          break;
+        }
+        if (step === 'ai-not-allowed') {
+          result.stoppedBy = 'ai-not-allowed';
           break;
         }
         // 'empty' / 'lost' / 'failed': move on to the next queued batch.

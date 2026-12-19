@@ -17,6 +17,7 @@ exports.handleUpdateUserConfig = handleUpdateUserConfig;
 exports.retryTopicGeneration = void 0;
 exports.startTopicGeneration = startTopicGeneration;
 exports.triggerTopicGeneration = triggerTopicGeneration;
+var _aiAccessGate = require("../subscription/ai-access-gate");
 var _factService = require("../database/services/fact-service");
 var _settingService = require("../database/services/setting-service");
 var _accountService = require("../account-service");
@@ -32,6 +33,7 @@ var _factChoiceResolution = require("./fact-choice-resolution");
 var _topicGenerationStatusService = require("../database/services/topic-generation-status-service");
 var _readingPlans = require("../subscription/reading-plans");
 var _command = require("../sync/command");
+var _platform = require("../platform");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Shared Tool Handlers — Used by both on-device LLM and cloud inference chat paths.
 // Extracted from on-device-chat-agent.ts so both paths share identical tool execution logic.
@@ -65,11 +67,14 @@ const MAX_EXPLAINER_SECTIONS = 3;
 async function handleExplainMera(args) {
   const {
     MERA_EXPLAINER_SECTIONS,
-    PLAN_SIZES_TOKEN
+    PLAN_SIZES_TOKEN,
+    PLAN_FREE_KEEPS_TOKEN,
+    PLAN_TRIAL_TOKEN
   } =
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   require("../news-harness/prompts/mera-explainer-content");
   const availableTopics = Object.keys(MERA_EXPLAINER_SECTIONS);
+  const copy = (0, _platform.platform)('lib/chat-tools/tool-handlers').explainerPlanCopy?.() ?? null;
   const requested = args.topics;
   if (!Array.isArray(requested) || requested.length === 0) {
     return {
@@ -91,20 +96,29 @@ async function handleExplainMera(args) {
   const seen = new Set();
   const sections = capped.filter(t => seen.has(t) ? false : (seen.add(t), true)).map(topic => ({
     topic,
-    text: MERA_EXPLAINER_SECTIONS[topic].replace(PLAN_SIZES_TOKEN, planSizesSentence())
+    // Function replacers: a host sentence holding `$&` or `$1` must not be read as a pattern.
+    text: MERA_EXPLAINER_SECTIONS[topic].replace(PLAN_SIZES_TOKEN, () => planSizesSentence(copy?.planNames)).replace(PLAN_FREE_KEEPS_TOKEN, () => oneSentence(copy?.freeKeeps)).replace(PLAN_TRIAL_TOKEN, () => oneSentence(copy?.offer))
   }));
   return {
     sections
   };
 }
 
+/** A host text as one sentence led by a space and ended by a full stop; empty when none or a token is left in it. */
+function oneSentence(raw) {
+  const text = (raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!text || text.includes('{{')) return '';
+  return ` ${/[.!?]$/.test(text) ? text : `${text}.`}`;
+}
+
 /** The plan sizes as the server enforces them, as one sentence for the explainer; empty while unknown. */
-function planSizesSentence() {
+function planSizesSentence(names) {
   const plans = (0, _readingPlans.getReadingPlans)();
   if (!plans) return '';
-  const less = (0, _readingPlans.planRatio)(plans.individual, plans.starter);
+  const individual = names?.individual?.trim() || 'the standard plan';
+  const professional = names?.professional?.trim() || 'the larger plan';
   const more = (0, _readingPlans.planRatio)(plans.professional, plans.individual);
-  return ` Today they are: Individual ${(0, _readingPlans.formatMb)(plans.individual)}, Basic ${(0, _readingPlans.formatMb)(plans.starter)}` + (less ? ` (${less} times less than Individual)` : '') + ` and Professional ${(0, _readingPlans.formatMb)(plans.professional)}` + (more ? ` (${more} times more than Individual)` : '') + '.';
+  return ` Today the daily cloud reading is ${(0, _readingPlans.formatMb)(plans.individual)} on ${individual}` + ` and ${(0, _readingPlans.formatMb)(plans.professional)} on ${professional}` + (more ? ` (${more} times more than ${individual})` : '') + '.';
 }
 
 /** Resolves userId from Zustand store (warm) or WatermelonDB (cold). */
@@ -233,6 +247,7 @@ function triggerTopicGeneration(savedFactEntries) {
  */
 async function startTopicGeneration(savedFactEntries) {
   if (savedFactEntries.length === 0) return;
+  if (!(0, _aiAccessGate.meraAiAllowed)()) return;
   const useCloud = _meraProtocolStore.useMeraProtocolStore.getState().processingMode === _graphqlTypes.ProcessingMode.Cloud;
   await Promise.all(savedFactEntries.map(async entry => {
     if (enqueuingTopicGen.has(entry.id)) return;

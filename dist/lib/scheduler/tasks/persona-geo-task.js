@@ -1,5 +1,6 @@
 "use strict";
 
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _followInsteadService = require("../../database/services/follow-instead-service");
 var _geoDerivationService = require("../../database/services/geo-derivation-service");
 var _AppScheduler = require("../AppScheduler");
@@ -42,6 +43,10 @@ _AppScheduler.AppScheduler.register({
   maxAttempts: 2,
   exclusive: true,
   handler: async (_input, ctx) => {
+    if (!(0, _aiAccessGate.meraAiAllowed)()) {
+      ctx.log('geo derivation skipped, no Mera AI access');
+      return;
+    }
     const result = await (0, _geoDerivationService.runGeoDerivationSweep)();
     if (result.ran) {
       ctx.log(`geo derivation complete — ${result.added} added, ${result.reweighted} reweighted, ` + `${result.placed} placed, ${result.regenerated} regenerated`);

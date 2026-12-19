@@ -8,6 +8,7 @@ exports.generateMoreTopicsForFact = void 0;
 exports.holdFactOnScreen = holdFactOnScreen;
 exports.promisesRemoval = promisesRemoval;
 exports.sweepTopicLifecycle = sweepTopicLifecycle;
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _inferenceJobService = require("./inference-job-service");
 var _topicService = require("./topic-service");
 var _factService = require("./fact-service");
@@ -41,6 +42,10 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
  * from the fact's attribute. Never throws: a failure is `skipped`.
  */
 async function generateMoreTopicsForFactLocal(factId, factStatement, opts = {}) {
+  if (!(0, _aiAccessGate.meraAiAllowed)()) return {
+    mode: 'skipped',
+    added: 0
+  };
   const extra = {
     ...(opts.skillId ? {
       skillId: opts.skillId
@@ -158,7 +163,7 @@ async function sweepTopicLifecycle({
   now = Date.now(),
   autoDelete = AUTO_DELETE_ENABLED
 } = {}) {
-  if (sweeping || _schedulerStore.useSchedulerStore.getState().isRunning('feed-sync')) return {
+  if (!(0, _aiAccessGate.meraAiAllowed)() || sweeping || _schedulerStore.useSchedulerStore.getState().isRunning('feed-sync')) return {
     ladders: 0,
     removed: 0
   };

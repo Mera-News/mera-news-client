@@ -176,6 +176,8 @@ function cancelTurn(turn) {
 
 /** Per-call options for the cloud entry points. */
 
+/** The values of `X-Mera-Lane`. */
+
 /**
  * A caller's own signal aborted the request. Distinct from the per-attempt
  * timeout abort, which is indistinguishable by message alone: both surface as

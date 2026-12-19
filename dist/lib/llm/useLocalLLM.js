@@ -11,6 +11,7 @@ var _chatPhase = require("../services/chat-phase");
 var _chatPhaseStore = require("./chat-phase-store");
 var _floatingChatStore = require("../stores/floating-chat-store");
 var _logger = _interopRequireDefault(require("../logger"));
+var _aiAccessGate = require("../subscription/ai-access-gate");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // The on-device chat engine. The file keeps its old name; it is no longer a
 // hook. `createLocalEngine` is owned by the chat session (lib/chat-session), so
@@ -255,6 +256,10 @@ function createLocalEngine(initialAgent) {
    * a small model continue its previous message.
    */
   const startTurn = (text, hidden) => {
+    if (!(0, _aiAccessGate.meraAiAllowed)()) {
+      (0, _aiAccessGate.blockMeraAi)('chat');
+      return;
+    }
     if (isStreamingRef.current || st().turnBusy || st().isBlocked) return;
     const trimmed = text.trim();
     if (!trimmed) return;

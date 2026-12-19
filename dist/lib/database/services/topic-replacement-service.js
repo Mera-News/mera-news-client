@@ -5,6 +5,7 @@ Object.defineProperty(exports, "__esModule", {
 });
 exports.generateAndReplace = generateAndReplace;
 exports.regenerateTopicsForFact = regenerateTopicsForFact;
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _logger = _interopRequireDefault(require("../../logger"));
 var _cloudComplete = require("../../llm/cloudComplete");
 var _loggerAdapter = require("../../news-harness-app/logger-adapter");
@@ -136,6 +137,7 @@ const samePlaces = (a, b) => a.length === b.length && a.every(p => b.includes(p)
  * while the call runs. Never throws.
  */
 async function regenerateTopicsForFact(factId) {
+  if (!(0, _aiAccessGate.meraAiAllowed)()) return FAILED;
   try {
     // shortcut: on-device regeneration is skipped (no cloud batch call), upgrade with an on-device topic path.
     // Lazy: the store pulls in a wide graph.

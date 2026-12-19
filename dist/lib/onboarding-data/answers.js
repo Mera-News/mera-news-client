@@ -8,6 +8,7 @@ exports.factChoiceFor = factChoiceFor;
 exports.followOnboardingStory = followOnboardingStory;
 exports.followedStoryId = followedStoryId;
 exports.pickOnboardingFollow = pickOnboardingFollow;
+exports.saveCountryFact = saveCountryFact;
 exports.saveOnboardingCountry = saveOnboardingCountry;
 exports.saveOnboardingFact = saveOnboardingFact;
 exports.takeBackOnboardingFact = takeBackOnboardingFact;
@@ -41,7 +42,11 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 
 // Deep import as useHomeCountryChip does: the barrel does not export the loop's home rules.
 
-/** The reader's country, alpha-2. A change removes the earlier row first: `addUserLocation` only merges. */
+/**
+ * The reader's country, alpha-2: the location row only, no fact. A change removes the earlier row
+ * first: `addUserLocation` only merges. The home fact is `saveCountryFact`'s, written once Mera AI
+ * access begins.
+ */
 async function saveOnboardingCountry(alpha2) {
   const code = alpha2.trim().toUpperCase();
   const rows = (await (0, _locationService.getAll)()).filter(_progress.isCountryRow);
@@ -54,7 +59,6 @@ async function saveOnboardingCountry(alpha2) {
       role: 'home'
     });
   }
-  await saveCountryFact(code, rows[0]?.countryCode ?? null);
   // A place alone drives a sync: the country's headlines start downloading and being read now.
   (0, _background.kickOnboardingFeedSync)();
 }
@@ -96,8 +100,13 @@ function factChoiceFor(statement, facts, reading) {
   };
 }
 
-/** The country step's home fact: added when no home is on file, replaced when it was the earlier country's. */
-async function saveCountryFact(code, previousCode) {
+/**
+ * The home fact for the country on file: added when no home is on file, replaced when it was the earlier
+ * country's. With no `alpha2` it reads the stored country row, and does nothing without one.
+ */
+async function saveCountryFact(alpha2, previousCode = null) {
+  const code = (alpha2 ?? (await (0, _locationService.getAll)()).find(_progress.isCountryRow)?.countryCode ?? '').trim().toUpperCase();
+  if (!code) return;
   const statement = (0, _progress.countryFactStatement)(code);
   if (!statement) return;
   const home = (await (0, _factService.getFacts)()).find(f => f.questionnaireAttribute === _combinedFact.CANONICAL_LOCATION_KEY);

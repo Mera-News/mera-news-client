@@ -23,6 +23,7 @@ var _trackOptions = require("./cards/track-options");
 var _engine = require("./engine");
 var _core = require("../mera-harness/core/core");
 var _historyWindow = require("../news-harness/persona-management/history-window");
+var _aiAccessGate = require("../subscription/ai-access-gate");
 var _toolNames = require("../news-harness/persona-management/tool-names");
 var _personaAgentCore = require("../news-harness/persona-management/persona-agent-core");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
@@ -933,6 +934,11 @@ function createCloudEngine(initialAgent) {
   /** Answers whether the turn started. `retrying` holds back what the first try
    *  may have done (`refusedOnRetry`). */
   const startTurn = (text, visible, again) => {
+    // Backstop: every entry is gated at the store, so a turn here means a stale open thread.
+    if (!(0, _aiAccessGate.meraAiAllowed)()) {
+      (0, _aiAccessGate.blockMeraAi)('chat');
+      return false;
+    }
     const store = cloud();
     _logger.default.debug(`${_cloudEngineHelpers.TAG} startTurn`, {
       visible,

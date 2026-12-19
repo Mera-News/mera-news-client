@@ -14,6 +14,7 @@ var feedPersistence = _interopRequireWildcard(require("./feed-sync-persistence")
 var steps = _interopRequireWildcard(require("./feed-sync-steps"));
 var _feedSyncStatus = require("./feed-sync-status");
 var _feedSyncTypes = require("./feed-sync-types");
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _keepAwake = require("../../platform/keep-awake");
 var cache;
 function _interopRequireWildcard(e, t) { if (!t && e && e.__esModule) return e; var r, c, a = Object.defineProperty, n = { __proto__: null, default: e }; if (Object(e) !== e) return n; if (cache || "function" != typeof WeakMap || (cache = new WeakMap()), cache) { if (cache.has(e)) return cache.get(e); cache.set(e, n); } for (c in e) "default" !== c && {}.hasOwnProperty.call(e, c) && ((r = a && Object.getOwnPropertyDescriptor(e, c)) && (r.get || r.set) ? a(n, c, r) : n[c] = e[c]); return n; }
@@ -275,7 +276,9 @@ class FeedSyncMachine {
     if (!bg) _forYouStore.useForYouStore.getState().setScoringError(null);
     // Set when a scoring run is already in flight: this cycle fetches and
     // hydrates as usual but does NOT dispatch anything to the pipeline.
-    let suppressScoring = false;
+    // Without Mera AI access a run fetches followed stories only and never scores.
+    const aiAllowed = (0, _aiAccessGate.meraAiAllowed)();
+    let suppressScoring = !aiAllowed;
     try {
       // A scoring run already in flight constrains this cycle. Backend ingestion
       // is continuous (20-25 new articles at a time); dispatching every 60s
@@ -516,7 +519,7 @@ class FeedSyncMachine {
       if (bg) {
         // The bounded background submit, never `stepScore`: that path polls for
         // results, which a background run must not download.
-        if (bg.submit && hydrateResult.eligibleIds.length > 0) {
+        if (aiAllowed && bg.submit && hydrateResult.eligibleIds.length > 0) {
           await bg.submit(hydrateResult.eligibleIds);
         }
       } else if (!suppressScoring) {

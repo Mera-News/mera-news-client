@@ -65,6 +65,8 @@ async function handleTrackedStoryMigrateJob(payload) {
         prompt: user,
         maxTokens: 128,
         temperature: 0.3
+      }, {
+        meraLane: 'follow'
       });
     } else {
       // Its own prompt and schema; the reply goes through the same parser.

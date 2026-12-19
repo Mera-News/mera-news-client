@@ -8,6 +8,7 @@ exports.nextAnswerUnread = nextAnswerUnread;
 exports.useFloatingChatUnresolvedCounts = exports.useFloatingChatTopicPlanTurnRequest = exports.useFloatingChatToolCallResults = exports.useFloatingChatStore = exports.useFloatingChatShown = exports.useFloatingChatSettledTopicPlans = exports.useFloatingChatResolvedProposals = exports.useFloatingChatResolvedConflicts = exports.useFloatingChatQuickFactChecks = exports.useFloatingChatProposal = exports.useFloatingChatPendingDraft = exports.useFloatingChatIsGenerating = exports.useFloatingChatIsExpanded = exports.useFloatingChatHasUnresolvedTopicPlans = exports.useFloatingChatFactMutationVersion = exports.useFloatingChatDiscardedTopicPlans = exports.useFloatingChatConversationId = exports.useFloatingChatAnswerUnread = void 0;
 var _zustand = require("zustand");
 var _shallow = require("zustand/react/shallow");
+var _aiAccessGate = require("../subscription/ai-access-gate");
 var _topicPlanNotes = require("../news-harness/persona-management/topic-plan-notes");
 /** Terminal resolution of a save-time fact conflict. */
 
@@ -96,12 +97,12 @@ function contextDiffers(a, b) {
 const useFloatingChatStore = exports.useFloatingChatStore = (0, _zustand.create)((set, get) => ({
   ...initialState,
   expand: (context, opts) => {
-    // Mera News Free USED to no-op here, so a locked user's tap did
-    // nothing at all. It now OPENS: the popup is how the free tier is
-    // explained, in Mera's own voice, on the surface the user actually
-    // touched. Everything that made opening unsafe is gated deeper —
-    // ChatSessionView refuses to dispatch a turn and mounts no engine — so
-    // there is nothing left for this chokepoint to protect.
+    // Without Mera AI access nothing opens: the host routes the tap
+    // (a locked screen or a paywall) through `onMeraAiBlocked`.
+    if (!(0, _aiAccessGate.meraAiAllowed)()) {
+      (0, _aiAccessGate.blockMeraAi)('chat');
+      return;
+    }
     set(state => {
       // A turn still running, or an answer nobody has read: the open
       // shows THAT thread, whatever the page, kind or elapsed time. A
@@ -145,6 +146,10 @@ const useFloatingChatStore = exports.useFloatingChatStore = (0, _zustand.create)
     });
   },
   openArticleFeedback: (context, initialMessage) => {
+    if (!(0, _aiAccessGate.meraAiAllowed)()) {
+      (0, _aiAccessGate.blockMeraAi)('chat');
+      return;
+    }
     // A held thread opens as it is and the seed is dropped (see `expand`).
     if (threadHeld(get())) {
       set({
@@ -170,6 +175,10 @@ const useFloatingChatStore = exports.useFloatingChatStore = (0, _zustand.create)
     }));
   },
   openOptimisationPlan: () => {
+    if (!(0, _aiAccessGate.meraAiAllowed)()) {
+      (0, _aiAccessGate.blockMeraAi)('chat');
+      return;
+    }
     if (threadHeld(get())) {
       set({
         isExpanded: true,
@@ -177,8 +186,6 @@ const useFloatingChatStore = exports.useFloatingChatStore = (0, _zustand.create)
       });
       return;
     }
-    // Opens on the free tier too (see `expand`); the plan card itself
-    // loads nothing for a locked user and the opener explains why.
     set(() => ({
       // Fresh thread showing only the plan card (no auto-send). Null id is
       // the "create a fresh conversation" signal MeraChatSession watches.

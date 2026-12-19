@@ -4,6 +4,7 @@ Object.defineProperty(exports, "__esModule", {
   value: true
 });
 exports.TOPIC_SIGNAL_SINCE_KEY = void 0;
+exports.advanceTopicSignalSince = advanceTopicSignalSince;
 exports.readTopicSignalSince = readTopicSignalSince;
 exports.stampTopicSignalsFromFeed = stampTopicSignalsFromFeed;
 var _watermelondb = require("@nozbe/watermelondb");
@@ -69,6 +70,17 @@ async function stampTopicSignalsFromFeed(nowMs = Date.now()) {
       }
     });
     return 0;
+  }
+}
+
+/** Moves the start-of-stamping marker to `nowMs`: idle time counts from when Mera AI access began. */
+async function advanceTopicSignalSince(nowMs = Date.now()) {
+  try {
+    await (0, _settingService.setSetting)(TOPIC_SIGNAL_SINCE_KEY, String(nowMs));
+  } catch (error) {
+    _logger.default.warn('[TopicSignal] could not move the marker', {
+      error: String(error)
+    });
   }
 }
 

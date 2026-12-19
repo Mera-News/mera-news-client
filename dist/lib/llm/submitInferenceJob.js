@@ -19,6 +19,7 @@ var _auth = require("../platform/auth");
 var pako = _interopRequireWildcard(require("pako"));
 var _host = require("../platform/host");
 var _endpoints = require("../config/endpoints");
+var _aiAccessGate = require("../subscription/ai-access-gate");
 var _readHold = require("../subscription/read-hold");
 var cache;
 function _interopRequireWildcard(e, t) { if (!t && e && e.__esModule) return e; var r, c, a = Object.defineProperty, n = { __proto__: null, default: e }; if (Object(e) !== e) return n; if (cache || "function" != typeof WeakMap || (cache = new WeakMap()), cache) { if (cache.has(e)) return cache.get(e); cache.set(e, n); } for (c in e) "default" !== c && {}.hasOwnProperty.call(e, c) && ((r = a && Object.getOwnPropertyDescriptor(e, c)) && (r.get || r.set) ? a(n, c, r) : n[c] = e[c]); return n; }
@@ -61,6 +62,9 @@ function reportSubmitFailure(err, status) {
  *    `daily-quota-exceeded`, or a hold already in force, in which case nothing
  *    was sent). The read hold is set; requeue with the SAME key and attempt
  *    count. Never a failure, never reported, never a limiter pause.
+ *  - `ai-not-allowed`: this reader has no Mera AI access, either the host says so (nothing
+ *    was sent) or the gateway refused with 402 `plan-required`. No read hold, no limiter
+ *    pause, never reported; the batch is requeued with the same key.
  *  - `throttled`: the gateway returned 429 — transient, non-terminal (the
  *    rate limiter was already told to back off via `pauseFor`).
  *  - `in-progress`: 409, the gateway still holds this `Idempotency-Key`'s
@@ -97,6 +101,9 @@ async function sendInferenceRequest(args) {
 
   // The one place a job is POSTed, so the one gate every caller passes. While
   // the day's reading is used up, sending would only collect another 429.
+  if (!(0, _aiAccessGate.meraAiAllowed)()) return {
+    status: 'ai-not-allowed'
+  };
   if ((0, _readHold.isReadHeld)()) return {
     status: 'read-held'
   };
@@ -353,6 +360,12 @@ async function sendInferenceRequest(args) {
     }
   }
   const quota = await dailyQuotaRefusal(res);
+  if (quota === 'plan-required') {
+    _logger.default.debug(`${TAG} gateway says Mera AI access is needed`);
+    return {
+      status: 'ai-not-allowed'
+    };
+  }
   if (quota) {
     // The day's reading is used up. NOT a throttle: Retry-After runs to the
     // daily reset, and pausing the shared limiter for it would stall chat,
@@ -468,7 +481,7 @@ async function sendInferenceRequest(args) {
  * ms; without a usable `resetAt` it is the next 00:00 UTC, which the contract
  * fixes (Retry-After is capped at 60s for this client and says nothing about
  * the reset). Anything else, a non-JSON body included, is null and keeps its
- * ordinary handling. Reads the body as text, no `clone()`: the later branches
+ * ordinary handling. A 402 `{code:'plan-required'}` answers `'plan-required'`. Reads the body as text, no `clone()`: the later branches
  * either never read it (429) or tolerate an empty read (402).
  */
 async function dailyQuotaRefusal(res) {
@@ -479,6 +492,7 @@ async function dailyQuotaRefusal(res) {
   } catch {
     return null;
   }
+  if (res.status === 402 && body?.code === 'plan-required') return 'plan-required';
   if (!body || body.code !== 'daily-quota-exceeded') return null;
   const parsed = typeof body.resetAt === 'string' ? Date.parse(body.resetAt) : NaN;
   if (Number.isFinite(parsed)) return {

@@ -1,5 +1,6 @@
 "use strict";
 
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _auth = require("../../platform/auth");
 var _hygieneService = require("../../database/services/hygiene-service");
 var _AppScheduler = require("../AppScheduler");
@@ -57,6 +58,10 @@ _AppScheduler.AppScheduler.register({
   maxAttempts: 2,
   exclusive: true,
   handler: async (_input, ctx) => {
+    if (!(0, _aiAccessGate.meraAiAllowed)()) {
+      ctx.log('hygiene sweep skipped, no Mera AI access');
+      return;
+    }
     // No credential, no sweep. The audit inside runHygieneSweep is a BILLED
     // cloud batch that cannot succeed without one, and failing it costs the
     // user a week: the cooldown stamp would arm off a run that did nothing.

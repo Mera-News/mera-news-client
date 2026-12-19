@@ -73,11 +73,11 @@ let ProcessingMode = exports.ProcessingMode = /*#__PURE__*/function (ProcessingM
 }({});
 /** A publication (a publisher, not a feed) as shown on the publication page. */
 /** The reading check's score per criterion, 0 to 100. A criterion is null when it was not rated. */
-/** Ordering for articlesForPublisher. */
+/** Ordering for articlesForPublisher and articlesForCountry. */
 let PublisherArticleOrder = exports.PublisherArticleOrder = /*#__PURE__*/function (PublisherArticleOrder) {
   /** Newest first across all feeds over 48h, deduped by canonical URL, at most 50 per page. */
   PublisherArticleOrder["Newest"] = "NEWEST";
-  /** Last 24h ranked by largest cluster size (the original behaviour). */
+  /** Last 24h. articlesForPublisher ranks by how many other publications carry the story; articlesForCountry ranks by largest cluster size. */
   PublisherArticleOrder["TopHeadlines"] = "TOP_HEADLINES";
   return PublisherArticleOrder;
 }({});
@@ -98,6 +98,7 @@ let RelatedSortMode = exports.RelatedSortMode = /*#__PURE__*/function (RelatedSo
 }({});
 /** One top-headline slot: the representative article plus its cluster metadata (stableClusterId, clusterSize). Both are null/0 for an unclustered singleton. */
 /** Optional top-headlines block. Up to 6 scopes; limitPerScope capped at 25. */
+/** The one 30-day free trial of Individual an account can start. Present only while Free is enforced. */
 /** Review state of an LLM unblock request. PENDING awaits manual review; APPROVED/REJECTED are terminal. */
 let UnblockRequestStatus = exports.UnblockRequestStatus = /*#__PURE__*/function (UnblockRequestStatus) {
   UnblockRequestStatus["Approved"] = "APPROVED";

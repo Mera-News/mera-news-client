@@ -36,6 +36,7 @@ var _factRowsSelector = require("../../stores/fact-rows-selector");
 var coldstartTimeline = _interopRequireWildcard(require("../../diagnostics/coldstart-timeline"));
 var _retry = require("../../utils/retry");
 var _idle = require("../idle");
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _trackedStoryReconcile = require("./tracked-story-reconcile");
 var _trackActions = require("../../tracking/track-actions");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
@@ -213,13 +214,24 @@ async function stepFetchTopicIds(_userPersonaId, ctx, opts = {}) {
   // With no active topic (a fact whose topics are not made yet, a place with no fact, or every topic
   // staged for deletion), the persona query still brings the country and the world. Only no fact and
   // no place at all is terminal.
-  const activeTopics = await (0, _topicService.getActive)();
+  const allTopics = await (0, _topicService.getActive)();
+  // Without Mera AI access only followed stories are fetched, and no headline scopes. A reader who
+  // follows nothing has nothing to fetch.
+  const aiAllowed = (0, _aiAccessGate.meraAiAllowed)();
+  const activeTopics = aiAllowed ? allTopics : allTopics.filter(t => t.provenance === 'tracked');
+  if (!aiAllowed && activeTopics.length === 0) {
+    return {
+      articleToTopicTexts: new Map(),
+      serverArticleIds: [],
+      freeTopicTexts: new Set()
+    };
+  }
   if (activeTopics.length === 0 && !(await (0, _factService.hasAnyFacts)()) && (await (0, _locationService.getAll)()).length === 0) {
     throw Object.assign(new Error('no-topics-configured'), {
       code: 'no-topics-configured'
     });
   }
-  return fetchTopicIdsPersona(activeTopics, ctx, opts.background ?? false);
+  return fetchTopicIdsPersona(activeTopics, ctx, opts.background ?? false, !aiAllowed);
 }
 
 /**
@@ -367,7 +379,7 @@ async function fetchPersonaBatches(query, ctx, background) {
 /** Persona-v3 privacy-lean retrieval: build the retrieval profile from weighted
  *  topics + locations, call articleIdsForPersona, and invert the per-topic
  *  matchMeta + headline results into the persist metadata. */
-async function fetchTopicIdsPersona(activeTopics, ctx, background = false) {
+async function fetchTopicIdsPersona(activeTopics, ctx, background = false, followedOnly = false) {
   const [factWeights, locations, headlineDepths] = await Promise.all([(0, _articleSuggestionReads.getFactWeightById)(), (0, _locationService.getAll)(),
   // Per-scope depth is a personalization nicety; a read failure must degrade
   // to the shipped default rather than wedge the whole feed sync (absence
@@ -455,7 +467,7 @@ async function fetchTopicIdsPersona(activeTopics, ctx, background = false) {
     // back to this when a topic omits one. Kept in step with that ceiling so
     // the two can't disagree — a larger value here was simply dead.
     limitPerTopic: 40,
-    topHeadlines: {
+    topHeadlines: followedOnly ? undefined : {
       scopes: profile.headlineScopes.map(s => ({
         scope: s.scope === 'COUNTRY' ? _graphqlTypes.HeadlineScope.Country : _graphqlTypes.HeadlineScope.Global,
         countryCode: s.countryCode ?? null,
