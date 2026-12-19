@@ -534,11 +534,13 @@ describe('what the persona request carries', () => {
     const byText = new Map<string, Record<string, unknown>>(
       variables.query.topics.map((t: { text: string }) => [t.text, t]),
     );
-    expect(byText.get('Titan sub inquiry')).toMatchObject({ strictMatch: true });
+    // a followed story asks for every article the server holds for it; a shared text keeps its fact limit
+    expect(byText.get('Titan sub inquiry')).toMatchObject({ strictMatch: true, limit: 200 });
     // the shared text is sent once and loose: the key is absent, not false
     const shared = variables.query.topics.filter((t: { text: string }) => /gaza/i.test(t.text));
     expect(shared).toHaveLength(1);
     expect(shared[0]).not.toHaveProperty('strictMatch');
+    expect(shared[0].limit).toBeLessThanOrEqual(40);
   });
 
   it('omits strictMatch entirely when nothing is followed', async () => {

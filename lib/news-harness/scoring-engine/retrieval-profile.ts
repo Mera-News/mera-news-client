@@ -126,6 +126,10 @@ export const TOPIC_LIMIT_BASE = 10;
 export const TOPIC_LIMIT_SPAN = 40;
 export const TOPIC_LIMIT_MIN = 8;
 export const TOPIC_LIMIT_MAX = 40;
+/** A followed story asks for every article the server keeps for it (the server's
+ *  per-topic maximum): the reader follows it to see all of it, and only new ids
+ *  are fetched. */
+export const FOLLOWED_STORY_LIMIT = 200;
 
 const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
 

@@ -28,7 +28,7 @@ import {
 import { runPersonaMigrationIfNeeded } from '@/lib/services/persona-migration-service';
 import { getAll as getAllLocations } from '@/lib/database/services/location-service';
 import { getHeadlineDepths } from '@/lib/database/services/headline-depth-service';
-import { buildRetrievalProfile } from '@/lib/news-harness/scoring-engine/retrieval-profile';
+import { buildRetrievalProfile, FOLLOWED_STORY_LIMIT } from '@/lib/news-harness/scoring-engine/retrieval-profile';
 // The ONE admission predicate ("may this row enter scoring"), shared with the
 // enqueue path and the bundle builders so a headline cannot be admitted by one
 // and dropped by another.
@@ -562,7 +562,10 @@ async function fetchTopicIdsPersona(
       // OMITTED, not false, when not tracked-only — the same absence-is-default
       // rule the headline scopes follow just below, so a reader who follows no
       // stories sends the byte-identical payload they send today.
-      if (freeTopicTexts.has(normalizeTopicText(t.text))) topic.strictMatch = true;
+      if (freeTopicTexts.has(normalizeTopicText(t.text))) {
+        topic.strictMatch = true;
+        topic.limit = FOLLOWED_STORY_LIMIT;
+      }
 
       return topic;
     }),
