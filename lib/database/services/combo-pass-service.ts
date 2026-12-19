@@ -34,7 +34,7 @@ import type SettingModel from '../models/Setting';
 import type TrackedStoryModel from '../models/TrackedStory';
 import { ProcessingMode } from '../../generated/graphql-types';
 import { DEFAULT_HARNESS_CONFIG } from '../../news-harness/core/config';
-import { getFacts } from './fact-service';
+import { getFacts, isFactTopicsAuto } from './fact-service';
 import { getSetting, setSetting } from './setting-service';
 import { getAllNormalizedTexts, getAllTopicIds, normalizeTopicText } from './topic-service';
 import { getAllDeclinedNormalizedTexts } from './topic-decline-service';
@@ -297,7 +297,8 @@ export function observeActiveComboJobCount() {
  *   FULL declined list and every normalized text on the device veto them.
  * - `fact.metadata.topics` is pruned and appended in the same batch.
  * - Non-combo rows are never read into the diff, so never touched.
- * - A deleted fact is a no-op that still marks the job done.
+ * - A deleted fact, or one whose topics the reader manages, is a no-op that
+ *   still marks the job done.
  */
 export async function applyComboTopicsForFact(
   factId: string,
@@ -317,7 +318,8 @@ export async function applyComboTopicsForFact(
       : [];
 
   const fact = await factsCollection.find(factId).catch(() => null);
-  if (!fact) {
+  // A fact whose topics the reader manages is never written: the job only settles.
+  if (!fact || !isFactTopicsAuto(fact as unknown as { metadata?: Record<string, unknown> | null })) {
     if (job) {
       await database.write(async () => {
         await database.batch(markDone(result));
@@ -538,13 +540,14 @@ export async function finishComboPassIfDrained(): Promise<boolean> {
 }
 
 /**
- * Turn the pending flag into a pass. Cloud: one job per fact, then wake the
- * queue. On-device, or no facts left: no pass, clear the flag and refresh.
+ * Turn the pending flag into a pass. Cloud: one job per fact where Mera manages
+ * topics, then wake the queue. On-device, or no such fact left: no pass, clear
+ * the flag and refresh.
  */
 export async function runPendingComboPass(): Promise<'none' | 'enqueued' | 'refreshed'> {
   if (!(await isComboPending())) return 'none';
   const mode = await readProcessingModeSetting();
-  const facts = await getFacts();
+  const facts = (await getFacts()).filter(isFactTopicsAuto);
   if (mode !== ProcessingMode.Cloud || facts.length === 0) {
     await clearComboPending();
     await runEndOfPassRefresh();

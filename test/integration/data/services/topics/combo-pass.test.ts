@@ -4,7 +4,7 @@
 // combo-pass-queue.test.ts.
 import { Q } from '@nozbe/watermelondb';
 
-import { addFact, deleteFact } from '@/lib/database/services/fact-service';
+import { addFact, deleteFact, setFactTopicsAuto } from '@/lib/database/services/fact-service';
 import {
   COMBO_SIBLING_LIMIT,
 
@@ -340,6 +340,28 @@ describe('runPendingComboPass', () => {
     expect((await jobRows('topic_combo')).map((j) => j.payload.factId).sort()).toEqual([...ids].sort());
     expect(await isComboPending()).toBe(false);
     expect(feedSync.started).toBe(0); // the pass has not ended
+  });
+
+  it('queues no job for a fact whose topics the reader manages', async () => {
+    const [on, off] = await factIds(2);
+    await setFactTopicsAuto(off, false);
+    await markComboPending();
+
+    expect(await runPendingComboPass()).toBe('enqueued');
+
+    expect((await jobRows('topic_combo')).map((j) => j.payload.factId)).toEqual([on]);
+  });
+
+  it("cloud with every fact managed by the reader: 'refreshed', no pass", async () => {
+    const [only] = await factIds(1);
+    await setFactTopicsAuto(only, false);
+    await markComboPending();
+
+    expect(await runPendingComboPass()).toBe('refreshed');
+
+    expect(await jobRows()).toEqual([]);
+    expect(await isComboPending()).toBe(false);
+    await settleFeedSync(1);
   });
 
   it("on-device: 'refreshed' with no pass, the flag cleared, suggestions pruned and a feed sync fired", async () => {

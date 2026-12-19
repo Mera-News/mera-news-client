@@ -1,6 +1,6 @@
 // The empty-fact lifecycle: stuck facts move on, background ladders run on their slots, and a fact
 // goes only when every guard holds, in one write with its inbox row and audit entry.
-import { addFact, getFacts, getTopicsStatus, isRemovableEmptyFact, patchMetadata, removeEmptyFact, updateFact } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, getTopicsStatus, isRemovableEmptyFact, patchMetadata, removeEmptyFact, setFactTopicsAuto, updateFact } from '@/lib/database/services/fact-service';
 import { enqueueJob } from '@/lib/database/services/inference-job-service';
 import { getByTypes } from '@/lib/database/services/notification-service';
 import { countEmptyFactRemovals, getRecent } from '@/lib/database/services/persona-change-log-service';
@@ -125,6 +125,14 @@ describe('background ladders', () => {
     useSchedulerStore.setState({ taskCurrentStatus: { 'feed-sync': 'running' } });
     expect((await sweepTopicLifecycle({ now: T0 + HOUR })).ladders).toBe(0);
     useSchedulerStore.setState({ taskCurrentStatus: {} });
+  });
+
+  it('skip a fact whose topics the reader manages', async () => {
+    const fact = await empty();
+    await setFactTopicsAuto(fact.id, false);
+
+    expect((await sweepTopicLifecycle({ now: T0 + HOUR })).ladders).toBe(0);
+    expect(await jobRows('topic_gen')).toHaveLength(0);
   });
 
   it('stop after 3 unreadable ladders until the person taps', async () => {

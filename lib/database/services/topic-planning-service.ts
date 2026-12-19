@@ -13,7 +13,7 @@
 import { meraAiAllowed } from '../../subscription/ai-access-gate';
 import { enqueueJob, getActiveTopicGenFactIds, hasPendingJob } from './inference-job-service';
 import { getByFact } from './topic-service';
-import { getFacts, isRemovableEmptyFact, patchMetadata, removeEmptyFact, EMPTY_FACT_MIN_AGE_MS, EMPTY_FACT_REQUIRED_RUNS } from './fact-service';
+import { getFacts, isFactTopicsAuto, isRemovableEmptyFact, patchMetadata, removeEmptyFact, EMPTY_FACT_MIN_AGE_MS, EMPTY_FACT_REQUIRED_RUNS } from './fact-service';
 import { countEmptyFactRemovals } from './persona-change-log-service';
 import {
   LEGACY_EMPTY_ERROR,
@@ -184,7 +184,7 @@ export async function sweepTopicLifecycle(
     let ladders = 0;
     for (const fact of clocked) {
       const meta = fact.metadata as unknown as Record<string, number | boolean | undefined>;
-      if (meta.news_stopped === true || Number(meta[TOPICS_UNREADABLE_RUNS] ?? 0) >= MAX_UNREADABLE_RUNS) continue;
+      if (meta.news_stopped === true || !isFactTopicsAuto(fact) || Number(meta[TOPICS_UNREADABLE_RUNS] ?? 0) >= MAX_UNREADABLE_RUNS) continue;
       // Waiting on the reader's tap: a ladder is a model call.
       if (meta[TOPICS_ASK_REMOVAL] === true) continue;
       const since = Number(meta[TOPICS_EMPTY_SINCE]);

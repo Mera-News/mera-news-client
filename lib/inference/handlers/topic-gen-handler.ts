@@ -2,7 +2,7 @@
 // the skill core on cloud and the local engine on device. Combination topics
 // come only from the deferred pass (topic-combo-handler.ts), cloud only.
 
-import { getFacts } from '../../database/services/fact-service';
+import { getFacts, isFactTopicsAuto } from '../../database/services/fact-service';
 import { enqueueJob } from '../../database/services/inference-job-service';
 import { generateTopicsForFact } from '../../mera-protocol/topic-generation-service';
 import { useFloatingChatStore } from '../../stores/floating-chat-store';
@@ -286,6 +286,11 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
   const fact = allFacts.find((f) => f.id === payload.factId);
   // Deleted before its job ran: nothing to generate for and nothing to settle.
   if (!fact) return { topics: [], outcome: 'nothing-new' };
+  // The reader took this fact's topics over after the job was queued: an automatic run writes nothing.
+  if ((payload.mode === 'regenerate' || payload.background === true) && !isFactTopicsAuto(fact)) {
+    if (payload.mode === 'regenerate') await maybeFinishTopicRegeneration();
+    return { topics: [], outcome: 'nothing-new' };
+  }
   const { ownTopics, keptTopics, hasAnyTopics, declined } = await readExclusionsNow(payload.factId);
   const append = payload.mode === 'append';
   const regenerate = payload.mode === 'regenerate';

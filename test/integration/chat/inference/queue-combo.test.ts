@@ -15,7 +15,7 @@ import { COMBO_PASS_TOPIC_SYSTEM_PROMPT } from '@/lib/news-harness/prompts/perso
 import { AppScheduler } from '@/lib/scheduler/AppScheduler';
 import { useNetworkStore } from '@/lib/stores/network-store';
 import { gatewayCalls, mockGateway, server, setAppState } from '@/test/helpers';
-import { seedFacts } from '@/test/integration/chat/_helpers';
+import { addFact } from '@/lib/database/services/fact-service';
 import {
   cleanup,
   driveUntil,
@@ -296,7 +296,10 @@ describe('onDrain', () => {
 
 describe('wired to the real handler', () => {
   it('claims the pass in ONE batched gateway call with the combo prompt and settles every job', async () => {
-    const facts = await seedFacts(['Works as a nurse', 'Lives in Porto, Portugal, EU', 'From India']);
+    // All in Portugal and none about work or an interest, so each gets its own call.
+    const places = { places: ['PT'] } as unknown as Record<string, string[]>;
+    const facts = [];
+    for (const statement of ['Parents live in Porto', 'Lives in Porto, Portugal, EU', 'Grew up in Portugal']) facts.push(await addFact(statement, places));
     server.use(...mockGateway(() => '[]'));
     const batches = watchBodies('/v1/chat/completions/batch');
     const jobIds = await pass(...facts.map((f) => f.id));

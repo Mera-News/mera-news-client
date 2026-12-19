@@ -46,7 +46,8 @@ describe('fact actions', () => {
 
     const [fact] = await getFacts();
     expect(fact.statement).toBe('Likes AI news');
-    expect((await queuedJobs('topic_gen')).map((j) => j.payload)).toEqual([
+    // The trigger is fire and forget: wait for its job.
+    expect((await pollUntil(() => queuedJobs('topic_gen'), (j) => j.length > 0)).map((j) => j.payload)).toEqual([
       { factId: fact.id, factStatement: 'Likes AI news', useCloud: true },
     ]);
     expect(result).toEqual({ ...NOTHING, applied: 1 });
@@ -66,7 +67,7 @@ describe('fact actions', () => {
     const result = await executeProposalActions([{ type: 'update_fact', fact_id: fact.id, new_statement: 'new statement' }]);
 
     expect((await getFacts())[0].statement).toBe('new statement');
-    expect((await queuedJobs('topic_gen')).map((j) => j.payload)).toEqual([
+    expect((await pollUntil(() => queuedJobs('topic_gen'), (j) => j.length > 0)).map((j) => j.payload)).toEqual([
       { factId: fact.id, factStatement: 'new statement', useCloud: true },
     ]);
     expect(result).toEqual({ ...NOTHING, applied: 1 });

@@ -20,7 +20,8 @@ import {
   planTopupTopicRows,
 } from '../../news-harness/persona-management/topic-topup';
 import { parseTopicsFromOutput } from '../../news-harness/persona-management/topic-generation';
-import { appendFactMetadataTopics, getFacts, isNewsStopped, stampPlacesTopicsFor } from './fact-service';
+import { appendFactMetadataTopics, getFacts, isFactTopicsAuto, isNewsStopped, stampPlacesTopicsFor } from './fact-service';
+import { FACT_MADE_PROVENANCES } from '../../news-harness/persona-management/fact-hygiene';
 import { factLineWithPlaces, factPlaces } from '../../news-harness/persona-management/fact-places';
 import { ProcessingMode } from '../../generated/graphql-types';
 import {
@@ -165,10 +166,11 @@ const samePlaces = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((p) => b.includes(p));
 
 /**
- * Rebuild a fact's topics for its current places: retire the active non-tracked
- * ones and generate replacements (the existing floor applies). Cloud only;
- * skipped for a fact whose news is stopped. Discarded when the places change
- * while the call runs. Never throws.
+ * Rebuild a fact's topics for its current places: retire the active ones Mera
+ * made (llm, combo, migration) and generate replacements (the existing floor
+ * applies). The reader's own topics stay. Cloud only; skipped for a fact whose
+ * news is stopped or whose topics the reader manages. Discarded when the places
+ * change while the call runs. Never throws.
  */
 export async function regenerateTopicsForFact(factId: string): Promise<ReplaceOutcome> {
   if (!meraAiAllowed()) return FAILED;
@@ -180,14 +182,14 @@ export async function regenerateTopicsForFact(factId: string): Promise<ReplaceOu
     if (useMeraProtocolStore.getState().processingMode === ProcessingMode.OnDevice) return FAILED;
 
     const fact = (await getFacts()).find((f) => f.id === factId);
-    if (!fact || isNewsStopped(fact)) return FAILED;
+    if (!fact || isNewsStopped(fact) || !isFactTopicsAuto(fact)) return FAILED;
     const snapshot = factPlaces(fact);
 
     const owned = (await getByFact(factId)).filter((t) => t.status === 'active');
-    const retireIds = owned.filter((t) => t.provenance !== 'tracked').map((t) => t.id);
+    const retireIds = owned.filter((t) => FACT_MADE_PROVENANCES.has(t.provenance)).map((t) => t.id);
     const outcome = await generateAndReplace(factId, Math.max(1, owned.length), retireIds, async () => {
       const now = (await getFacts()).find((f) => f.id === factId);
-      return !!now && !isNewsStopped(now) && samePlaces(factPlaces(now), snapshot);
+      return !!now && !isNewsStopped(now) && isFactTopicsAuto(now) && samePlaces(factPlaces(now), snapshot);
     });
     if (outcome.ok) await stampPlacesTopicsFor(factId, snapshot);
     return outcome;

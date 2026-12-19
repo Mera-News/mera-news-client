@@ -84,6 +84,7 @@ export const CALLS: Record<string, (c: Ctx) => unknown[]> = {
   deleteAllFacts: () => [],
   updateFact: (c) => [c.factId, { statement: 'Follows chess openings' }],
   setFactPlaces: (c) => [c.factId, ['Oslo'], 'user'],
+  setFactTopicsAuto: (c) => [c.factId, false],
   markFactPlacesWrong: (c) => [c.factId],
   marks: (c) => [{
     opens: [{ articleId: c.suggestion.articleId, surface: 'feed' }],

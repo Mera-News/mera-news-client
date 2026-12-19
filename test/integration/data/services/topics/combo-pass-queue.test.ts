@@ -93,14 +93,15 @@ afterEach(async () => {
 });
 
 it('enqueue -> real queue -> topic_combo handler -> gateway -> combo rows + metadata + jobs done -> feed sync', async () => {
-  const nurse = await addFact('Works as a paediatric nurse');
-  const porto = await addFact('Lives in Porto, Portugal');
+  // Both in Portugal and neither about work or an interest, so the pass pairs them.
+  const parents = await addFact('Parents live in Porto', { places: ['PT|Porto|Porto'] } as unknown as Record<string, string[]>);
+  const porto = await addFact('Lives in Porto, Portugal', { places: ['PT|Porto|Porto'] } as unknown as Record<string, string[]>);
   // Isolated topics a chat saved earlier: the pass must leave them alone.
-  const [nurseIsolated] = await createTopics([
-    { factId: nurse.id, text: 'Paediatric nursing pay', weight: 0.75, provenance: 'llm' },
+  const [parentsIsolated] = await createTopics([
+    { factId: parents.id, text: 'Porto parents healthcare', weight: 0.75, provenance: 'llm' },
   ]);
   const [portoIsolated] = await createTopics([{ factId: porto.id, text: 'Porto weather', weight: 0.75, provenance: 'llm' }]);
-  await recordDecline('Paediatric nurse shortages', nurse.id);
+  await recordDecline('Porto pension rules', parents.id);
 
   const seen: string[] = [];
   server.use(
@@ -108,12 +109,12 @@ it('enqueue -> real queue -> topic_combo handler -> gateway -> combo rows + meta
       const user = call.messages.find((m) => m.role === 'user')?.content ?? '';
       const statement = /^Fact: "([^"]+)"/m.exec(user)?.[1] ?? '';
       seen.push(statement);
-      if (statement.includes('nurse')) return JSON.stringify(['Paediatric nurse pay in Porto', 'Paediatric nurse shortages']);
-      if (statement.includes('Porto')) return JSON.stringify(['Porto rent for nurses']);
+      if (statement.includes('Parents')) return JSON.stringify(['Porto elder care', 'Porto pension rules']);
+      if (statement.includes('Porto')) return JSON.stringify(['Porto family visas']);
       return '[]';
     }),
   );
-  const { jobIds } = await enqueueComboPass([nurse.id, porto.id], 'pass-e2e');
+  const { jobIds } = await enqueueComboPass([parents.id, porto.id], 'pass-e2e');
   useStrictClock(Date.now());
 
   await driveDone(inferenceQueue.start());
@@ -124,30 +125,30 @@ it('enqueue -> real queue -> topic_combo handler -> gateway -> combo rows + meta
   await driveUntil(() => feedSync.finished === 1, 'the end-of-pass feed sync');
 
   // The gateway saw one combo call per fact, with the combo system prompt.
-  expect(seen.sort()).toEqual(['Lives in Porto, Portugal', 'Works as a paediatric nurse']);
+  expect(seen.sort()).toEqual(['Lives in Porto, Portugal', 'Parents live in Porto']);
   for (const call of gatewayCalls('batch')) expect(call.messages[0].content).toBe(COMBO_PASS_TOPIC_SYSTEM_PROMPT);
 
   // The new combo rows, per fact, with the combo seed weight; a declined text was vetoed.
-  const nurseRows = await getByFact(nurse.id);
+  const parentsRows = await getByFact(parents.id);
   const portoRows = await getByFact(porto.id);
-  const comboOf = (rows: typeof nurseRows) => rows.filter((r) => r.provenance === 'combo');
-  expect(comboOf(nurseRows).map((r) => [r.text, r.status, r.weight])).toEqual([
-    ['Paediatric nurse pay in Porto', 'active', DEFAULT_HARNESS_CONFIG.topicGen.topupTopicWeight],
+  const comboOf = (rows: typeof parentsRows) => rows.filter((r) => r.provenance === 'combo');
+  expect(comboOf(parentsRows).map((r) => [r.text, r.status, r.weight])).toEqual([
+    ['Porto elder care', 'active', DEFAULT_HARNESS_CONFIG.topicGen.topupTopicWeight],
   ]);
   expect(comboOf(portoRows).map((r) => [r.text, r.status, r.weight])).toEqual([
-    ['Porto rent for nurses', 'active', DEFAULT_HARNESS_CONFIG.topicGen.topupTopicWeight],
+    ['Porto family visas', 'active', DEFAULT_HARNESS_CONFIG.topicGen.topupTopicWeight],
   ]);
   // The isolated rows are untouched.
-  expect(nurseRows.find((r) => r.id === nurseIsolated.id)).toMatchObject({ provenance: 'llm', weight: 0.75, status: 'active' });
+  expect(parentsRows.find((r) => r.id === parentsIsolated.id)).toMatchObject({ provenance: 'llm', weight: 0.75, status: 'active' });
   expect(portoRows.find((r) => r.id === portoIsolated.id)).toMatchObject({ provenance: 'llm', weight: 0.75, status: 'active' });
 
   // The second topic reader moved with the table.
-  expect(await metadataTopics(nurse.id)).toEqual(['Paediatric nursing pay', 'Paediatric nurse pay in Porto']);
-  expect(await metadataTopics(porto.id)).toEqual(['Porto weather', 'Porto rent for nurses']);
+  expect(await metadataTopics(parents.id)).toEqual(['Porto parents healthcare', 'Porto elder care']);
+  expect(await metadataTopics(porto.id)).toEqual(['Porto weather', 'Porto family visas']);
 
   // Every job is done, with its result, and the facts are all still there.
   const jobs = await jobRows('topic_combo');
   expect(jobs.map((j) => j.id).sort()).toEqual([...jobIds].sort());
   expect(jobs.map((j) => j.status)).toEqual(['done', 'done']);
-  expect((await getFacts()).map((f) => f.id).sort()).toEqual([nurse.id, porto.id].sort());
+  expect((await getFacts()).map((f) => f.id).sort()).toEqual([parents.id, porto.id].sort());
 });

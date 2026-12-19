@@ -5,6 +5,7 @@ import { meraAiAllowed } from '../subscription/ai-access-gate';
 import {
   deleteFact,
   getFacts,
+  isFactTopicsAuto,
   patchMetadata,
 } from '../database/services/fact-service';
 import { getSetting } from '../database/services/setting-service';
@@ -244,6 +245,12 @@ export function triggerTopicGeneration(
   void startTopicGeneration(savedFactEntries);
 }
 
+/** False for a fact whose topics the reader manages. A fact not found (or a failed read) counts as on. */
+async function topicsAutoFor(factId: string): Promise<boolean> {
+  const fact = (await getFacts().catch(() => [])).find((f) => f.id === factId);
+  return !fact || isFactTopicsAuto(fact);
+}
+
 /**
  * ONE QUEUED JOB PER FACT, cloud or on-device. Every run is ISOLATED:
  * the handler sees this fact alone, and combination topics come only from the
@@ -256,6 +263,8 @@ export function triggerTopicGeneration(
  */
 export async function startTopicGeneration(
   savedFactEntries: TopicGenEntry[],
+  /** The reader asked (Retry): runs even on a fact whose topics the reader manages. */
+  opts: { asked?: boolean } = {},
 ): Promise<void> {
   if (savedFactEntries.length === 0) return;
   if (!meraAiAllowed()) return;
@@ -267,7 +276,11 @@ export async function startTopicGeneration(
       if (enqueuingTopicGen.has(entry.id)) return;
       enqueuingTopicGen.add(entry.id);
       try {
-        if (await hasPendingJob('topic_gen', 'factId', entry.id)) return;
+        const [pending, auto] = await Promise.all([
+          hasPendingJob('topic_gen', 'factId', entry.id),
+          opts.asked ? true : topicsAutoFor(entry.id),
+        ]);
+        if (pending || !auto) return;
         await enqueueJob('topic_gen', {
           factId: entry.id,
           factStatement: entry.statement,
@@ -322,7 +335,7 @@ async function retryTopicGenerationLocal(
       error: String(err),
     });
   }
-  await startTopicGeneration([{ id: factId, statement: factStatement, skillId }]);
+  await startTopicGeneration([{ id: factId, statement: factStatement, skillId }], { asked: true });
 }
 
 export const retryTopicGeneration = command('retryTopicGeneration', retryTopicGenerationLocal);

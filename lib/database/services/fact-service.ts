@@ -899,6 +899,22 @@ export function isNewsStopped(fact: { metadata?: Record<string, unknown> | null 
   return fact.metadata?.news_stopped === true;
 }
 
+/** "Mera manages topics": absent means on. Off, no automatic writer adds, retires or regenerates the fact's topics. */
+export function isFactTopicsAuto(fact: { metadata?: Record<string, unknown> | null }): boolean {
+  return fact.metadata?.topics_auto !== false;
+}
+
+/** On clears the key (null crosses the pod wire). Turning it back on regenerates that fact's topics once. */
+async function setFactTopicsAutoLocal(factId: string, on: boolean): Promise<void> {
+  const before = await patchMetadataLocal(factId, { topics_auto: on ? null : false });
+  if (!on || !before || before.topics_auto !== false) return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { regenerateFactTopics } = require('./topic-regeneration-service') as typeof import('./topic-regeneration-service');
+  await regenerateFactTopics(factId);
+}
+
+export const setFactTopicsAuto = command('setFactTopicsAuto', setFactTopicsAutoLocal);
+
 export type FactFeedLevel = 'low' | 'medium' | 'high';
 
 /** The lowest relevance band a fact's stories show at in the Feed. */

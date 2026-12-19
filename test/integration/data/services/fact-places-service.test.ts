@@ -1,6 +1,6 @@
 // Fact places services : set / equal / user guard / change-log row / revert / mark wrong / stop news /
 // regeneration gates. Real in-memory DB; only the model gateway is faked.
-import { addFact, getFacts, markFactPlacesWrong, setFactPlaces, stopNewsForFact } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, markFactPlacesWrong, setFactPlaces, setFactTopicsAuto, stopNewsForFact } from '@/lib/database/services/fact-service';
 import { getRecent, revertChange } from '@/lib/database/services/persona-change-log-service';
 import { sweepForMutation } from '@/lib/database/services/persona-mutation-sweeps';
 import { regenerateTopicsForFact } from '@/lib/database/services/topic-replacement-service';
@@ -153,5 +153,36 @@ describe('regenerateTopicsForFact gates', () => {
     await stopNewsForFact(fact.id);
     expect((await advanceUntilDone(regenerateTopicsForFact(fact.id))).ok).toBe(false);
     expect(gatewayCalls()).toHaveLength(0);
+  });
+
+  it('skips a fact whose topics the reader manages, without asking a model', async () => {
+    const { fact, topics } = await seedFact('Lives in Amsterdam', ['Amsterdam news']);
+    await addFact('Works as a nurse');
+    await advanceUntilDone(setFactTopicsAuto(fact.id, false));
+
+    expect((await advanceUntilDone(regenerateTopicsForFact(fact.id))).ok).toBe(false);
+
+    expect(gatewayCalls()).toHaveLength(0);
+    expect((await getByFact(fact.id)).find((t) => t.id === topics[0].id)?.status).toBe('active');
+  });
+
+  it('a places change never retires the reader\'s own topics, only the ones Mera made', async () => {
+    const { fact } = await seedFact('Lives in Amsterdam', [
+      { text: 'Amsterdam news', provenance: 'llm' },
+      { text: 'Amsterdam canal tours', provenance: 'user' },
+      { text: 'Amsterdam football', provenance: 'feedback' },
+      { text: 'Amsterdam rent rules', provenance: 'combo' },
+    ]);
+    await addFact('Works as a nurse');
+    server.use(...mockGateway(() => '["Amsterdam housing rules", "Amsterdam tram strikes", "Netherlands energy prices"]'));
+
+    const out = await advanceUntilDone(regenerateTopicsForFact(fact.id));
+
+    expect(out.ok).toBe(true);
+    const byText = new Map((await getByFact(fact.id)).map((t) => [t.text, t.status]));
+    expect(byText.get('Amsterdam canal tours')).toBe('active');
+    expect(byText.get('Amsterdam football')).toBe('active');
+    expect(byText.get('Amsterdam news')).toBe('retired');
+    expect(byText.get('Amsterdam rent rules')).toBe('retired');
   });
 });

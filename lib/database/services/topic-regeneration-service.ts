@@ -1,8 +1,10 @@
 // One-time regeneration of fact-made topics after the topic-generation algorithm changes.
 //
 // Bump TOPIC_GENERATION_VERSION in the release that changes how topics are made. Every device then
-// regenerates its fact-made topics (provenance llm, combo, migration) once, after the update applies.
-// The reader's own topics (user, tracked, feedback) and declines are never touched.
+// regenerates its fact-made topics (provenance llm, combo, migration) once, after the update applies,
+// on every fact where Mera manages topics (metadata topics_auto not false), a fact that holds no
+// fact-made topic included. The reader's own topics (user, tracked, feedback) and declines are never
+// touched, and a fact whose news is stopped is left alone.
 //
 // The feed never goes empty: a fact's old topics are retired only after that fact's new topics have
 // landed, in the same write that stamps the fact. A failure or an empty answer keeps the old topics
@@ -15,14 +17,13 @@ import database from '../index';
 import logger from '../../logger';
 import { platform } from '../../platform';
 import { ACTION_NAMES } from '../../news-harness/persona-management/action-names';
-import { FACT_MADE_PROVENANCES } from '../../news-harness/persona-management/fact-hygiene';
 import { inferenceQueue } from '../../inference/InferenceQueue';
 import { useMeraProtocolStore } from '../../stores/mera-protocol-store';
 import { ProcessingMode } from '../../generated/graphql-types';
 import { enqueueJob, hasPendingJob } from './inference-job-service';
 import { prepareAppend } from './persona-change-log-service';
 import { holdOrphanPrune, markComboPending, runPendingComboPass } from './combo-pass-service';
-import { getFacts } from './fact-service';
+import { getFacts, isFactTopicsAuto, isNewsStopped } from './fact-service';
 import { getSetting, setSetting } from './setting-service';
 import { normalizeTopicText } from './topic-service';
 import type FactModel from '../models/Fact';
@@ -30,7 +31,7 @@ import type TopicModel from '../models/Topic';
 import type TrackedStoryModel from '../models/TrackedStory';
 
 /** Bump when topic generation changes. A device with no row reads as 1. */
-export const TOPIC_GENERATION_VERSION = 2;
+export const TOPIC_GENERATION_VERSION = 3;
 export const TOPIC_GENERATION_VERSION_KEY = 'topic_generation_version';
 /** Fact metadata key: the version that last regenerated this fact's topics. */
 export const FACT_TOPIC_GEN_VERSION = 'topic_gen_version';
@@ -50,23 +51,14 @@ export async function readTopicGenerationVersion(): Promise<number> {
   return Number.isFinite(n) && n > 0 ? n : 1;
 }
 
-/** Ids of facts that own at least one active fact-made topic. */
-async function factIdsWithFactMadeTopics(): Promise<Set<string>> {
-  const rows = await topicsCollection
-    .query(
-      Q.where('status', 'active'),
-      Q.where('provenance', Q.oneOf([...FACT_MADE_PROVENANCES])),
-      Q.where('pending_delete_at', null),
-    )
-    .fetch();
-  return new Set(rows.map((r) => r.factId).filter((id): id is string => !!id));
-}
-
-/** Facts whose fact-made topics still wait for this version's regeneration. */
+/** Facts still waiting for this version's regeneration. */
 async function factsStillOwed() {
-  const withTopics = await factIdsWithFactMadeTopics();
-  const facts = (await getFacts()).filter((f) => withTopics.has(f.id));
-  return facts.filter((f) => Number((f.metadata as Record<string, unknown> | undefined)?.[FACT_TOPIC_GEN_VERSION]) !== TOPIC_GENERATION_VERSION);
+  return (await getFacts()).filter(
+    (f) =>
+      isFactTopicsAuto(f) &&
+      !isNewsStopped(f) &&
+      Number((f.metadata as Record<string, unknown> | undefined)?.[FACT_TOPIC_GEN_VERSION]) !== TOPIC_GENERATION_VERSION,
+  );
 }
 
 /**
@@ -185,6 +177,37 @@ export async function maybeFinishTopicRegeneration(): Promise<boolean> {
   }
 }
 
+/** One regenerate-mode topic_gen job, unless one is already waiting for the fact. */
+async function queueRegenerate(fact: { id: string; statement: string }): Promise<boolean> {
+  if (await hasPendingJob('topic_gen', 'factId', fact.id)) return false;
+  return !!(await enqueueJob('topic_gen', {
+    factId: fact.id,
+    factStatement: fact.statement,
+    useCloud: true,
+    mode: 'regenerate',
+    background: true,
+  }));
+}
+
+/**
+ * The version regeneration for one fact: queued when Mera manages its topics again. Cloud only and
+ * with Mera AI access, like the sweep; a stopped fact is left alone. Returns whether a job was queued.
+ */
+export async function regenerateFactTopics(factId: string): Promise<boolean> {
+  try {
+    if (!meraAiAllowed()) return false;
+    if (useMeraProtocolStore.getState().processingMode !== ProcessingMode.Cloud) return false;
+    const fact = (await getFacts()).find((f) => f.id === factId);
+    if (!fact || !isFactTopicsAuto(fact) || isNewsStopped(fact)) return false;
+    const queued = await queueRegenerate(fact);
+    if (queued) inferenceQueue.notify();
+    return queued;
+  } catch (err) {
+    logger.warn('[topic-regen] one fact failed', { error: String(err) });
+    return false;
+  }
+}
+
 let sweep: Promise<number> | null = null;
 
 /**
@@ -202,26 +225,15 @@ export function ensureTopicsRegenerated(): Promise<number> {
       if ((await readTopicGenerationVersion()) >= TOPIC_GENERATION_VERSION) return 0;
       const owed = await factsStillOwed();
       if (owed.length === 0) {
-        // Nothing to rebuild (a fresh install): stamp, no model call and no combo pass.
+        // Nothing to rebuild (no facts, or the reader manages every one): stamp, no model call, no combo pass.
         await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
         return 0;
       }
       // Only cloud generation changed: on-device prompts are the same, so rebuilding would only churn.
       // The version stays unstamped, so a later switch to cloud regenerates.
       if (useMeraProtocolStore.getState().processingMode !== ProcessingMode.Cloud) return 0;
-      const useCloud = true;
       let queued = 0;
-      for (const fact of owed) {
-        if (await hasPendingJob('topic_gen', 'factId', fact.id)) continue;
-        await enqueueJob('topic_gen', {
-          factId: fact.id,
-          factStatement: fact.statement,
-          useCloud,
-          mode: 'regenerate',
-          background: true,
-        });
-        queued++;
-      }
+      for (const fact of owed) if (await queueRegenerate(fact)) queued++;
       if (queued > 0) inferenceQueue.notify();
       logger.info('[topic-regen] queued', { facts: owed.length, queued });
       return queued;

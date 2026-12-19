@@ -16,7 +16,7 @@
 import { AppScheduler } from '../scheduler/AppScheduler';
 import { command } from './command';
 import { commitFactChoices } from '../chat-tools/fact-commit';
-import { addFact, deleteFact, deleteAllFacts, updateFact, setFactPlaces, markFactPlacesWrong, stopNewsForFact, removeFailedChatFact, patchMetadata } from '../database/services/fact-service';
+import { addFact, deleteFact, deleteAllFacts, updateFact, setFactPlaces, markFactPlacesWrong, stopNewsForFact, removeFailedChatFact, patchMetadata, setFactTopicsAuto } from '../database/services/fact-service';
 import { nudgeFactWeight } from '../database/services/mutation-rails-service';
 import { createTopics, retire, reactivate, setWeight } from '../database/services/topic-service';
 import { deleteTopicWithDecline, undoPendingDelete, recordDecline, removeDecline } from '../database/services/topic-decline-service';
@@ -98,6 +98,7 @@ export const COMMANDS = {
   saveStandaloneArticle,
   saveSuggestion,
   setFactPlaces,
+  setFactTopicsAuto,
   setLocationWeightLogged,
   setRole,
   setSetting,

@@ -9,7 +9,10 @@
 // ONE batched cloud call per run: this job's fact plus up to seven pending
 // siblings of the same pass (the gateway's batch concurrency). Each fact gets
 // its own call over itself plus up to 25 supporting facts, newest first, with
-// no location line. Results are deduped against every topic on the device, the
+// no location line. Only facts that share a country pair, and never a fact
+// about work or an interest (a place fact beside a job made topics like
+// "Nieuw-West AI news app regulation"). A fact whose topics the reader manages
+// gets no call and no write. Results are deduped against every topic on the device, the
 // full declined list and each other, then written per fact as a diff by
 // `applyComboTopicsForFact`, which also marks that fact's job done.
 //
@@ -27,7 +30,7 @@ import {
   readProcessingModeSetting,
   releaseComboJobs,
 } from '../../database/services/combo-pass-service';
-import { getFacts } from '../../database/services/fact-service';
+import { getFacts, isFactTopicsAuto } from '../../database/services/fact-service';
 import { getAllNormalizedTexts, normalizeTopicText } from '../../database/services/topic-service';
 import { getAllDeclinedNormalizedTexts } from '../../database/services/topic-decline-service';
 import { cloudBatchComplete } from '../../llm/cloudComplete';
@@ -40,8 +43,9 @@ import {
 import { parseTopicsFromOutput } from '../../news-harness/persona-management/topic-generation';
 import { planTopupTopicRows } from '../../news-harness/persona-management/topic-topup';
 import { isDeferrableError } from '../job-defer';
-import { describeFactPlaces } from '../../news-harness/persona-management/fact-places';
-import { capitalizePlaceNames, namesFact } from '@/lib/mera-harness';
+import { describeFactPlaces, factPlaces, parsePlace } from '../../news-harness/persona-management/fact-places';
+import { capitalizePlaceNames, namesFact, topicSkillForAttribute } from '@/lib/mera-harness';
+import type { Fact } from '../../mera-protocol-toolkit/types';
 import logger from '../../logger';
 import type { JobContext } from '../InferenceQueue';
 
@@ -53,6 +57,29 @@ export interface TopicComboPayload {
 /** Supporting facts per call, newest first. */
 export const COMBO_MAX_SUPPORTING_FACTS = 25;
 const COMBO_TEMPERATURE = 0.3;
+
+const WORK_OR_INTEREST_SKILLS: ReadonlySet<string> = new Set(['topics/profession', 'topics/interest']);
+const WORK_OR_INTEREST_WORDS =
+  /\b(?:works?|working|worked|job|jobs|employed|career|profession|studies|studying|interested|interests?|follows?|following|likes?|loves?|enjoys?|supports?|fan|plays?|playing|invests?|investing|hobby|hobbies)\b/i;
+
+/** Not about work or an interest. */
+function pairable(fact: Fact): boolean {
+  if (WORK_OR_INTEREST_SKILLS.has(topicSkillForAttribute(fact.questionnaireAttribute))) return false;
+  // shortcut: a chat-made fact carries no attribute, so its kind is read off its words; upgrade by storing the topic skill on the fact.
+  return !WORK_OR_INTEREST_WORDS.test(fact.statement);
+}
+
+function countriesOf(fact: Fact): Set<string> {
+  return new Set(factPlaces(fact).map((p) => parsePlace(p)?.country).filter((c): c is string => !!c));
+}
+
+/** The facts a combination for `fact` may draw on: both pairable, sharing at least one country. */
+function comboPartners(fact: Fact, facts: readonly Fact[]): Fact[] {
+  if (!pairable(fact)) return [];
+  const mine = countriesOf(fact);
+  if (mine.size === 0) return [];
+  return facts.filter((f) => f.id !== fact.id && pairable(f) && [...countriesOf(f)].some((c) => mine.has(c)));
+}
 /** Four topics plus JSON is well under this; thinking is off. */
 const COMBO_MAX_TOKENS = 400;
 
@@ -82,12 +109,13 @@ export async function handleTopicComboJob(
 
     for (const w of work) {
       const fact = byId.get(w.factId);
-      const supporting = fact
-        ? facts.filter((f) => f.id !== fact.id).slice(0, COMBO_MAX_SUPPORTING_FACTS).map((f) => f.statement)
+      const supporting = fact && isFactTopicsAuto(fact)
+        ? comboPartners(fact, facts).slice(0, COMBO_MAX_SUPPORTING_FACTS).map((f) => f.statement)
         : [];
       if (!fact || supporting.length === 0) {
-        // Deleted since the pass was queued, or nothing to combine with: an
-        // empty apply clears any stale combo rows and settles the job.
+        // Deleted since the pass was queued, managed by the reader, or nothing to
+        // combine with: an empty apply clears any stale combo rows (never on a
+        // fact the reader manages) and settles the job.
         await applyComboTopicsForFact(w.factId, [], w.jobId);
         outstanding.delete(w.jobId);
         continue;

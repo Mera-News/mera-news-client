@@ -3,7 +3,7 @@
 // topic is retired only after that fact's new topics landed; the setting is stamped once every fact
 // is done. Only the model, at the gateway edge, is faked.
 import database from '@/lib/database';
-import { addFact, getFacts } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, isFactTopicsAuto, patchMetadata, setFactTopicsAuto } from '@/lib/database/services/fact-service';
 import { isComboPending, runEndOfPassRefresh } from '@/lib/database/services/combo-pass-service';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
@@ -21,6 +21,7 @@ import { mockGateway, server } from '@/test/helpers';
 import { testHost } from '@/test/helpers/platform-host';
 import { installLlama } from '@/test/integration/chat/_helpers';
 import { bareRow, idsInDb } from '@/test/integration/data/services/suggestions/support';
+import { exportDevice, importInto } from '@/test/integration/data/backup/support';
 import { cleanup, driveDone, jobRows, prepare } from './kit';
 
 beforeEach(async () => {
@@ -73,13 +74,38 @@ describe('the sweep', () => {
     expect(await sweep()).toBe(1);
   });
 
-  it('a fresh install with no fact-made topics is stamped and queues nothing', async () => {
-    const fact = await addFact('Plays chess');
-    await createTopics([{ factId: fact.id, text: 'Chess openings', weight: 1, provenance: 'user' }]);
-
+  it('a fresh install with no facts is stamped and queues nothing', async () => {
     expect(await sweep()).toBe(0);
 
     expect(await version()).toBe(String(TOPIC_GENERATION_VERSION));
+    expect(await jobRows('topic_gen')).toHaveLength(0);
+  });
+
+  it('a fact that holds no Mera-made topic is regenerated too', async () => {
+    const fact = await addFact('Plays chess');
+    await createTopics([{ factId: fact.id, text: 'Chess openings', weight: 1, provenance: 'user' }]);
+
+    expect(await sweep()).toBe(1);
+
+    expect((await jobRows('topic_gen')).map((j) => (j.payload as Record<string, unknown>).factId)).toEqual([fact.id]);
+    expect(await version()).toBeNull();
+  });
+
+  it('skips a fact whose topics the reader manages, and stamps when only such facts are left', async () => {
+    const off = await oldInstallFact();
+    await driveDone(setFactTopicsAuto(off.id, false));
+
+    expect(await sweep()).toBe(0);
+
+    expect(await jobRows('topic_gen')).toHaveLength(0);
+    expect(await version()).toBe(String(TOPIC_GENERATION_VERSION));
+  });
+
+  it('skips a fact whose news is stopped', async () => {
+    const fact = await oldInstallFact();
+    await driveDone(patchMetadata(fact.id, { news_stopped: true }));
+
+    expect(await sweep()).toBe(0);
     expect(await jobRows('topic_gen')).toHaveLength(0);
   });
 
@@ -120,6 +146,83 @@ describe('the sweep', () => {
     await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
     expect(await sweep()).toBe(0);
     expect(await jobRows('topic_gen')).toHaveLength(0);
+  });
+});
+
+describe('Mera manages topics', () => {
+  it('is on for a fact never written, off once turned off', async () => {
+    const fact = await oldInstallFact();
+    expect(isFactTopicsAuto(fact)).toBe(true);
+
+    await driveDone(setFactTopicsAuto(fact.id, false));
+
+    const now = (await getFacts()).find((f) => f.id === fact.id)!;
+    expect(now.metadata?.topics_auto).toBe(false);
+    expect(isFactTopicsAuto(now)).toBe(false);
+  });
+
+  it('turned back on clears the key and queues one regeneration for that fact only', async () => {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    const fact = await oldInstallFact();
+    const other = await oldInstallFact('Works as a tram driver in Rzeszow');
+    await driveDone(setFactTopicsAuto(fact.id, false));
+
+    await driveDone(setFactTopicsAuto(fact.id, true));
+
+    const now = (await getFacts()).find((f) => f.id === fact.id)!;
+    expect(now.metadata).not.toHaveProperty('topics_auto');
+    const jobs = await jobRows('topic_gen');
+    expect(jobs.map((j) => j.payload as Record<string, unknown>)).toEqual([
+      expect.objectContaining({ factId: fact.id, mode: 'regenerate' }),
+    ]);
+    expect(other.id).toBeTruthy();
+    // Turning on a fact that was already on queues nothing more.
+    await driveDone(setFactTopicsAuto(other.id, true));
+    expect(await jobRows('topic_gen')).toHaveLength(1);
+  });
+
+  it('after a restore that resets the version, the sweep still skips a fact turned off', async () => {
+    const off = await oldInstallFact();
+    const on = await oldInstallFact('Works as a tram driver in Rzeszow');
+    await driveDone(setFactTopicsAuto(off.id, false));
+    const { blob } = await driveDone(exportDevice());
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+
+    await driveDone(importInto(blob));
+    expect(await version()).toBe('1');
+
+    expect(await sweep()).toBe(1);
+    expect((await jobRows('topic_gen')).map((j) => (j.payload as Record<string, unknown>).factId)).toEqual([on.id]);
+  });
+
+  it('Suggest more on a fact turned off still runs, mints Mera-made topics, and a later regeneration replaces them', async () => {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    const fact = await oldInstallFact();
+    await driveDone(setFactTopicsAuto(fact.id, false));
+    reply('["Lisbon tram fares"]');
+    await driveDone(handleTopicGenJob({ factId: fact.id, factStatement: fact.statement, useCloud: true, mode: 'append' }));
+    expect(await state(fact.id)).toContain('Lisbon tram fares|llm|active');
+
+    await driveDone(setFactTopicsAuto(fact.id, true));
+    reply('["Portugal cost of living", "Portugal housing costs", "Portugal energy prices", "Lisbon transport disruption", "Portugal data breaches", "Portugal interest rates"]');
+    await runJobs();
+
+    expect(await state(fact.id)).toContain('Lisbon tram fares|llm|retired');
+    expect(await state(fact.id)).toContain('Fado concerts|user|active');
+  });
+
+  it('a regenerate job for a fact turned off after it was queued writes nothing', async () => {
+    const fact = await oldInstallFact();
+    await sweep();
+    await driveDone(setFactTopicsAuto(fact.id, false));
+    const before = await state(fact.id);
+    reply('["Portugal cost of living", "Portugal housing costs", "Portugal energy prices", "Lisbon transport disruption", "Portugal data breaches", "Portugal interest rates"]');
+
+    await runJobs();
+
+    expect(await state(fact.id)).toEqual(before);
+    expect(await factVersion(fact.id)).toBeUndefined();
+    expect(await version()).toBe(String(TOPIC_GENERATION_VERSION));
   });
 });
 

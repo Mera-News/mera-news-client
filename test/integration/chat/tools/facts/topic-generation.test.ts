@@ -1,11 +1,11 @@
 // Topic generation for a saved fact: one queued, isolated `topic_gen` job per fact,
 // cloud or on-device, and the user-initiated retry. The inference queue is NOT started unless a
 // test says so, so the rows enqueued are what is asserted.
-import { addFact, getFacts, getTopicsStatus } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, getTopicsStatus, setFactTopicsAuto } from '@/lib/database/services/fact-service';
 import { getByFact } from '@/lib/database/services/topic-service';
 import { beginTopicGeneration } from '@/lib/database/services/topic-generation-status-service';
 import { inferenceQueue } from '@/lib/inference/InferenceQueue';
-import { retryTopicGeneration, startTopicGeneration } from '@/lib/chat-tools/tool-handlers';
+import { retryTopicGeneration, startTopicGeneration, triggerTopicGeneration } from '@/lib/chat-tools/tool-handlers';
 import { gatewayCalls } from '@/test/helpers';
 import { resetChatModules, setProcessingMode } from '@/test/integration/chat/_helpers';
 import { pollUntil, queuedJobs } from './kit';
@@ -101,6 +101,33 @@ describe('retryTopicGeneration', () => {
     await Promise.all([retryTopicGeneration(fact.id, 'Works in AI'), retryTopicGeneration(fact.id, 'Works in AI')]);
 
     expect(await queuedJobs()).toHaveLength(1);
+  });
+});
+
+describe('a fact whose topics the reader manages', () => {
+  it('gets no topic job from a chat save or a reworded fact', async () => {
+    const off = await addFact('Works in AI');
+    const on = await addFact('Lives in Porto');
+    await setFactTopicsAuto(off.id, false);
+
+    triggerTopicGeneration([
+      { id: off.id, statement: 'Works in AI research' },
+      { id: on.id, statement: 'Lives in Porto' },
+    ]);
+
+    const jobs = await pollUntil(() => queuedJobs(), (j) => j.length > 0);
+    await pollUntil(() => queuedJobs(), () => false, 200);
+    expect((await queuedJobs()).map((j) => j.payload.factId)).toEqual([on.id]);
+    expect(jobs.length).toBeGreaterThan(0);
+  });
+
+  it('still gets one when the reader taps Retry', async () => {
+    const fact = await addFact('Works in AI');
+    await setFactTopicsAuto(fact.id, false);
+
+    await retryTopicGeneration(fact.id, 'Works in AI');
+
+    expect((await queuedJobs()).map((j) => j.payload.factId)).toEqual([fact.id]);
   });
 });
 
