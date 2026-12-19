@@ -8,6 +8,7 @@ import { generateTopicsForFact } from '../../mera-protocol/topic-generation-serv
 import { useFloatingChatStore } from '../../stores/floating-chat-store';
 import { getByFact, normalizeTopicText } from '../../database/services/topic-service';
 import {
+  afterFactRegenerated,
   maybeFinishTopicRegeneration,
   noteRegenerateFailure,
   retireReplacedFactTopics,
@@ -277,7 +278,7 @@ async function finishRegenerate(
   logger.info('[topic-gen] regenerated', { factId, minted: fresh.length, retired });
   useFloatingChatStore.getState().notifyFactMutation();
   if (fresh.length > 0) followWithFeedSync();
-  await maybeFinishTopicRegeneration();
+  await afterFactRegenerated();
   return { topics: fresh, outcome: fresh.length > 0 ? 'added' : 'nothing-new' };
 }
 

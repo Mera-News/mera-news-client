@@ -10,6 +10,9 @@
 // landed, in the same write that stamps the fact. A failure or an empty answer keeps the old topics
 // and the next launch retries only the facts still missing. Combo topics are rebuilt once, by the
 // combo pass, after every fact is done.
+//
+// Turning "Mera manages topics" back on runs the same regeneration for one fact, then a combo pass.
+// When it cannot be queued yet the fact is marked owed and a later launch's sweep queues it.
 
 import { meraAiAllowed } from '../../subscription/ai-access-gate';
 import { Q } from '@nozbe/watermelondb';
@@ -20,13 +23,14 @@ import { ACTION_NAMES } from '../../news-harness/persona-management/action-names
 import { inferenceQueue } from '../../inference/InferenceQueue';
 import { useMeraProtocolStore } from '../../stores/mera-protocol-store';
 import { ProcessingMode } from '../../generated/graphql-types';
-import { enqueueJob, hasPendingJob } from './inference-job-service';
+import { enqueueJob } from './inference-job-service';
 import { prepareAppend } from './persona-change-log-service';
 import { holdOrphanPrune, markComboPending, runPendingComboPass } from './combo-pass-service';
 import { getFacts, isFactTopicsAuto, isNewsStopped } from './fact-service';
 import { getSetting, setSetting } from './setting-service';
 import { normalizeTopicText } from './topic-service';
 import type FactModel from '../models/Fact';
+import type InferenceJobModel from '../models/InferenceJob';
 import type TopicModel from '../models/Topic';
 import type TrackedStoryModel from '../models/TrackedStory';
 
@@ -35,6 +39,8 @@ export const TOPIC_GENERATION_VERSION = 3;
 export const TOPIC_GENERATION_VERSION_KEY = 'topic_generation_version';
 /** Fact metadata key: the version that last regenerated this fact's topics. */
 export const FACT_TOPIC_GEN_VERSION = 'topic_gen_version';
+/** FACT_TOPIC_GEN_VERSION value for a fact owed a one-fact regeneration that could not be queued yet. */
+const FACT_OWED = 0;
 /** Fact metadata key: failed regenerate runs so far. */
 export const FACT_TOPIC_GEN_ATTEMPTS = 'topic_gen_attempts';
 /** After this many failed runs a fact keeps its old topics and is stamped, so the rest can finish. */
@@ -45,20 +51,41 @@ const FEED_WINDOW_MS = 48 * 60 * 60 * 1000;
 const topicsCollection = database.get<TopicModel>('topics');
 const factsCollection = database.get<FactModel>('facts');
 const storiesCollection = database.get<TrackedStoryModel>('tracked_stories');
+const jobsCollection = database.get<InferenceJobModel>('inference_jobs');
 
 export async function readTopicGenerationVersion(): Promise<number> {
   const n = Number.parseInt((await getSetting(TOPIC_GENERATION_VERSION_KEY)) ?? '', 10);
   return Number.isFinite(n) && n > 0 ? n : 1;
 }
 
-/** Facts still waiting for this version's regeneration. */
+const factGenVersion = (f: { metadata?: Record<string, unknown> | null }) =>
+  Number((f.metadata as Record<string, unknown> | undefined)?.[FACT_TOPIC_GEN_VERSION]);
+
+/** Facts still waiting for this version's regeneration (a fact marked owed included). */
 async function factsStillOwed() {
   return (await getFacts()).filter(
-    (f) =>
-      isFactTopicsAuto(f) &&
-      !isNewsStopped(f) &&
-      Number((f.metadata as Record<string, unknown> | undefined)?.[FACT_TOPIC_GEN_VERSION]) !== TOPIC_GENERATION_VERSION,
+    (f) => isFactTopicsAuto(f) && !isNewsStopped(f) && factGenVersion(f) !== TOPIC_GENERATION_VERSION,
   );
+}
+
+/** Facts marked owed a one-fact regeneration, once the version itself is done. */
+async function factsMarkedOwed() {
+  return (await getFacts()).filter((f) => isFactTopicsAuto(f) && !isNewsStopped(f) && factGenVersion(f) === FACT_OWED);
+}
+
+/** Marks the fact owed, so a regeneration that cannot be queued now is queued by a later sweep. */
+async function markFactOwed(factId: string): Promise<void> {
+  await database.write(async () => {
+    let fact: FactModel;
+    try {
+      fact = await factsCollection.find(factId);
+    } catch {
+      return;
+    }
+    await fact.update((f) => {
+      f.metadata = { ...((f.metadata ?? {}) as Record<string, unknown>), [FACT_TOPIC_GEN_VERSION]: FACT_OWED } as unknown as Record<string, string[]>;
+    });
+  });
 }
 
 /**
@@ -177,9 +204,32 @@ export async function maybeFinishTopicRegeneration(): Promise<boolean> {
   }
 }
 
-/** One regenerate-mode topic_gen job, unless one is already waiting for the fact. */
+/**
+ * After a regenerate run landed. During a version sweep: finish the version once every fact is done.
+ * Otherwise it was a one-fact regeneration, and its combinations are rebuilt the same way. Never throws.
+ */
+export async function afterFactRegenerated(): Promise<void> {
+  if ((await readTopicGenerationVersion()) < TOPIC_GENERATION_VERSION) {
+    await maybeFinishTopicRegeneration();
+    return;
+  }
+  try {
+    await markComboPending();
+    await runPendingComboPass();
+  } catch (err) {
+    logger.warn('[topic-regen] combo pass failed', { error: String(err) });
+  }
+}
+
+/** One regenerate-mode topic_gen job, unless one is already waiting for the fact. A first-run job does not count: it retires nothing. */
 async function queueRegenerate(fact: { id: string; statement: string }): Promise<boolean> {
-  if (await hasPendingJob('topic_gen', 'factId', fact.id)) return false;
+  const active = await jobsCollection
+    .query(Q.where('job_type', 'topic_gen'), Q.where('status', Q.oneOf(['pending', 'running'])))
+    .fetch();
+  if (active.some((j) => {
+    const p = j.payload as Record<string, unknown>;
+    return p.factId === fact.id && p.mode === 'regenerate';
+  })) return false;
   return !!(await enqueueJob('topic_gen', {
     factId: fact.id,
     factStatement: fact.statement,
@@ -191,14 +241,17 @@ async function queueRegenerate(fact: { id: string; statement: string }): Promise
 
 /**
  * The version regeneration for one fact: queued when Mera manages its topics again. Cloud only and
- * with Mera AI access, like the sweep; a stopped fact is left alone. Returns whether a job was queued.
+ * with Mera AI access, like the sweep; a stopped fact is left alone. The fact is marked owed first, so
+ * when no job can be queued now (no access, on-device mode) a later sweep queues it. Returns whether a
+ * job was queued.
  */
 export async function regenerateFactTopics(factId: string): Promise<boolean> {
   try {
-    if (!meraAiAllowed()) return false;
-    if (useMeraProtocolStore.getState().processingMode !== ProcessingMode.Cloud) return false;
     const fact = (await getFacts()).find((f) => f.id === factId);
     if (!fact || !isFactTopicsAuto(fact) || isNewsStopped(fact)) return false;
+    await markFactOwed(factId);
+    if (!meraAiAllowed()) return false;
+    if (useMeraProtocolStore.getState().processingMode !== ProcessingMode.Cloud) return false;
     const queued = await queueRegenerate(fact);
     if (queued) inferenceQueue.notify();
     return queued;
@@ -213,7 +266,7 @@ let sweep: Promise<number> | null = null;
 /**
  * Queue one regenerate-mode topic_gen job for every fact owing it. Runs from startClient after
  * hydration; skipped on a paired phone (the pod regenerates). A fresh install, which has no
- * fact-made topics, is only stamped. Returns the number of jobs queued. Never throws.
+ * fact-made topics, is only stamped. Once the version is done it queues only facts marked owed. Returns the number of jobs queued. Never throws.
  */
 export function ensureTopicsRegenerated(): Promise<number> {
   if (sweep) return sweep;
@@ -222,9 +275,10 @@ export function ensureTopicsRegenerated(): Promise<number> {
       if (platform('lib/database/services/topic-regeneration-service').podCommand) return 0;
       // Left unstamped: the version finishes after Mera AI access begins.
       if (!meraAiAllowed()) return 0;
-      if ((await readTopicGenerationVersion()) >= TOPIC_GENERATION_VERSION) return 0;
-      const owed = await factsStillOwed();
+      const versionDone = (await readTopicGenerationVersion()) >= TOPIC_GENERATION_VERSION;
+      const owed = versionDone ? await factsMarkedOwed() : await factsStillOwed();
       if (owed.length === 0) {
+        if (versionDone) return 0;
         // Nothing to rebuild (no facts, or the reader manages every one): stamp, no model call, no combo pass.
         await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
         return 0;

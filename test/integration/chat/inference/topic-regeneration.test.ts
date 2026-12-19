@@ -22,7 +22,7 @@ import { testHost } from '@/test/helpers/platform-host';
 import { installLlama } from '@/test/integration/chat/_helpers';
 import { bareRow, idsInDb } from '@/test/integration/data/services/suggestions/support';
 import { exportDevice, importInto } from '@/test/integration/data/backup/support';
-import { cleanup, driveDone, jobRows, prepare } from './kit';
+import { cleanup, driveDone, enqueueJob, jobRows, prepare } from './kit';
 
 beforeEach(async () => {
   useMeraProtocolStore.getState().setModelState('downloaded');
@@ -179,6 +179,62 @@ describe('Mera manages topics', () => {
     // Turning on a fact that was already on queues nothing more.
     await driveDone(setFactTopicsAuto(other.id, true));
     expect(await jobRows('topic_gen')).toHaveLength(1);
+  });
+
+  it('turned back on while a first-run job waits for the fact still queues the regeneration', async () => {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    const fact = await oldInstallFact();
+    await driveDone(setFactTopicsAuto(fact.id, false));
+    await enqueueJob('topic_gen', { factId: fact.id, factStatement: fact.statement, useCloud: true });
+
+    await driveDone(setFactTopicsAuto(fact.id, true));
+
+    expect((await jobRows('topic_gen')).map((j) => (j.payload as Record<string, unknown>).mode)).toContain('regenerate');
+  });
+
+  it('turned back on without Mera AI access, the next sweep regenerates that fact', async () => {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    const fact = await oldInstallFact();
+    await oldInstallFact('Works as a tram driver in Rzeszow');
+    await driveDone(setFactTopicsAuto(fact.id, false));
+    testHost.meraAiAllowed = () => false;
+    try {
+      await driveDone(setFactTopicsAuto(fact.id, true));
+      expect(await jobRows('topic_gen')).toHaveLength(0);
+    } finally {
+      delete testHost.meraAiAllowed;
+    }
+
+    expect(await sweep()).toBe(1);
+
+    expect((await jobRows('topic_gen')).map((j) => j.payload as Record<string, unknown>)).toEqual([
+      expect.objectContaining({ factId: fact.id, mode: 'regenerate' }),
+    ]);
+  });
+
+  it('turned back on in on-device mode, the sweep regenerates that fact once back on cloud', async () => {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    const fact = await oldInstallFact();
+    await driveDone(setFactTopicsAuto(fact.id, false));
+    useMeraProtocolStore.getState().setProcessingMode(ProcessingMode.OnDevice);
+    await driveDone(setFactTopicsAuto(fact.id, true));
+    expect(await sweep()).toBe(0);
+    useMeraProtocolStore.getState().setProcessingMode(ProcessingMode.Cloud);
+
+    expect(await sweep()).toBe(1);
+  });
+
+  it('a one-fact regeneration rebuilds combination topics after it lands', async () => {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    const fact = await oldInstallFact();
+    await driveDone(setFactTopicsAuto(fact.id, false));
+    await driveDone(setFactTopicsAuto(fact.id, true));
+    reply('["Portugal cost of living", "Portugal housing costs", "Portugal energy prices", "Lisbon transport disruption", "Portugal data breaches", "Portugal interest rates"]');
+
+    await runJobs();
+
+    expect(await factVersion(fact.id)).toBe(TOPIC_GENERATION_VERSION);
+    expect((await isComboPending()) || (await jobRows('topic_combo')).length > 0).toBe(true);
   });
 
   it('after a restore that resets the version, the sweep still skips a fact turned off', async () => {
