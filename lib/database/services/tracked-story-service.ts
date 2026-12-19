@@ -254,6 +254,13 @@ export async function untrackStory(id: string): Promise<boolean> {
   }
 }
 
+/** Does another active followed story search with this topic? Follows whose search texts differ
+ *  only by filler words ("Utrecht", "Utrecht news") share one topic row. */
+export async function isTopicFollowedElsewhere(topicId: string, exceptId: string): Promise<boolean> {
+  const rows = await collection.query(Q.where('status', 'active'), Q.where('topic_id', topicId)).fetch();
+  return rows.some((r) => r.id !== exceptId);
+}
+
 /**
  * Unfollow in ONE write: retire the story's topic and destroy its row. Two writes
  * left an orphan (an active topic with no story row) whenever the second failed.

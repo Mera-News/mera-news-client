@@ -14,6 +14,7 @@ import {
   trackStory,
   untrackStory,
   untrackAndRetireTopic,
+  isTopicFollowedElsewhere,
   isTracked,
   observeTrackedId,
   findActiveTrackedId,
@@ -339,7 +340,8 @@ async function deleteTrackedStoryByIdLocal(id: string): Promise<boolean> {
     // active story still holds each article, so it needs the list from a row
     // that no longer exists to know what to ask about.
     memberIds = (row?.memberSnapshots ?? []).map((s) => s.articleId);
-    const topicId = row?.topicId ?? null;
+    // A topic another active story still searches with stays active.
+    const topicId = row?.topicId && !(await isTopicFollowedElsewhere(row.topicId, id)) ? row.topicId : null;
     // One write for both, so a failure cannot leave the topic active with no story row.
     if (topicId && (await untrackAndRetireTopic(id, topicId))) topicRetiredWithRow = true;
     else if (topicId) await retire(topicId);

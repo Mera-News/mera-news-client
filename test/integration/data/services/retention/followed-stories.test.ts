@@ -816,6 +816,23 @@ describe('deleteTrackedStoryById', () => {
     expect(await savedRows()).toEqual([]);
   });
 
+  it('keeps the topic active while another followed story still searches with it', async () => {
+    const a = await landSuggestion(freshId());
+    const b = await landSuggestion(freshId());
+    const first = await follow(a.articleId, 'Utrecht');
+    const second = await follow(b.articleId, 'Utrecht news');
+    expect(first).not.toBe(second);
+    expect((await story(first)).topicId).toBe((await story(second)).topicId);
+
+    expect(await deleteTrackedStoryById(first)).toBe(true);
+
+    expect(await getTrackedStoryById(first)).toBeNull();
+    expect((await topicOf('Utrecht')).status).toBe('active');
+
+    expect(await deleteTrackedStoryById(second)).toBe(true);
+    expect((await topicOf('Utrecht')).status).toBe('retired');
+  });
+
   it('releases only AFTER the story row is gone, since the release reads the snapshots', async () => {
     const s = await landSuggestion(freshId());
     const id = await follow(s.articleId);
