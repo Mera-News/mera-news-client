@@ -118,8 +118,6 @@ describe('every action name has exactly one fate', () => {
     [{ action_type: A.DISCARD_FACT }, 'skipped discard_fact: missing factId'],
     [{ action_type: A.ADD_SUPPRESSION, suppressionPattern: '  ' }, 'skipped add_suppression: missing suppressionPattern'],
     [{ action_type: A.RETIRE_SUPPRESSION }, 'skipped retire_suppression: missing suppressionId'],
-    [{ action_type: A.SET_LOCATION_WEIGHT, weight: 0.5 }, 'skipped set_location_weight: missing locationId'],
-    [{ action_type: A.SET_LOCATION_WEIGHT, locationId: 'x' }, 'skipped set_location_weight: missing weight'],
     [{ action_type: A.SET_PUBLICATION_PREF, publicationPref: 'boost' }, 'skipped set_publication_pref: missing publicationId'],
     [{ action_type: A.SET_PUBLICATION_PREF, publicationId: 'x' }, 'skipped set_publication_pref: missing publicationPref'],
     [{ action_type: A.SET_SOURCE_SCOPE_PREF, scopeValue: 'IND', publicationPref: 'boost' }, 'skipped set_source_scope_pref: missing scopeKind'],
@@ -628,35 +626,13 @@ describe('retire_suppression', () => {
 // ---------------------------------------------------------------------------
 
 describe('set_location_weight', () => {
-  it('sets the weight clamped to [0, 1], logs the prior value, and returns the id', async () => {
+  it('is no longer applied: places carry no weight, so nothing is written or logged', async () => {
     const home = await seedPlace('NL', 'Amsterdam', 'home', 0.4);
 
-    const res = await applyPersonaAction({ action_type: A.SET_LOCATION_WEIGHT, locationId: home.id, weight: 1.5 }, 'slider');
+    const res = await applyPersonaAction({ action_type: A.SET_LOCATION_WEIGHT, locationId: home.id, weight: 1 }, 'slider');
 
-    expect(res).toMatchObject({ applied: true, summary: 'Adjusted location weight' });
-    expect((await rowById('locations', home.id)).weight).toBe(1);
-    expect((await logsOf('set_location_weight'))[0]).toMatchObject({
-      id: res.changeLogId,
-      source: 'slider',
-      action: { targetId: home.id, before: 0.4, after: 1 },
-      summary: 'Adjusted location weight 0.40 → 1.00',
-    });
-  });
-
-  it('a negative weight is clamped up to 0', async () => {
-    const home = await seedPlace('NL', 'Amsterdam', 'home', 0.4);
-
-    await applyPersonaAction({ action_type: A.SET_LOCATION_WEIGHT, locationId: home.id, weight: -3 }, 'slider');
-
-    expect((await rowById('locations', home.id)).weight).toBe(0);
-  });
-
-  it('an unknown location is not applied and writes nothing', async () => {
-    await seedPlace('NL', 'Amsterdam', 'home', 0.4);
-
-    const res = await applyPersonaAction({ action_type: A.SET_LOCATION_WEIGHT, locationId: 'ghost', weight: 0.5 }, 'slider');
-
-    expect(res).toEqual({ applied: false, summary: 'location not found' });
+    expect(res).toEqual({ applied: false, summary: 'place weights are not used' });
+    expect((await rowById('locations', home.id)).weight).toBe(0.4);
     expect(await logRows()).toEqual([]);
   });
 });

@@ -18,7 +18,6 @@ import type LocationModel from '../models/Location';
 import type PersonaSuppressionModel from '../models/PersonaSuppression';
 import type TopicModel from '../models/Topic';
 import * as topicService from './topic-service';
-import * as locationService from './location-service';
 import * as suppressionService from './suppression-service';
 import * as publicationPreferenceService from './publication-preference-service';
 import type { PublicationPrefKind } from './publication-preference-service';
@@ -230,7 +229,8 @@ async function retireMintedTopic(row: PersonaChangeLogModel, topicId: string): P
  * articles gone for the rest of the 48h window.
  *
  * Implemented inversions:
- *   set_topic_weight / set_fact_weight / set_location_weight → restore `before`
+ *   set_topic_weight / set_fact_weight → restore `before`
+ *   set_location_weight → nothing to restore (places carry no weight), only marked reverted
  *   add_topic          → retire the created topic (unless another unreverted mint names it)
  *   retire_topic       → reactivate the topic
  *   set_high_priority  → restore the prior boolean flag
@@ -282,11 +282,8 @@ async function revertChangeLocal(changeLogId: string): Promise<boolean> {
       });
       break;
     }
-    case 'set_location_weight': {
-      const targetId = requireTargetId(action, row.id);
-      await locationService.setWeight(targetId, requireNumericBefore(action, row.id));
+    case 'set_location_weight':
       break;
-    }
     case 'add_topic': {
       // Inverse of creation is retirement, not deletion — retired rows keep
       // serving dedup/history.

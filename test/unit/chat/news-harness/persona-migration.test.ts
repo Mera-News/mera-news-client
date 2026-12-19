@@ -2,7 +2,6 @@
 
 import {
   MIGRATION_FACT_WEIGHT,
-  MIGRATION_ROLE_WEIGHTS,
   MIGRATION_TOPIC_SEED_WEIGHT,
   buildPersonaMigrationPlan,
   inferLocationRole,
@@ -103,12 +102,6 @@ describe('inferLocationRole', () => {
     expect(inferLocationRole('Network engineer in Oslo, Norway')).toBe('interest');
   });
 
-  it('seeds work below home and above family', () => {
-    expect(MIGRATION_ROLE_WEIGHTS.work).toBe(0.8);
-    expect(MIGRATION_ROLE_WEIGHTS.home).toBeGreaterThan(MIGRATION_ROLE_WEIGHTS.work);
-    expect(MIGRATION_ROLE_WEIGHTS.work).toBeGreaterThan(MIGRATION_ROLE_WEIGHTS.family);
-  });
-
   it('detects home', () => {
     expect(inferLocationRole('Lives in Amsterdam, Netherlands, Europe')).toBe('home');
     expect(inferLocationRole('Moved to Berlin, Germany, Europe')).toBe('home');
@@ -166,7 +159,6 @@ describe('buildPersonaMigrationPlan', () => {
         region: 'Amsterdam',
         countryCode: 'NL',
         role: 'home',
-        weight: 1.0,
         validUntil: null,
       },
     ]);

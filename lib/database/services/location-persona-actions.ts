@@ -1,11 +1,9 @@
 // Location persona actions — the change-logged surface the
-// locations screen uses for add / delete / weight edits.
+// app uses for add / delete.
 //
 // `location-service` is the raw WatermelonDB adapter (no change-log). This file
 // composes it with the persona change-log so every user-driven location change
 // is auditable:
-//   • weight edits  → `applyPersonaAction(set_location_weight, 'slider')`
-//     (INVERTIBLE — reads `before` internally, revert restores it)
 //   • add           → `upsertLocation` + an `add_location` audit row
 //     (NOT invertible yet)
 //   • delete        → `deleteLocation` + a `delete_location` audit row
@@ -35,9 +33,9 @@ export interface AddLocationResult {
 
 /**
  * Add (or dedupe-update) a user location, change-logged. Dedupe mirrors
- * `upsertLocation` (normalized city + country_code + role). On a match the row's
- * weight is changed through the invertible `set_location_weight` action; on a
- * fresh insert an `add_location` audit row is appended.
+ * `upsertLocation` (normalized city + country_code + role). On a match the row is
+ * refreshed in place, unlogged; on a fresh insert an `add_location` audit row is
+ * appended.
  */
 async function addUserLocationLocal(
   input: UpsertLocationInput,
@@ -51,19 +49,10 @@ async function addUserLocationLocal(
   );
 
   if (existing) {
-    // Route the weight change through the invertible action so the dedupe path
-    // is auditable too. Region refresh (if any) goes through upsert separately.
-    if (typeof input.weight === 'number' && input.weight !== existing.weight) {
-      await applyPersonaAction(
-        { action_type: ACTION_NAMES.SET_LOCATION_WEIGHT, locationId: existing.id, weight: input.weight },
-        'slider',
-      );
-    }
     // A hand-add over a derived row makes the place the reader's: dropping the
     // link keeps it through Clear profile.
     const location = await locationService.upsertLocation({
       ...input,
-      weight: undefined,
       sourceFactId: input.sourceFactId ?? null,
     });
     return { location, updated: true };
@@ -103,7 +92,8 @@ async function deleteUserLocationLocal(location: {
 
 export const deleteUserLocation = command('deleteUserLocation', deleteUserLocationLocal);
 
-/** Change a location's weight through the invertible `set_location_weight` action. */
+/** Places carry no weight. Kept registered because older builds still send it;
+ *  the action it runs is not applied. */
 async function setLocationWeightLoggedLocal(locationId: string, weight: number): Promise<void> {
   await applyPersonaAction(
     { action_type: ACTION_NAMES.SET_LOCATION_WEIGHT, locationId, weight },

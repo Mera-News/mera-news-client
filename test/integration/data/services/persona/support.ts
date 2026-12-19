@@ -87,9 +87,14 @@ export async function seedPlace(
   countryCode: string,
   city: string | null,
   role: 'home' | 'work' | 'travel' = 'home',
-  weight = 0.5,
+  /** A stored weight, as rows already on phones carry; nothing writes one any more. */
+  weight?: number,
 ) {
-  return upsertLocation({ city, countryCode, role, weight });
+  const row = await upsertLocation({ city, countryCode, role });
+  if (weight !== undefined) {
+    await database.write(() => row.update((l) => { l.weight = weight; }));
+  }
+  return row;
 }
 
 export { seedArticles, suggestionRows, type SeedArticle };

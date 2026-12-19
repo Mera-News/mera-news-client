@@ -49,7 +49,6 @@ import {
   namesRelative,
   parseLocationFromStatement,
   resolveCountryCode,
-  MIGRATION_ROLE_WEIGHTS,
   type MigrationLocationRole,
 } from './persona-migration';
 import {
@@ -83,7 +82,6 @@ export interface GeoCandidate {
   city: string | null;
   region: string | null;
   role: GeoRole;
-  weight: number;
   sourceFactId: string;
 }
 
@@ -92,13 +90,10 @@ export interface ExistingGeoRow {
   countryCode: string;
   city: string | null;
   role: GeoRole;
-  weight: number;
   provenance: 'llm' | 'user' | 'feedback' | 'migration';
 }
 
-export type GeoOp =
-  | { kind: 'add'; candidate: GeoCandidate }
-  | { kind: 'setWeight'; locationId: string; weight: number };
+export type GeoOp = { kind: 'add'; candidate: GeoCandidate };
 
 // ── Tier-1 vocabulary ─────────────────────────────────────────────────────
 
@@ -258,7 +253,6 @@ export function deriveCountriesFromFacts(facts: GeoFactSnapshot[]): {
     if (!statement) continue;
 
     const role = inferLocationRole(statement);
-    const weight = MIGRATION_ROLE_WEIGHTS[role];
 
     // 1. Comma chain — reuses the migration's chain walk with the wider
     //    resolver injected (terminal-segment position is unambiguous).
@@ -269,7 +263,6 @@ export function deriveCountriesFromFacts(facts: GeoFactSnapshot[]): {
         city: chained.city,
         region: chained.region,
         role,
-        weight,
         sourceFactId: fact.id,
       });
       continue;
@@ -283,7 +276,6 @@ export function deriveCountriesFromFacts(facts: GeoFactSnapshot[]): {
         city: null,
         region: null,
         role,
-        weight,
         sourceFactId: fact.id,
       });
       continue;
@@ -472,7 +464,6 @@ export function decodeFactPlaces(
         city: parsed.city ?? null,
         region: parsed.region ?? null,
         role: role as GeoRole,
-        weight: MIGRATION_ROLE_WEIGHTS[role as GeoRole],
         sourceFactId: id,
       };
     }
@@ -483,12 +474,10 @@ export function decodeFactPlaces(
 
 // ── Reconcile ─────────────────────────────────────────────────────────────
 
-const WEIGHT_EPSILON = 1e-6;
-
 const placeKey = (countryCode: string, city: string | null): string =>
   `${(countryCode ?? '').toUpperCase()}|${(city ?? '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
 
-/** Collapse candidates to one per place (country, city): strongest role wins, then weight.
+/** Collapse candidates to one per place (country, city): strongest role wins, then the first.
  *  A country-only candidate yields to a city candidate of the same country, so two facts
  *  about one country still make one pill. */
 function collapseByCountry(candidates: GeoCandidate[]): GeoCandidate[] {
@@ -498,11 +487,7 @@ function collapseByCountry(candidates: GeoCandidate[]): GeoCandidate[] {
     if (!c.city && withCity.has(c.countryCode.toUpperCase())) continue;
     const key = placeKey(c.countryCode, c.city);
     const current = best.get(key);
-    if (
-      !current ||
-      ROLE_PRIORITY[c.role] > ROLE_PRIORITY[current.role] ||
-      (ROLE_PRIORITY[c.role] === ROLE_PRIORITY[current.role] && c.weight > current.weight)
-    ) {
+    if (!current || ROLE_PRIORITY[c.role] > ROLE_PRIORITY[current.role]) {
       best.set(key, { ...c, countryCode: c.countryCode.toUpperCase() });
     }
   }
@@ -513,11 +498,9 @@ export { placeKey };
 
 /**
  * Additive, non-destructive plan.
- *  • A country with no existing row → `add`.
- *  • A country whose rows include ANY `provenance` 'user' or 'feedback' row →
- *    NO op at all. The user owns that country; the sweep does not touch it.
- *  • A country held only by 'llm'/'migration' rows whose inferred weight moved
- *    → `setWeight` on the heaviest of them.
+ *  • A place with no existing row → `add`.
+ *  • A place that already has a row → no op: the sweep never changes a row,
+ *    hand-added or derived.
  *  • NEVER a delete.
  */
 export function reconcileGeoPlan(
@@ -531,23 +514,12 @@ export function reconcileGeoPlan(
     if (removed.has(placeKey(candidate.countryCode, candidate.city))) continue;
     // A city candidate meets only rows of that city, so a hand-added country row never hides it;
     // a country-only candidate meets every row of its country.
-    const rows = existing.filter((r) =>
+    const held = existing.some((r) =>
       candidate.city
         ? placeKey(r.countryCode, r.city) === placeKey(candidate.countryCode, candidate.city)
         : (r.countryCode ?? '').toUpperCase() === candidate.countryCode,
     );
-    if (rows.length === 0) {
-      ops.push({ kind: 'add', candidate });
-      continue;
-    }
-    // User-owned country → hands off entirely.
-    if (rows.some((r) => r.provenance === 'user' || r.provenance === 'feedback')) {
-      continue;
-    }
-    const target = rows.reduce((a, b) => (b.weight > a.weight ? b : a));
-    if (Math.abs(target.weight - candidate.weight) > WEIGHT_EPSILON) {
-      ops.push({ kind: 'setWeight', locationId: target.id, weight: candidate.weight });
-    }
+    if (!held) ops.push({ kind: 'add', candidate });
   }
   return ops;
 }

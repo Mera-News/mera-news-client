@@ -46,30 +46,30 @@ async function sentScopes() {
 describe('headline depth overrides', () => {
   it('threads each overridden scope depth into its scope and leaves the other scopes without a limit', async () => {
     await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation('NL', 0.9);
-    await seedLocation('DE', 0.5, 'work');
+    await seedLocation('NL');
+    await seedLocation('DE', 'work');
     await setHeadlineDepth('NL', 12);
     await setHeadlineDepth('GLOBAL', 3);
 
     const scopes = await sentScopes();
 
     expect(scopes).toEqual([
-      { scope: 'COUNTRY', countryCode: 'NL', limit: 12 },
       { scope: 'COUNTRY', countryCode: 'DE' },
+      { scope: 'COUNTRY', countryCode: 'NL', limit: 12 },
       { scope: 'GLOBAL', countryCode: null, limit: 3 },
     ]);
   });
 
   it('sends no limit at all when nothing is overridden', async () => {
     await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation('NL', 0.9);
+    await seedLocation('NL');
 
     for (const scope of await sentScopes()) expect(scope).not.toHaveProperty('limit');
   });
 
   it('syncs with default depths when the depth read throws, and says so', async () => {
     await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation('NL', 0.9);
+    await seedLocation('NL');
     await setHeadlineDepth('NL', 12);
     spyOnExport(headlineDepth, 'getHeadlineDepths').mockRejectedValueOnce(new Error('settings unreadable'));
 

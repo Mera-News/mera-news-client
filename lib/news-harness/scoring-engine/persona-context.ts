@@ -28,8 +28,6 @@ export interface PersonaLocationSnapshot {
   region?: string;
   countryCode: string;
   role: string;
-  /** Ordering + scoring strength, [0,1]. */
-  weight: number;
   /** Travel windows expire; a location past its window is dropped upstream. */
   validUntilMs?: number;
 }

@@ -11,7 +11,7 @@
 //   - Negative-weight topics, suppressed/retired topics, and suppressions
 //     are NEVER included here — they stay on-device and are only used for
 //     on-device (Mera Protocol) scoring, never sent to the server.
-//   - The full location list (cities, regions, exact weights, roles) is
+//   - The full location list (cities, regions, roles) is
 //     NEVER sent — only a coarse, deduped set of COUNTRY codes (plus a
 //     trailing GLOBAL scope) is derived, for headline retrieval only.
 //   - Only topic texts + a per-topic retrieval limit + the derived headline
@@ -19,6 +19,7 @@
 //     ids are included in the output.
 
 import { normalizeTopicText } from '../persona-management/persona-migration';
+import { homeFirst } from '../../algorithms/place-order';
 
 export interface RetrievalTopicInput {
   topicId: string;
@@ -30,10 +31,10 @@ export interface RetrievalTopicInput {
   createdAtMs?: number; // topic age, for the fair order
 }
 
+/** Given in the order the places were added (`location-service` `getAll`). */
 export interface RetrievalLocationInput {
   countryCode: string;
   role: string; // 'home'|'work'|'travel'|'family'|'partner_family'|'interest'
-  weight: number;
   validUntilMs?: number | null;
 }
 
@@ -189,7 +190,8 @@ function fairShareOrder(topics: RankedTopic[]): RankedTopic[] {
  * Headline scopes: one COUNTRY scope per distinct qualifying country code,
  * derived from locations with role home/work/family/partner_family (always) or
  * a non-expired role 'travel' (role 'interest' is excluded entirely). Capped
- * at 5 COUNTRY scopes, then a GLOBAL scope is always appended last.
+ * at 5 COUNTRY scopes (the home country first, then the rest in the order they
+ * were added), sent alphabetical, then a GLOBAL scope is always appended last.
  *
  * Scope ORDER is load-bearing, not cosmetic: the server dedups a story to the
  * FIRST scope that carries it, so putting countries before GLOBAL is what keeps
@@ -253,9 +255,10 @@ export function buildRetrievalProfile(input: BuildRetrievalProfileInput): Retrie
   );
 
   // --- Headline scopes --------------------------------------------------
-  // Track the best (max) weight seen per distinct, normalized country code.
-  const bestWeightByCountry = new Map<string, number>();
-  for (const loc of input.locations) {
+  // The home country first, then the rest in the order they were added, picks
+  // which countries fit the cap.
+  const picked: string[] = [];
+  for (const loc of homeFirst(input.locations)) {
     const role = loc.role;
     const qualifies =
       LOCATION_ROLES_ALWAYS.has(role) ||
@@ -263,23 +266,12 @@ export function buildRetrievalProfile(input: BuildRetrievalProfileInput): Retrie
     if (!qualifies) continue; // role 'interest' (and expired travel) excluded
 
     const code = loc.countryCode.trim().toUpperCase();
-    if (!code) continue;
-    const existing = bestWeightByCountry.get(code);
-    if (existing === undefined || loc.weight > existing) {
-      bestWeightByCountry.set(code, loc.weight);
-    }
+    if (code && !picked.includes(code)) picked.push(code);
   }
 
-  const countryCodes = Array.from(bestWeightByCountry.entries())
-    .sort((a, b) => {
-      if (b[1] !== a[1]) return b[1] - a[1];
-      return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
-    })
-    .slice(0, MAX_COUNTRY_SCOPES)
-    .map(([code]) => code)
-    // Weight picks which countries fit the cap; the list goes out alphabetical so
-    // its order never tells the server which country the reader ranks highest.
-    .sort();
+  // The list goes out alphabetical so its order never tells the server which
+  // country is the reader's home.
+  const countryCodes = picked.slice(0, MAX_COUNTRY_SCOPES).sort();
 
   // Per-scope depth: only emitted when it actually differs from the
   // request-level default, so an untouched profile sends byte-identical input

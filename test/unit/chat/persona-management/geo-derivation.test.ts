@@ -40,7 +40,7 @@ describe('deriveCountriesFromFacts — tier 1 positives', () => {
       role: 'home',
       sourceFactId: 'f1',
     });
-    expect(resolved[0].weight).toBe(1.0);
+    expect(resolved[0]).not.toHaveProperty('weight');
   });
 
   it('resolves a full-ISO country the curated map does not carry, in a chain', () => {
@@ -68,7 +68,6 @@ describe('deriveCountriesFromFacts — tier 1 positives', () => {
       region: null,
       role: 'interest',
     });
-    expect(resolved[0].weight).toBe(0.4);
   });
 
   it('keeps the curated colloquial overrides', () => {
@@ -206,7 +205,7 @@ describe('decodeFactPlaces', () => {
   it('makes a location candidate only when the fact names the place and the server has the country', () => {
     const out = decodeFactPlaces(reply, batch, ALLOWED);
     expect(out.filter((o) => o.location).map((o) => o.location)).toEqual([
-      { countryCode: 'GB', city: 'London', region: null, role: 'family', weight: 0.7, sourceFactId: 'daughter' },
+      { countryCode: 'GB', city: 'London', region: null, role: 'family', sourceFactId: 'daughter' },
     ]);
     expect(decodeFactPlaces(reply, batch, new Set(['IN'])).some((o) => o.location)).toBe(false);
   });
@@ -245,7 +244,6 @@ describe('reconcileGeoPlan', () => {
     city: null,
     region: null,
     role: 'home',
-    weight: 1.0,
     sourceFactId: 'f1',
     ...over,
   });
@@ -255,7 +253,6 @@ describe('reconcileGeoPlan', () => {
     countryCode: 'NL',
     city: null,
     role: 'home',
-    weight: 1.0,
     provenance: 'llm',
     ...over,
   });
@@ -268,57 +265,49 @@ describe('reconcileGeoPlan', () => {
   it('never emits a delete', () => {
     const ops = reconcileGeoPlan(
       [row({ id: 'l1', countryCode: 'FR', provenance: 'llm' })],
-      [candidate({ countryCode: 'BR', role: 'interest', weight: 0.4 })],
+      [candidate({ countryCode: 'BR', role: 'interest' })],
     );
-    expect(ops.every((o) => o.kind === 'add' || o.kind === 'setWeight')).toBe(true);
+    expect(ops.every((o) => o.kind === 'add')).toBe(true);
     expect(ops).toHaveLength(1);
   });
 
   // ROLE_PRIORITY: home 6, work 5, family 4, partner_family 3, travel 2, interest 1.
   it('when two facts name one country, work beats family and loses to home', () => {
-    const work = candidate({ role: 'work', weight: 0.8, sourceFactId: 'w' });
-    const family = candidate({ role: 'family', weight: 0.9, sourceFactId: 'f' });
-    const home = candidate({ role: 'home', weight: 1.0, sourceFactId: 'h' });
+    const work = candidate({ role: 'work', sourceFactId: 'w' });
+    const family = candidate({ role: 'family', sourceFactId: 'f' });
+    const home = candidate({ role: 'home', sourceFactId: 'h' });
     expect(reconcileGeoPlan([], [family, work])).toEqual([{ kind: 'add', candidate: work }]);
     expect(reconcileGeoPlan([], [work, home])).toEqual([{ kind: 'add', candidate: home }]);
   });
 
   it('emits ZERO ops against a provenance:user row', () => {
     expect(
-      reconcileGeoPlan([row({ provenance: 'user', weight: 0.2 })], [candidate()]),
+      reconcileGeoPlan([row({ provenance: 'user' })], [candidate()]),
     ).toEqual([]);
   });
 
   it('emits ZERO ops against a provenance:feedback row', () => {
     expect(
-      reconcileGeoPlan([row({ provenance: 'feedback', weight: 0.2 })], [candidate()]),
+      reconcileGeoPlan([row({ provenance: 'feedback' })], [candidate()]),
     ).toEqual([]);
   });
 
   it('leaves a user row alone even when another row for the same country is llm', () => {
     const ops = reconcileGeoPlan(
-      [row({ id: 'l1', provenance: 'user', weight: 0.2 }), row({ id: 'l2', provenance: 'llm', weight: 0.4 })],
+      [row({ id: 'l1', provenance: 'user' }), row({ id: 'l2', provenance: 'llm' })],
       [candidate()],
     );
     expect(ops).toEqual([]);
   });
 
-  it('reweights a derived row whose inferred weight moved', () => {
-    const ops = reconcileGeoPlan(
-      [row({ provenance: 'migration', weight: 0.4 })],
-      [candidate({ weight: 1.0 })],
-    );
-    expect(ops).toEqual([{ kind: 'setWeight', locationId: 'l1', weight: 1.0 }]);
-  });
-
-  it('emits nothing when the derived weight is unchanged', () => {
-    expect(reconcileGeoPlan([row({ weight: 1.0 })], [candidate({ weight: 1.0 })])).toEqual([]);
+  it('emits nothing for a derived row whose inferred role moved: places carry no weight', () => {
+    expect(reconcileGeoPlan([row({ provenance: 'migration', role: 'interest' })], [candidate({ role: 'home' })])).toEqual([]);
   });
 
   it('collapses duplicate candidates for one country, strongest role winning', () => {
     const ops = reconcileGeoPlan([], [
-      candidate({ sourceFactId: 'f1', role: 'interest', weight: 0.4 }),
-      candidate({ sourceFactId: 'f2', role: 'home', weight: 1.0 }),
+      candidate({ sourceFactId: 'f1', role: 'interest' }),
+      candidate({ sourceFactId: 'f2', role: 'home' }),
     ]);
     expect(ops).toHaveLength(1);
     expect(ops[0]).toMatchObject({ kind: 'add' });
@@ -327,17 +316,17 @@ describe('reconcileGeoPlan', () => {
 
   it('matches existing rows on country and city regardless of case', () => {
     const ops = reconcileGeoPlan(
-      [row({ countryCode: 'nl', city: 'amsterdam', weight: 1.0 })],
-      [candidate({ city: 'Amsterdam', weight: 1.0 })],
+      [row({ countryCode: 'nl', city: 'amsterdam' })],
+      [candidate({ city: 'Amsterdam' })],
     );
     expect(ops).toEqual([]);
   });
 
   it('a city candidate is not hidden by another city of the same country', () => {
     const ops = reconcileGeoPlan(
-      [row({ countryCode: 'nl', city: 'Rotterdam', weight: 1.0 })],
-      [candidate({ city: 'Amsterdam', weight: 1.0 })],
+      [row({ countryCode: 'nl', city: 'Rotterdam' })],
+      [candidate({ city: 'Amsterdam' })],
     );
-    expect(ops).toEqual([{ kind: 'add', candidate: candidate({ city: 'Amsterdam', weight: 1.0 }) }]);
+    expect(ops).toEqual([{ kind: 'add', candidate: candidate({ city: 'Amsterdam' }) }]);
   });
 });

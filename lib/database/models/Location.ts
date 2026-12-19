@@ -3,9 +3,11 @@ import { field, text, date } from '@nozbe/watermelondb/decorators';
 
 /**
  * Persona v3 role-tagged place entity. Long-lived, user-owned. Never sent in
- * retrieval (privacy-lean) — all geo matching happens on-device. Ordered by
- * `weight` desc. `pinned_for_weather` is reserved for a future WeatherKit
- * widget and unused by scoring.
+ * retrieval (privacy-lean) — all geo matching happens on-device. Ordered home
+ * first, then as added (`location-service` `getAll`). `weight` is a required
+ * column nothing reads: writers store `PLACE_WEIGHT`, older rows keep theirs.
+ * `pinned_for_weather` is reserved for a future WeatherKit widget and unused
+ * by scoring.
  */
 export type LocationRole =
   | 'home'

@@ -11,6 +11,8 @@ import type { LocationProvenance, LocationRole } from '../models/Location';
 import { command } from '../../sync/command';
 import { placeKey } from '../../news-harness/persona-management/geo-derivation';
 import { getSetting, setSetting } from './setting-service';
+import { homeFirst, PLACE_WEIGHT } from '@/lib/algorithms/place-order';
+import { map } from 'rxjs/operators';
 
 const locationsCollection = database.get<LocationModel>('locations');
 
@@ -19,7 +21,6 @@ export interface UpsertLocationInput {
   region?: string | null;
   countryCode: string;
   role: LocationRole;
-  weight?: number;
   validUntil?: number | null;
   pinnedForWeather?: boolean;
   provenance?: LocationProvenance;
@@ -28,8 +29,8 @@ export interface UpsertLocationInput {
 
 /**
  * Creates a location, deduping on normalized (city, country_code, role). An
- * existing match is updated in place (weight/region/valid_until/source fact
- * refreshed) instead of duplicated. Returns the created-or-updated record.
+ * existing match is updated in place (region/valid_until/source fact
+ * refreshed, its stored weight left alone) instead of duplicated. Returns the created-or-updated record.
  */
 export async function upsertLocation(input: UpsertLocationInput): Promise<LocationModel> {
   const candidates = await locationsCollection
@@ -46,7 +47,6 @@ export async function upsertLocation(input: UpsertLocationInput): Promise<Locati
     if (existing) {
       await existing.update((l) => {
         if (input.region !== undefined) l.region = input.region ?? null;
-        if (input.weight !== undefined) l.weight = input.weight;
         if (input.validUntil !== undefined) l.validUntil = input.validUntil ?? null;
         if (input.sourceFactId !== undefined) l.sourceFactId = input.sourceFactId ?? null;
         l.updatedAt = now;
@@ -58,7 +58,7 @@ export async function upsertLocation(input: UpsertLocationInput): Promise<Locati
       l.region = input.region ?? null;
       l.countryCode = input.countryCode;
       l.role = input.role;
-      l.weight = input.weight ?? 0.5;
+      l.weight = PLACE_WEIGHT; // a required column nothing reads
       l.validUntil = input.validUntil ?? null;
       l.pinnedForWeather = input.pinnedForWeather ?? false;
       l.provenance = input.provenance ?? 'user';
@@ -91,28 +91,18 @@ export async function setPlaceRemoved(countryCode: string, city: string | null, 
   await setSetting(REMOVED_PLACES_KEY, JSON.stringify([...keys]));
 }
 
-/** All locations, weight desc (the canonical ordering). */
+/** All locations in the canonical order: home first, then the rest as added. */
 export async function getAll(): Promise<LocationModel[]> {
-  return locationsCollection.query(Q.sortBy('weight', Q.desc)).fetch();
+  return homeFirst(await locationsCollection.query(Q.sortBy('created_at', Q.asc)).fetch());
 }
 
-/** Reactive query of all locations, weight desc. */
+/** Reactive query of all locations, in the `getAll` order. */
 export function observeAll() {
   // observe() alone re-emits only when rows come or go, so a relabel would leave a reader of `role` stale.
   return locationsCollection
-    .query(Q.sortBy('weight', Q.desc))
-    .observeWithColumns(['city', 'region', 'country_code', 'role', 'weight', 'valid_until', 'pinned_for_weather']);
-}
-
-export async function setWeight(locationId: string, weight: number): Promise<void> {
-  const clamped = Math.max(0, Math.min(1, weight));
-  const record = await locationsCollection.find(locationId);
-  await database.write(async () => {
-    await record.update((l) => {
-      l.weight = clamped;
-      l.updatedAt = new Date();
-    });
-  });
+    .query(Q.sortBy('created_at', Q.asc))
+    .observeWithColumns(['city', 'region', 'country_code', 'role', 'valid_until', 'pinned_for_weather'])
+    .pipe(map(homeFirst));
 }
 
 /**

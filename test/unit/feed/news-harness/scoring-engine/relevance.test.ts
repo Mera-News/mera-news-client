@@ -1,4 +1,5 @@
 import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
+import { PLACE_WEIGHT } from '@/lib/algorithms/place-order';
 import {
   computeRelevance,
   type ScoredCandidateInput,
@@ -17,10 +18,10 @@ const isFeed = (s: number) => s >= 0.4;
 const isExclude = (s: number) => s < 0.25;
 
 const chhindwara: PersonaLocationSnapshot = {
-  id: 'loc-chhindwara', city: 'chhindwara', region: 'madhya pradesh', countryCode: 'IN', role: 'family', weight: 1.0,
+  id: 'loc-chhindwara', city: 'chhindwara', region: 'madhya pradesh', countryCode: 'IN', role: 'family',
 };
 const amsterdam: PersonaLocationSnapshot = {
-  id: 'loc-amsterdam', city: 'amsterdam', region: 'noord-holland', countryCode: 'NL', role: 'home', weight: 1.0,
+  id: 'loc-amsterdam', city: 'amsterdam', region: 'noord-holland', countryCode: 'NL', role: 'home',
 };
 
 const emptyPersona = (over: Partial<PersonaScoringContext> = {}): PersonaScoringContext => ({
@@ -128,7 +129,7 @@ describe('computeRelevance — wrong-location', () => {
     });
     const r = computeRelevance(dindori, emptyPersona({ locations: [chhindwara] }), cfg, NOW);
     expect(r.components.wrongLocationFlag).toBe(1);
-    expect(r.components.base).toBeGreaterThan(0.6); // high before the penalty
+    expect(r.components.base).toBeGreaterThan(0.5); // high before the penalty
     expect(r.components.wrongLocPenalty).toBeCloseTo(0.55, 6);
     expect(isExclude(r.score)).toBe(true);
     expect(r.score).toBeLessThan(0.25);
@@ -206,10 +207,12 @@ describe('computeRelevance — EMERGENCY reachability', () => {
       entityInterest: new Map([['ajax', 1.0]]),
     });
 
-  it('reaches EMERGENCY (>1.0) only at saturation WITH pub + entity contributions', () => {
+  // Every place scores at PLACE_WEIGHT (0.5), so the fail-open math no longer
+  // reaches EMERGENCY even at saturation, as it never did for a default place.
+  it('at saturation WITH pub + entity contributions it stays just below EMERGENCY', () => {
     const r = computeRelevance(saturated(), fullPersona(), cfg, NOW);
-    expect(r.score).toBeGreaterThan(cfg.BASE_MAX - 0.05); // near the 1.10 ceiling
-    expect(r.score).toBeGreaterThan(DEFAULT_HARNESS_CONFIG.articlePipeline.emergencyPriorityCutoff);
+    expect(r.score).toBeGreaterThan(0.9);
+    expect(r.score).toBeLessThan(DEFAULT_HARNESS_CONFIG.articlePipeline.emergencyPriorityCutoff);
   });
 
   it('without pub + entity the same saturated story stays below EMERGENCY', () => {
@@ -314,6 +317,6 @@ describe('computeRelevance — supranational geo tags', () => {
       NOW,
     );
     expect(r.components.geoAlignment).toBe('CITY');
-    expect(r.components.geoComp).toBeCloseTo(cfg.GEO_CITY * amsterdam.weight, 6);
+    expect(r.components.geoComp).toBeCloseTo(cfg.GEO_CITY * PLACE_WEIGHT, 6);
   });
 });

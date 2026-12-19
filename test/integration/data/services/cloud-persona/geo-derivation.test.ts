@@ -7,6 +7,7 @@
 // is never sent, and two runs over an unchanged persona send and write nothing.
 import { addFact, deleteAllFacts, getFacts, markFactPlacesWrong, setFactPlaces } from '@/lib/database/services/fact-service';
 import { GEO_SWEEP_COOLDOWN_MS, runGeoDerivationSweep } from '@/lib/database/services/geo-derivation-service';
+import database from '@/lib/database';
 import * as locationService from '@/lib/database/services/location-service';
 import { deleteUserLocation } from '@/lib/database/services/location-persona-actions';
 import { getRecent } from '@/lib/database/services/persona-change-log-service';
@@ -78,6 +79,11 @@ const locations = async () =>
     weight: l.weight,
     provenance: l.provenance,
   }));
+/** A place as older builds stored it, weight included; nothing writes one any more. */
+const storedPlace = async (input: Parameters<typeof locationService.upsertLocation>[0], weight: number) => {
+  const row = await locationService.upsertLocation(input);
+  await database.write(() => row.update((l) => { l.weight = weight; }));
+};
 const meta = async (id: string) => ((await getFacts()).find((f) => f.id === id)?.metadata ?? {}) as Record<string, unknown>;
 const placesOf = async (id: string) => (await meta(id)).places;
 const sentLines = (calls = gatewayCalls()) => calls.flatMap((c) => userMessage(c).split('\n').filter((l) => l.startsWith('[')));
@@ -116,8 +122,8 @@ describe('the deterministic pass and the location write', () => {
 
     const res = await sweep();
 
-    expect(res).toMatchObject({ ran: true, added: 1, reweighted: 0 });
-    expect(await locations()).toEqual([{ countryCode: 'NL', city: 'Amsterdam', role: 'home', weight: 1, provenance: 'llm' }]);
+    expect(res).toMatchObject({ ran: true, added: 1 });
+    expect(await locations()).toEqual([{ countryCode: 'NL', city: 'Amsterdam', role: 'home', weight: 0.5, provenance: 'llm' }]);
     const [location] = await locationService.getAll();
     expect(location.sourceFactId).toBe(fact.id);
     const log = (await getRecent()).filter((r) => r.actionType === 'add_location');
@@ -135,15 +141,15 @@ describe('the deterministic pass and the location write', () => {
   });
 
   it('never touches a hand-added place, whatever the facts say', async () => {
-    await locationService.upsertLocation({ countryCode: 'NL', city: 'Amsterdam', role: 'interest', weight: 0.2, provenance: 'user' });
+    await storedPlace({ countryCode: 'NL', city: 'Amsterdam', role: 'interest', provenance: 'user' }, 0.2);
     await facts(AMSTERDAM);
 
-    expect(await sweep()).toMatchObject({ ran: true, added: 0, reweighted: 0 });
+    expect(await sweep()).toMatchObject({ ran: true, added: 0 });
     expect(await locations()).toEqual([{ countryCode: 'NL', city: 'Amsterdam', role: 'interest', weight: 0.2, provenance: 'user' }]);
   });
 
   it('derives a city Home next to the hand-added home country row', async () => {
-    await locationService.upsertLocation({ countryCode: 'US', city: null, role: 'home', weight: 1, provenance: 'user' });
+    await storedPlace({ countryCode: 'US', city: null, role: 'home', provenance: 'user' }, 1);
     await facts('I live in Manhattan, New York');
     server.use(...mockGateway(placesModel({ Manhattan: { level: 'city', country: 'United States', region: 'New York', city: 'New York', role: 'home' } })));
 
@@ -151,7 +157,7 @@ describe('the deterministic pass and the location write', () => {
 
     expect(await locations()).toEqual([
       { countryCode: 'US', city: null, role: 'home', weight: 1, provenance: 'user' },
-      { countryCode: 'US', city: 'New York', role: 'home', weight: 1, provenance: 'llm' },
+      { countryCode: 'US', city: 'New York', role: 'home', weight: 0.5, provenance: 'llm' },
     ]);
   });
 
@@ -194,12 +200,14 @@ describe('the deterministic pass and the location write', () => {
     expect(await locations()).toEqual([]);
   });
 
-  it('reweights a derived row whose role strengthened, with no change-log row', async () => {
-    await locationService.upsertLocation({ countryCode: 'NL', city: 'Amsterdam', role: 'interest', weight: 0.4, provenance: 'migration' });
+  it('leaves a derived row and its stored weight alone when its role strengthened, with no change-log row', async () => {
+    await storedPlace({ countryCode: 'NL', city: 'Amsterdam', role: 'interest', provenance: 'migration' }, 0.4);
     await facts(AMSTERDAM);
 
-    expect(await sweep()).toMatchObject({ ran: true, added: 0, reweighted: 1 });
-    expect(await locations()).toEqual([{ countryCode: 'NL', city: 'Amsterdam', role: 'interest', weight: 1, provenance: 'migration' }]);
+    const res = await sweep();
+    expect(res).toMatchObject({ ran: true, added: 0 });
+    expect(res).not.toHaveProperty('reweighted');
+    expect(await locations()).toEqual([{ countryCode: 'NL', city: 'Amsterdam', role: 'interest', weight: 0.4, provenance: 'migration' }]);
     expect((await getRecent()).filter((r) => r.actionType === 'add_location')).toEqual([]);
   });
 
@@ -211,7 +219,7 @@ describe('the deterministic pass and the location write', () => {
     const res = await sweep();
     spy.mockRestore();
 
-    expect(res).toMatchObject({ ran: true, added: 1, reweighted: 0 });
+    expect(res).toMatchObject({ ran: true, added: 1 });
     expect(await locations()).toHaveLength(1);
     expect(logs.captureException.mock.calls[0][1]).toMatchObject({
       tags: { service: 'geo-derivation-service', method: 'executeSweep.apply.add' },
@@ -242,7 +250,7 @@ describe('fact places: names in, codes stored', () => {
     const rows = (await getRecent()).filter((r) => r.actionType === 'set_fact_places');
     expect(rows).toHaveLength(3);
     expect(rows.every((r) => r.source === 'llm')).toBe(true);
-    expect(await locations()).toEqual([{ countryCode: 'GB', city: 'London', role: 'family', weight: 0.7, provenance: 'llm' }]);
+    expect(await locations()).toEqual([{ countryCode: 'GB', city: 'London', role: 'family', weight: 0.5, provenance: 'llm' }]);
     expect(regen).not.toHaveBeenCalled();
   });
 
@@ -452,7 +460,7 @@ describe('guards', () => {
     server.use(...mockGateway(placesModel(ANSWERS)));
 
     expect(await sweep()).toMatchObject({ ran: true, added: 1 });
-    expect(await locations()).toEqual([{ countryCode: 'IN', city: 'Bangalore', role: 'work', weight: 0.8, provenance: 'llm' }]);
+    expect(await locations()).toEqual([{ countryCode: 'IN', city: 'Bangalore', role: 'work', weight: 0.5, provenance: 'llm' }]);
   });
 });
 

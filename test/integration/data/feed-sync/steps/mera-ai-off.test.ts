@@ -37,7 +37,7 @@ describe('feed fetch without Mera AI access', () => {
     await markPersonaMigrated();
     await seedInterest('I follow Formula 1 racing', ['formula 1', 'motogp']);
     await seedTracked('Gaza ceasefire talks');
-    await seedLocation('NL', 0.9);
+    await seedLocation('NL');
     testHost.meraAiAllowed = () => false;
     const sent = recordOps();
 

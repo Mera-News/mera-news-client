@@ -11,6 +11,7 @@
 // lib/stores) so this module stays at the RN-free harness layer.
 
 import { DEFAULT_HARNESS_CONFIG, type HarnessConfig } from '../core/config';
+import { PLACE_WEIGHT } from '../../algorithms/place-order';
 
 // --- Band (the ONE relevance ladder) --------------------------------------
 //
@@ -228,22 +229,20 @@ export function isHeadlineSectionId(id: string): boolean {
  * `fact.weight` — this is what lets synthetic headline sections be ordered
  * against real fact sections without a second sort dimension.
  *
- * COUNTRY = `HEADLINE_SECTION_BASE` × the strongest weight among the user's
- * locations in that country (absent ⇒ 1.0); GLOBAL = the fixed
- * `GLOBAL_SECTION_WEIGHT`. Both constants are pre-existing
- * (`scoringEngine`, pinned by config.test.ts) and are used here at their
- * documented meaning: a full-weight home country (0.55) outranks a
- * down-weighted fact while default-weight (1.0) fact sections stay above every
- * headline section, and GLOBAL (0.35) sits below every country section.
+ * COUNTRY = `HEADLINE_SECTION_BASE` × `PLACE_WEIGHT` (0.275) for every country,
+ * since places carry no weight; GLOBAL = the fixed `GLOBAL_SECTION_WEIGHT`
+ * (0.35), so GLOBAL sits above every country section, as it always did for a
+ * place at the default weight. Default-weight (1.0) fact sections stay above
+ * both. Country sections among themselves follow the reader's place order (the
+ * selector's `sortRows`).
  */
 export function headlineSectionWeight(
   scope: HeadlineSectionScope,
-  locationWeight: number | null | undefined,
   config: HarnessConfig = DEFAULT_HARNESS_CONFIG,
 ): number {
   const e = config.scoringEngine;
   if (scope === 'GLOBAL') return e.GLOBAL_SECTION_WEIGHT;
-  return e.HEADLINE_SECTION_BASE * (locationWeight ?? 1);
+  return e.HEADLINE_SECTION_BASE * PLACE_WEIGHT;
 }
 
 // --- Input projections (plain; no DB/RN) ----------------------------------
@@ -315,15 +314,15 @@ export interface FactSnapshot {
   statement?: string | null;
 }
 
-/** Location snapshot entry (id → this), for headline-section titles/weights. */
+/** Location snapshot entry (id → this), for headline-section titles and order.
+ *  The map holds the places in the order they were added. */
 export interface LocationSnapshot {
   city?: string | null;
   region?: string | null;
   countryCode?: string | null;
   /** Display country name (fallback to countryCode when absent). */
   country?: string | null;
-  /** [0,1] — ordering + headline-section weight strength. */
-  weight: number;
+  role: string;
 }
 
 // --- Ownership resolution -------------------------------------------------

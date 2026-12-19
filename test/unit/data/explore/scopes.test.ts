@@ -5,14 +5,13 @@ import {
     type ScopeLocationInput,
 } from '@/lib/explore/scopes';
 
-// `locations` always arrives pre-sorted weight-desc (the location-service query
-// sorts on weight), so fixtures below are written in that order.
+// `locations` always arrives in the canonical place order (location-service
+// `getAll`: home first, then as added), so fixtures below are written in that order.
 const loc = (over: Partial<ScopeLocationInput>): ScopeLocationInput => ({
     city: null,
     region: null,
     countryCode: 'US',
     role: 'interest',
-    weight: 0.5,
     ...over,
 });
 
@@ -31,23 +30,23 @@ describe('alpha2ToAlpha3', () => {
 });
 
 describe('electPrimaryCountry', () => {
-    it('prefers the highest-weight role:"home" row over a heavier non-home row', () => {
+    it('prefers the first role:"home" row over a earlier non-home row', () => {
         const primary = electPrimaryCountry(
             [
-                loc({ city: 'paris', countryCode: 'FR', role: 'interest', weight: 0.95 }),
-                loc({ city: 'mumbai', countryCode: 'IN', role: 'home', weight: 0.6 }),
-                loc({ city: 'delhi', countryCode: 'IN', role: 'home', weight: 0.5 }),
+                loc({ city: 'paris', countryCode: 'FR', role: 'interest' }),
+                loc({ city: 'mumbai', countryCode: 'IN', role: 'home' }),
+                loc({ city: 'delhi', countryCode: 'IN', role: 'home' }),
             ],
             'US',
         );
         expect(primary).toMatchObject({ id: 'country:IND', kind: 'country', countryCodeAlpha2: 'IN' });
     });
 
-    it('falls back to the highest-weight row overall when no row is role:"home"', () => {
+    it('falls back to the first row overall when no row is role:"home"', () => {
         const primary = electPrimaryCountry(
             [
-                loc({ countryCode: 'FR', role: 'travel', weight: 0.9 }),
-                loc({ countryCode: 'JP', role: 'interest', weight: 0.4 }),
+                loc({ countryCode: 'FR', role: 'travel' }),
+                loc({ countryCode: 'JP', role: 'interest' }),
             ],
             'US',
         );
@@ -57,8 +56,8 @@ describe('electPrimaryCountry', () => {
     it('skips a role:"home" row with an unmappable country and falls through to the next mappable row', () => {
         const primary = electPrimaryCountry(
             [
-                loc({ countryCode: 'ZZ', role: 'home', weight: 0.9 }),
-                loc({ countryCode: 'JP', role: 'interest', weight: 0.4 }),
+                loc({ countryCode: 'ZZ', role: 'home' }),
+                loc({ countryCode: 'JP', role: 'interest' }),
             ],
             'US',
         );
@@ -92,19 +91,19 @@ describe('deriveExploreScopes', () => {
     it('puts the role:"home" country first among countries, ahead of a heavier non-home one', () => {
         const scopes = deriveExploreScopes(
             [
-                loc({ city: 'paris', countryCode: 'FR', role: 'interest', weight: 0.95 }),
-                loc({ city: 'mumbai', countryCode: 'IN', role: 'home', weight: 0.6 }),
+                loc({ city: 'paris', countryCode: 'FR', role: 'interest' }),
+                loc({ city: 'mumbai', countryCode: 'IN', role: 'home' }),
             ],
             'US',
         );
         expect(scopes.map((s) => s.id)).toEqual(['world', 'country:IND', 'country:FRA']);
     });
 
-    it('puts the highest-weight location country first among countries when none is role:"home"', () => {
+    it('puts the first location country first among countries when none is role:"home"', () => {
         const scopes = deriveExploreScopes(
             [
-                loc({ city: 'paris', countryCode: 'FR', weight: 0.95 }),
-                loc({ city: 'tokyo', countryCode: 'JP', weight: 0.4 }),
+                loc({ city: 'paris', countryCode: 'FR' }),
+                loc({ city: 'tokyo', countryCode: 'JP' }),
             ],
             'ZZ', // unmappable
         );
@@ -127,8 +126,8 @@ describe('deriveExploreScopes', () => {
     it('dedupes the primary country out of the tail (several locations share it)', () => {
         const scopes = deriveExploreScopes(
             [
-                loc({ city: 'mumbai', countryCode: 'IN', weight: 0.9 }),
-                loc({ city: 'pune', countryCode: 'IN', weight: 0.8 }),
+                loc({ city: 'mumbai', countryCode: 'IN' }),
+                loc({ city: 'pune', countryCode: 'IN' }),
             ],
             'IN',
         );
@@ -140,9 +139,9 @@ describe('deriveExploreScopes', () => {
     it('preserves weight-desc order for the tail after the primary', () => {
         const scopes = deriveExploreScopes(
             [
-                loc({ city: 'paris', countryCode: 'FR', weight: 0.95 }),
-                loc({ city: 'tokyo', countryCode: 'JP', weight: 0.4 }),
-                loc({ city: 'berlin', countryCode: 'DE', weight: 0.2 }),
+                loc({ city: 'paris', countryCode: 'FR' }),
+                loc({ city: 'tokyo', countryCode: 'JP' }),
+                loc({ city: 'berlin', countryCode: 'DE' }),
             ],
             'US', // no role:'home' row, so FR (heaviest) wins the primary slot
         );
@@ -158,11 +157,11 @@ describe('deriveExploreScopes', () => {
     it('keeps five location countries plus World without dropping anything', () => {
         const scopes = deriveExploreScopes(
             [
-                loc({ city: 'a', countryCode: 'GB', role: 'home', weight: 0.9 }),
-                loc({ city: 'b', countryCode: 'FR', weight: 0.8 }),
-                loc({ city: 'c', countryCode: 'DE', weight: 0.7 }),
-                loc({ city: 'd', countryCode: 'IT', weight: 0.6 }),
-                loc({ city: 'e', countryCode: 'ES', weight: 0.5 }),
+                loc({ city: 'a', countryCode: 'GB', role: 'home' }),
+                loc({ city: 'b', countryCode: 'FR' }),
+                loc({ city: 'c', countryCode: 'DE' }),
+                loc({ city: 'd', countryCode: 'IT' }),
+                loc({ city: 'e', countryCode: 'ES' }),
             ],
             'US', // device country is irrelevant once a location resolves
         );
@@ -179,14 +178,14 @@ describe('deriveExploreScopes', () => {
     it('keeps World first and drops no country however many there are', () => {
         const scopes = deriveExploreScopes(
             [
-                loc({ countryCode: 'GB', role: 'home', weight: 0.9 }),
-                loc({ countryCode: 'FR', weight: 0.8 }),
-                loc({ countryCode: 'DE', weight: 0.7 }),
-                loc({ countryCode: 'IT', weight: 0.6 }),
-                loc({ countryCode: 'ES', weight: 0.5 }),
-                loc({ countryCode: 'NL', weight: 0.4 }),
-                loc({ countryCode: 'PT', weight: 0.3 }),
-                loc({ countryCode: 'SE', weight: 0.2 }),
+                loc({ countryCode: 'GB', role: 'home' }),
+                loc({ countryCode: 'FR' }),
+                loc({ countryCode: 'DE' }),
+                loc({ countryCode: 'IT' }),
+                loc({ countryCode: 'ES' }),
+                loc({ countryCode: 'NL' }),
+                loc({ countryCode: 'PT' }),
+                loc({ countryCode: 'SE' }),
             ],
             'US',
         );
@@ -218,7 +217,7 @@ describe('deriveExploreScopes — browse countries (3rd argument)', () => {
 
     it('appends browse countries AFTER location-derived countries', () => {
         const scopes = deriveExploreScopes(
-            [loc({ city: 'mumbai', countryCode: 'IN', role: 'home', weight: 0.9 })],
+            [loc({ city: 'mumbai', countryCode: 'IN', role: 'home' })],
             'US',
             ['FR'],
         );
@@ -227,7 +226,7 @@ describe('deriveExploreScopes — browse countries (3rd argument)', () => {
 
     it('dedupes a browse country already covered by a location (location wins the single slot)', () => {
         const scopes = deriveExploreScopes(
-            [loc({ city: 'mumbai', countryCode: 'IN', role: 'home', weight: 0.9 })],
+            [loc({ city: 'mumbai', countryCode: 'IN', role: 'home' })],
             'US',
             ['IN', 'FR'],
         );
@@ -245,11 +244,11 @@ describe('deriveExploreScopes — browse countries (3rd argument)', () => {
     it('is never dropped, however many location countries come before it', () => {
         const scopes = deriveExploreScopes(
             [
-                loc({ countryCode: 'GB', role: 'home', weight: 0.9 }),
-                loc({ countryCode: 'FR', weight: 0.8 }),
-                loc({ countryCode: 'DE', weight: 0.7 }),
-                loc({ countryCode: 'IT', weight: 0.6 }),
-                loc({ countryCode: 'ES', weight: 0.5 }),
+                loc({ countryCode: 'GB', role: 'home' }),
+                loc({ countryCode: 'FR' }),
+                loc({ countryCode: 'DE' }),
+                loc({ countryCode: 'IT' }),
+                loc({ countryCode: 'ES' }),
             ],
             'US',
             ['NL', 'GB'],

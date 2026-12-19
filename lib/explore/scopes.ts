@@ -10,11 +10,11 @@
 // trending headlines mostly don't concern the user, so the tab no longer
 // leads with them.
 //
-// Order is `[World, primary country?, ...remaining countries weight-desc]`:
+// Order is `[World, primary country?, ...remaining countries as added]`:
 // World is ALWAYS present and ALWAYS FIRST, and no country is ever dropped.
 // The primary country is elected by
-// {@link electPrimaryCountry} (highest-weight `role: 'home'` row, else
-// highest-weight row overall, else the device country) and de-duped out of
+// {@link electPrimaryCountry} (the first `role: 'home'` row, else the first
+// row overall, else the device country) and de-duped out of
 // the tail so it never appears twice. Cold-mount lands on the first chip,
 // which is now World.
 //
@@ -78,7 +78,6 @@ export interface ScopeLocationInput {
     /** ISO alpha-2, as stored on the `locations` row. */
     readonly countryCode: string;
     readonly role: ScopeLocationRole;
-    readonly weight: number;
 }
 
 /** ISO alpha-2 → alpha-3, or null when unmappable. */
@@ -109,13 +108,13 @@ function countryScope(alpha2: string, alpha3: string): ExploreScope {
  * the row, so this is the second chip overall).
  *
  * Rule, in order:
- *   1. The highest-weight `role: 'home'` location with a mappable country.
- *   2. Failing that, the highest-weight location with a mappable country.
+ *   1. The first `role: 'home'` location with a mappable country.
+ *   2. Failing that, the first location with a mappable country.
  *   3. Failing that, the device-locale country.
  *   4. Failing that, null.
  *
- * `locations` arrives pre-sorted weight-desc (the `location-service` query
- * sorts on `weight`), so "highest-weight" is just "first match".
+ * `locations` arrives in the canonical place order (`location-service`
+ * `getAll`: home first, then as added), so "first" is the earliest added.
  *
  * This is the same precedence `loadUserGeoLanguageContext` applies, so the
  * Explore landing chip and the retrieval profile agree on which country is
@@ -159,14 +158,14 @@ export function electPrimaryCountry(
  *   1. World — always present, always FIRST.
  *   2. The primary country (see {@link electPrimaryCountry}). Omitted only
  *      when neither the locations nor the device country resolve.
- *   3. The remaining location-derived country scopes (weight-desc, the
+ *   3. The remaining location-derived country scopes (in the given order, the
  *      primary excluded so it never appears twice). City/region scopes are no
  *      longer derived — see the module header.
  *   4. `browseCountries` (alpha-2, from lib/explore/browse-countries.ts) —
  *      countries the user added via Sources' "+", in array order. Appended
  *      LAST and deduped against everything above, so a country already
  *      reachable via a location never appears twice. This is display-only:
- *      browse countries carry no location/weight and never affect
+ *      browse countries carry no location and never affect
  *      {@link electPrimaryCountry} — a browse country can never become the
  *      primary chip.
  *

@@ -113,7 +113,7 @@ describe('runPersonaMigrationIfNeeded', () => {
       region: 'Amsterdam',
       countryCode: 'NL',
       role: 'home',
-      weight: 1,
+      weight: 0.5,
       validUntil: null,
       provenance: 'migration',
       sourceFactId: fact.id,
@@ -135,8 +135,8 @@ describe('runPersonaMigrationIfNeeded', () => {
     expect(result.locationsUpserted).toBe(2);
     const rows = (await locations()).sort((a, b) => a.countryCode.localeCompare(b.countryCode));
     expect(rows.map((l) => [l.city, l.countryCode, l.role, l.weight])).toEqual([
-      ['Berlin', 'DE', 'work', 0.8],
-      ['Brooklyn', 'US', 'family', 0.7],
+      ['Berlin', 'DE', 'work', 0.5],
+      ['Brooklyn', 'US', 'family', 0.5],
     ]);
   });
 

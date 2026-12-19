@@ -60,7 +60,6 @@ export interface MigrationLocationCandidate {
   region: string | null;
   countryCode: string;
   role: MigrationLocationRole;
-  weight: number;
   validUntil: null;
 }
 
@@ -143,17 +142,6 @@ const COUNTRY_CODES: Record<string, string> = {
   'australia': 'AU', 'new zealand': 'NZ',
 };
 
-/** Seed location weights per inferred role (migration defaults; user-tunable
- *  later). Home anchors the persona; interest is weakest. */
-export const MIGRATION_ROLE_WEIGHTS: Record<MigrationLocationRole, number> = {
-  home: 1.0,
-  work: 0.8,
-  family: 0.7,
-  partner_family: 0.6,
-  travel: 0.6,
-  interest: 0.4,
-};
-
 function normalizePlace(s: string): string {
   // Strip trailing punctuation and parentheticals like "Europe (EU)".
   return s.replace(/\([^)]*\)/g, '').replace(/[.!?]+$/g, '').trim().replace(/\s+/g, ' ');
@@ -234,7 +222,7 @@ export function inferLocationRole(statement: string): MigrationLocationRole {
 export function parseLocationFromStatement(
   statement: string,
   resolveCountry: (segment: string) => string | null = resolveCountryCode,
-): Omit<MigrationLocationCandidate, 'sourceFactId' | 'role' | 'weight' | 'validUntil'> | null {
+): Omit<MigrationLocationCandidate, 'sourceFactId' | 'role' | 'validUntil'> | null {
   const segments = statement.split(',').map((s) => normalizePlace(s)).filter(Boolean);
   if (segments.length < 2) return null;
 
@@ -315,7 +303,6 @@ export function buildPersonaMigrationPlan(facts: FactSnapshot[]): PersonaMigrati
           region: parsed.region,
           countryCode: parsed.countryCode,
           role,
-          weight: MIGRATION_ROLE_WEIGHTS[role],
           validUntil: null,
         });
         locationsDerived += 1;

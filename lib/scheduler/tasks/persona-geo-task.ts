@@ -45,7 +45,7 @@ AppScheduler.register({
     const result = await runGeoDerivationSweep();
     if (result.ran) {
       ctx.log(
-        `geo derivation complete — ${result.added} added, ${result.reweighted} reweighted, ` +
+        `geo derivation complete — ${result.added} added, ` +
           `${result.placed} placed, ${result.regenerated} regenerated`,
       );
     } else {

@@ -504,7 +504,6 @@ async function fetchTopicIdsPersona(
     locations: locations.map((l) => ({
       countryCode: l.countryCode,
       role: l.role,
-      weight: l.weight,
       validUntilMs: l.validUntil ?? undefined,
     })),
     // Absence-means-default: only scopes the reader actually overrode appear

@@ -70,7 +70,7 @@ export async function loadSectionSnapshots(): Promise<SectionSnapshots> {
       region: l.region,
       countryCode: l.countryCode,
       country: null,
-      weight: l.weight,
+      role: l.role,
     });
   }
 

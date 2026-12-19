@@ -214,14 +214,25 @@ describe('weights', () => {
     expect((await rowById('facts', fact.id)).weight).toBeNull();
   });
 
-  it('a location weight returns to its prior value', async () => {
-    const home = await seedPlace('NL', 'Amsterdam', 'home', 0.4);
-    const res = await applyPersonaAction({ action_type: A.SET_LOCATION_WEIGHT, locationId: home.id, weight: 1 }, 'slider');
+  it('an old set_location_weight row is undone without touching the stored weight', async () => {
+    const home = await seedPlace('NL', 'Amsterdam', 'home', 0.9);
+    const row = await append({ actionType: A.SET_LOCATION_WEIGHT, action: { targetId: home.id, before: 0.4, after: 0.9 }, source: 'slider', summary: 'Adjusted location weight 0.40 → 0.90' });
 
-    await revertChange(res.changeLogId!);
+    await expect(revertChange(row.id)).resolves.toBe(true);
 
-    expect((await rowById('locations', home.id)).weight).toBe(0.4);
-    await expectReverted(res.changeLogId);
+    expect((await rowById('locations', home.id)).weight).toBe(0.9);
+    await expectReverted(row.id);
+  });
+
+  it.each([
+    [{ targetId: 'gone', before: 0.4, after: 0.9 }],
+    [{ targetId: 't' }],
+  ])('an old set_location_weight row %j for a removed place or with no before still undoes', async (action) => {
+    const row = await append({ actionType: A.SET_LOCATION_WEIGHT, action: { ...action }, source: 'slider', summary: 'x' });
+
+    await expect(revertChange(row.id)).resolves.toBe(true);
+
+    expect((await logRow(row.id)).reverted).toBe(true);
   });
 
   it('weights revert unconditionally: undoing an older nudge overwrites a newer one (only source preferences are compare-and-set)', async () => {
@@ -516,7 +527,6 @@ describe('revertChange refusals', () => {
   it.each([
     [A.SET_TOPIC_WEIGHT, { before: 0.5 }, 'no targetId'],
     [A.SET_TOPIC_WEIGHT, { targetId: 't', before: 'x' }, "no numeric 'before'"],
-    [A.SET_LOCATION_WEIGHT, { targetId: 't' }, "no numeric 'before'"],
     [A.SET_HIGH_PRIORITY, { targetId: 't', before: 1 }, "no boolean 'before'"],
     [A.SET_FACT_WEIGHT, { targetId: 't', before: 'heavy' }, "'before' must be number|null"],
     [A.ADD_TOPIC, {}, 'no targetId'],

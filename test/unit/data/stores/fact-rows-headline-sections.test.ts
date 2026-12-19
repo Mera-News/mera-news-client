@@ -80,7 +80,7 @@ function snapshots(
   opts: {
     topics?: [string, { factId: string | null; weight?: number; status?: string }][];
     facts?: [string, { weight?: number | null; statement?: string }][];
-    locations?: [string, { countryCode: string; weight: number }][];
+    locations?: [string, { countryCode: string; role?: string; weight?: number }][];
   } = {},
 ): FactRowsSnapshots {
   return {
@@ -104,7 +104,8 @@ function snapshots(
     locations: new Map(
       (opts.locations ?? []).map(([id, l]) => [
         id,
-        { city: null, region: null, countryCode: l.countryCode, country: null, weight: l.weight },
+        // `weight` is a stored value from an older row: nothing may read it.
+        { city: null, region: null, countryCode: l.countryCode, country: null, role: l.role ?? 'family', weight: l.weight },
       ]),
     ),
     factStatements: new Map(),
@@ -116,6 +117,7 @@ const build = (s: ForYouSuggestion[], snaps = snapshots()) =>
 
 const COUNTRY_IN_SECTION = 'headline-country-in';
 const COUNTRY_NL_SECTION = 'headline-country-nl';
+const COUNTRY_DE_SECTION = 'headline-country-de';
 
 describe('headline sections — a headline row now reaches a section', () => {
   it('a GLOBAL headline row gets a section instead of being dropped', () => {
@@ -343,7 +345,9 @@ describe('headline sections — the denominator counts', () => {
 });
 
 describe('headline sections — ordering on the shared weight axis', () => {
-  it('default-weight fact > full-weight country (0.55) > GLOBAL (0.35)', () => {
+  const COUNTRY_WEIGHT = 0.55 * 0.5; // HEADLINE_SECTION_BASE × PLACE_WEIGHT
+
+  it('default-weight fact > GLOBAL (0.35) > a country section (0.275), whatever the stored place weight', () => {
     const { rows } = build(
       [
         sugg({ matchedTopics: [{ topicId: 't1', text: 'dutch tax' }] }),
@@ -353,19 +357,19 @@ describe('headline sections — ordering on the shared weight axis', () => {
       snapshots({
         topics: [['t1', { factId: 'f1' }]],
         facts: [['f1', {}]],
-        locations: [['l1', { countryCode: 'IN', weight: 1 }]],
+        locations: [['l1', { countryCode: 'IN', role: 'home', weight: 1 }]],
       }),
     );
     expect(rows.map((r) => r.factId)).toEqual([
       'f1',
-      COUNTRY_IN_SECTION,
       GLOBAL_HEADLINE_SECTION_ID,
+      COUNTRY_IN_SECTION,
     ]);
-    expect(rows[1].weight).toBeCloseTo(0.55);
-    expect(rows[2].weight).toBeCloseTo(0.35);
+    expect(rows[1].weight).toBeCloseTo(0.35);
+    expect(rows[2].weight).toBeCloseTo(COUNTRY_WEIGHT);
   });
 
-  it('a down-weighted fact section sinks below a full-weight country section', () => {
+  it('a down-weighted fact section sinks below a country section', () => {
     const { rows } = build(
       [
         sugg({ matchedTopics: [{ topicId: 't1', text: 'dutch tax' }] }),
@@ -373,32 +377,42 @@ describe('headline sections — ordering on the shared weight axis', () => {
       ],
       snapshots({
         topics: [['t1', { factId: 'f1' }]],
-        facts: [['f1', { weight: 0.4 }]],
-        locations: [['l1', { countryCode: 'IN', weight: 1 }]],
+        facts: [['f1', { weight: 0.2 }]],
+        locations: [['l1', { countryCode: 'IN', role: 'home' }]],
       }),
     );
     expect(rows.map((r) => r.factId)).toEqual([COUNTRY_IN_SECTION, 'f1']);
   });
 
-  it('a country section scales with the strongest location weight in it', () => {
+  it('country sections: the home country first, then the rest in the order they were added, whatever the stored weight or story count', () => {
     const { rows } = build(
-      [headline('COUNTRY', 'IN'), headline('COUNTRY', 'NL')],
+      [
+        headline('COUNTRY', 'DE'),
+        headline('COUNTRY', 'DE'),
+        headline('COUNTRY', 'DE'),
+        headline('COUNTRY', 'NL'),
+        headline('COUNTRY', 'IN'),
+      ],
       snapshots({
+        // Map order is the order the places were added.
         locations: [
-          ['l1', { countryCode: 'IN', weight: 0.3 }],
-          ['l2', { countryCode: 'NL', weight: 0.6 }],
-          ['l3', { countryCode: 'NL', weight: 0.9 }],
+          ['l1', { countryCode: 'NL', role: 'family', weight: 0.2 }],
+          ['l2', { countryCode: 'DE', role: 'work', weight: 1 }],
+          ['l3', { countryCode: 'IN', role: 'home', weight: 0.1 }],
         ],
       }),
     );
-    expect(rows.map((r) => r.factId)).toEqual([COUNTRY_NL_SECTION, COUNTRY_IN_SECTION]);
-    expect(rows[0].weight).toBeCloseTo(0.55 * 0.9);
-    expect(rows[1].weight).toBeCloseTo(0.55 * 0.3);
+    expect(rows.map((r) => r.factId)).toEqual([COUNTRY_IN_SECTION, COUNTRY_NL_SECTION, COUNTRY_DE_SECTION]);
+    expect(rows.every((r) => Math.abs((r.weight ?? 0) - COUNTRY_WEIGHT) < 1e-9)).toBe(true);
   });
 
-  it('a country with no surviving location falls back to full strength', () => {
-    const { rows } = build([headline('COUNTRY', 'IN')]);
-    expect(rows[0].weight).toBeCloseTo(0.55);
+  it('a country with no surviving location keeps the same weight and follows the reader\'s countries', () => {
+    const { rows } = build(
+      [headline('COUNTRY', 'DE'), headline('COUNTRY', 'DE'), headline('COUNTRY', 'IN')],
+      snapshots({ locations: [['l1', { countryCode: 'IN', role: 'family' }]] }),
+    );
+    expect(rows.map((r) => r.factId)).toEqual([COUNTRY_IN_SECTION, COUNTRY_DE_SECTION]);
+    expect(rows[1].weight).toBeCloseTo(COUNTRY_WEIGHT);
   });
 });
 

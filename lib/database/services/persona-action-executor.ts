@@ -15,7 +15,6 @@
 import * as topicService from './topic-service';
 import * as factService from './fact-service';
 import * as suppressionService from './suppression-service';
-import * as locationService from './location-service';
 import * as publicationPreferenceService from './publication-preference-service';
 import * as changeLogService from './persona-change-log-service';
 import * as mutationRailsService from './mutation-rails-service';
@@ -355,7 +354,7 @@ async function dispatch(
       // change-log summary has to name the pattern (a bare id is useless in the
       // audit list), and the row's strength is what decides whether the
       // un-exclude sweep runs. The service exposes no getById, so this mirrors
-      // SET_LOCATION_WEIGHT's getAll + find.
+      // the getAll + find other services use.
       const all = await suppressionService.getAll();
       const existing = all.find((s) => s.id === suppressionId);
       if (!existing) return { applied: false, summary: 'suppression not found' };
@@ -385,24 +384,9 @@ async function dispatch(
       };
     }
 
-    // -- Location weight ----------------------------------------------------
-    case ACTION_NAMES.SET_LOCATION_WEIGHT: {
-      if (!action.locationId) return skipped(action, 'missing locationId');
-      if (typeof action.weight !== 'number') return skipped(action, 'missing weight');
-      const all = await locationService.getAll();
-      const loc = all.find((l) => l.id === action.locationId);
-      if (!loc) return { applied: false, summary: 'location not found' };
-      const before = loc.weight;
-      const after = Math.max(0, Math.min(1, action.weight)); // location weights ∈ [0,1]
-      await locationService.setWeight(action.locationId, after);
-      const row = await changeLogService.append({
-        actionType: ACTION_NAMES.SET_LOCATION_WEIGHT,
-        action: { targetId: action.locationId, before, after },
-        source,
-        summary: `Adjusted location weight ${fmt(before)} → ${fmt(after)}`,
-      });
-      return { applied: true, changeLogId: row.id, summary: 'Adjusted location weight' };
-    }
+    // -- Location weight: places carry none; older builds may still send it --
+    case ACTION_NAMES.SET_LOCATION_WEIGHT:
+      return { applied: false, summary: 'place weights are not used' };
 
     // -- Publication preference ---------------------------------------------
     case ACTION_NAMES.SET_PUBLICATION_PREF: {

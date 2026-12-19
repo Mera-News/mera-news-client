@@ -1,4 +1,5 @@
 import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
+import { PLACE_WEIGHT } from '@/lib/algorithms/place-order';
 import { resolveGeoMatch, type ArticleGeoTag } from '@/lib/news-harness/scoring-engine/geo';
 import type { PersonaLocationSnapshot } from '@/lib/news-harness/scoring-engine/persona-context';
 
@@ -10,7 +11,6 @@ const chhindwara: PersonaLocationSnapshot = {
   region: 'madhya pradesh',
   countryCode: 'IN',
   role: 'family',
-  weight: 1.0,
 };
 const bhopal: PersonaLocationSnapshot = {
   id: 'loc-bhopal',
@@ -18,7 +18,6 @@ const bhopal: PersonaLocationSnapshot = {
   region: 'madhya pradesh',
   countryCode: 'IN',
   role: 'family',
-  weight: 1.0,
 };
 const amsterdam: PersonaLocationSnapshot = {
   id: 'loc-amsterdam',
@@ -26,7 +25,6 @@ const amsterdam: PersonaLocationSnapshot = {
   region: 'noord-holland',
   countryCode: 'NL',
   role: 'home',
-  weight: 1.0,
 };
 
 const tag = (t: Partial<ArticleGeoTag> & { countryCode: string }): ArticleGeoTag => t;
@@ -35,7 +33,7 @@ describe('resolveGeoMatch — alignment tiers', () => {
   it('CITY: article city matches a persona city', () => {
     const r = resolveGeoMatch([tag({ city: 'amsterdam', region: 'noord-holland', countryCode: 'NL' })], [amsterdam], cfg);
     expect(r.alignment).toBe('CITY');
-    expect(r.geoScore).toBeCloseTo(cfg.GEO_CITY * amsterdam.weight, 6);
+    expect(r.geoScore).toBeCloseTo(cfg.GEO_CITY * PLACE_WEIGHT, 6);
     expect(r.matchedLocationId).toBe('loc-amsterdam');
     expect(r.wrongLocationFlag).toBe(0);
   });
@@ -43,13 +41,13 @@ describe('resolveGeoMatch — alignment tiers', () => {
   it('REGION: same region, different/absent city', () => {
     const r = resolveGeoMatch([tag({ region: 'madhya pradesh', countryCode: 'IN' })], [chhindwara], cfg);
     expect(r.alignment).toBe('REGION');
-    expect(r.geoScore).toBeCloseTo(cfg.GEO_REGION * chhindwara.weight, 6);
+    expect(r.geoScore).toBeCloseTo(cfg.GEO_REGION * PLACE_WEIGHT, 6);
   });
 
   it('COUNTRY: only the country matches', () => {
     const r = resolveGeoMatch([tag({ city: 'rotterdam', region: 'zuid-holland', countryCode: 'NL' })], [amsterdam], cfg);
     expect(r.alignment).toBe('COUNTRY');
-    expect(r.geoScore).toBeCloseTo(cfg.GEO_COUNTRY * amsterdam.weight, 6);
+    expect(r.geoScore).toBeCloseTo(cfg.GEO_COUNTRY * PLACE_WEIGHT, 6);
   });
 
   it('NONE: different country → no alignment, zero score', () => {

@@ -250,7 +250,7 @@ describe('which sibling of a duplicate pair is scored', () => {
 
   async function syncPair(homeCountry: string) {
     await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation(homeCountry, 0.9, 'home');
+    await seedLocation(homeCountry, 'home');
     const served = serveHydrate({ article: (id) => twin(id, id.startsWith('nl') ? 'NLD' : 'USA') });
     server.use(
       servePersona({

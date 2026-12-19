@@ -5,11 +5,12 @@
 // only a cross-check). resolveGeoMatch() answers two things:
 //   (1) geoComp / alignment — how well the article's places align with any
 //       persona location (CITY > REGION > COUNTRY > NONE), scaled by the
-//       matched location's weight; and
+//       one place weight every place shares; and
 //   (2) wrongLocationFlag — the "asked for Chhindwara, got Dindori" guard.
 
 import type { ScoringEngineConfig } from '../core/config';
 import { normCountry, normText, type PersonaLocationSnapshot } from './persona-context';
+import { PLACE_WEIGHT } from '../../algorithms/place-order';
 
 export type GeoAlignment = 'CITY' | 'REGION' | 'COUNTRY' | 'NONE';
 
@@ -24,7 +25,7 @@ export interface ArticleGeoTag {
 export interface GeoMatchResult {
   /** Best alignment tier across all tags × persona locations. */
   alignment: GeoAlignment;
-  /** geoComp in [0,1]: best (alignmentMultiplier × location.weight) across tags. */
+  /** geoComp in [0,1]: best (alignmentMultiplier × PLACE_WEIGHT) across tags. */
   geoScore: number;
   /** The persona location that produced the best alignment (audit). */
   matchedLocationId?: string;
@@ -93,7 +94,7 @@ export function resolveGeoMatch(
         align = 'COUNTRY';
         mult = config.GEO_COUNTRY;
       }
-      const score = mult * loc.weight;
+      const score = mult * PLACE_WEIGHT;
       // Prefer higher score; break ties toward the stronger alignment tier.
       if (score > bestScore || (score === bestScore && rank[align] > rank[bestAlignment])) {
         bestScore = score;

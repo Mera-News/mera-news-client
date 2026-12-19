@@ -272,7 +272,7 @@ describe('loadPersonaScoringContext - persona snapshot seam', () => {
       });
     });
     const [t] = await createTopics([{ factId: fact.id, text: 'bhopal', weight: 0.8 }]);
-    await upsertLocation({ city: 'Bhopal', region: 'Madhya Pradesh', countryCode: 'in', role: 'family', weight: 1 });
+    await upsertLocation({ city: 'Bhopal', region: 'Madhya Pradesh', countryCode: 'in', role: 'family' });
     await upsertPreference({ publicationName: 'Fav Times', weight: 0.5 });
     await suppress({ pattern: 'celebrity gossip', keywords: ['celebrity gossip'], strength: 0.5 });
     await recordOpen({ articleId: 'opened-article', stableClusterId: 'stable-story-1', surface: 'feed' });
@@ -644,7 +644,7 @@ describe('computeMathStage - tag-based filters and the tag-sensitive fail-open s
   });
 
   it('a tagged article scores higher than the same article untagged when the tag matches a place the person lives', async () => {
-    await upsertLocation({ city: 'Brussels', countryCode: 'BEL', role: 'home', weight: 1 });
+    await upsertLocation({ city: 'Brussels', countryCode: 'BEL', role: 'home' });
     const base = { title: 'Something in Brussels', description: 'A policy change' };
     await seed(['tagged'], { ...base, extra: { geo_tags: [{ city: 'brussels', countryCode: 'BEL' }] } });
     await seed(['plain'], base);

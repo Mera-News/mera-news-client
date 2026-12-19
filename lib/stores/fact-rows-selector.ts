@@ -96,6 +96,7 @@ import { isMutedPublication } from '@/lib/feed-ordering/publication-tags';
 import { makeRepCompare } from '@/lib/algorithms/representative-compare';
 import { isReadStory, type ReadSnapshot } from '@/lib/feed-ordering/read-snapshot';
 import { isNoteHeld } from '@/lib/feed-ordering/note-hold';
+import { homeFirst } from '@/lib/algorithms/place-order';
 import type { ForYouSuggestion } from './for-you-store';
 
 /**
@@ -517,18 +518,16 @@ function headlineSectionIdOf(rep: ScoredSuggestionProjection): string | null {
   return cc ? countryHeadlineSectionId(cc) : null;
 }
 
-/** Strongest weight among the user's locations in `countryCode`, or null when
- *  the persona has none there (the scope can outlive a deleted location). */
-function countryLocationWeight(
-  locations: Map<string, LocationSnapshot>,
-  countryCode: string,
-): number | null {
-  let best: number | null = null;
-  for (const loc of locations.values()) {
-    if (normalizeCountryCode(loc.countryCode) !== countryCode) continue;
-    if (best == null || loc.weight > best) best = loc.weight;
+/** Each country's place in the reader's order: the home country first, then
+ *  the rest in the order they were added. A country with no place left (the
+ *  scope can outlive a deleted location) has no entry and sorts after these. */
+function countryPlaceRanks(locations: Map<string, LocationSnapshot>): Map<string, number> {
+  const ranks = new Map<string, number>();
+  for (const loc of homeFirst([...locations.values()])) {
+    const cc = normalizeCountryCode(loc.countryCode);
+    if (cc && !ranks.has(cc)) ranks.set(cc, ranks.size);
   }
-  return best;
+  return ranks;
 }
 
 // Representative election (`makeRepCompare`) lives in
@@ -830,13 +829,7 @@ export function buildFactRows(
       kind: isGlobal ? 'headline-global' : 'headline-country',
       countryCode,
       headlineReadCount: readCount,
-      weight: isGlobal
-        ? headlineSectionWeight('GLOBAL', null, config)
-        : headlineSectionWeight(
-            'COUNTRY',
-            countryCode ? countryLocationWeight(snapshots.locations, countryCode) : null,
-            config,
-          ),
+      weight: headlineSectionWeight(isGlobal ? 'GLOBAL' : 'COUNTRY', config),
       // Localized in the UI layer from `kind` + `countryCode` — see FactRow.
       statement: '',
       factStatement: null,
@@ -943,8 +936,8 @@ export function buildFactRows(
 
   // Section order (Dashboard live resort): section WEIGHT desc first — the one
   // axis on which synthetic headline sections are comparable with real fact
-  // sections (a default-weight fact is 1.0, a full-weight home country 0.55,
-  // GLOBAL 0.35; see `headlineSectionWeight`) — then unread count desc (a
+  // sections (a default-weight fact is 1.0, GLOBAL 0.35, a country 0.275; see
+  // `headlineSectionWeight`) — then country sections in place order, then unread count desc (a
   // fully-read section sinks below any section with at least one unread story),
   // then by group count desc, ties broken by factId asc for determinism.
   return { rows: attachDiscarded(sortRows(rows, snapshots)) };
@@ -1005,13 +998,16 @@ function sortTier(row: FactRow): number {
  * every empty section, new interests included (owner decision: a section
  * with nothing to read never sits above one with stories). Within the populated tier:
  * section WEIGHT desc (the one axis on which headline sections compare with
- * fact sections: a default-weight fact is 1.0, a full-weight home country
- * 0.55, GLOBAL 0.35; see `headlineSectionWeight`), then unread count desc (a
+ * fact sections: a default-weight fact is 1.0, GLOBAL 0.35, a country 0.275;
+ * see `headlineSectionWeight`), then two country sections by the reader's place
+ * order (home country first, then as added), then unread count desc (a
  * fully-read section sinks below any with at least one unread story), then
  * group count desc, then factId asc for determinism. Within the empty tier:
  * newest fact first, then factId.
  */
 function sortRows(rows: FactRow[], snapshots?: FactRowsSnapshots): FactRow[] {
+  const placeRanks = countryPlaceRanks(snapshots?.locations ?? new Map());
+  const placeRank = (r: FactRow) => placeRanks.get(normalizeCountryCode(r.countryCode) ?? '') ?? Infinity;
   return rows.sort((a, b) => {
     const ta = sortTier(a);
     const tb = sortTier(b);
@@ -1025,6 +1021,11 @@ function sortRows(rows: FactRow[], snapshots?: FactRowsSnapshots): FactRow[] {
     const wa = a.weight ?? 1;
     const wb = b.weight ?? 1;
     if (wa !== wb) return wb - wa;
+    if (a.kind === 'headline-country' && b.kind === 'headline-country') {
+      const pa = placeRank(a);
+      const pb = placeRank(b);
+      if (pa !== pb) return pa - pb;
+    }
     if (a.unreadCount !== b.unreadCount) return b.unreadCount - a.unreadCount;
     if (a.groups.length !== b.groups.length) return b.groups.length - a.groups.length;
     return a.factId < b.factId ? -1 : a.factId > b.factId ? 1 : 0;

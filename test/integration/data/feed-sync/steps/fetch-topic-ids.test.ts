@@ -100,7 +100,7 @@ describe('which retrieval path runs', () => {
   it('a fact and a location with no topics yet fetches headlines for the country and the world', async () => {
     await markPersonaMigrated();
     await addFact('Lives in Amsterdam, North Holland, Netherlands');
-    await seedLocation('NL', 0.6);
+    await seedLocation('NL');
     const sent = recordOps();
 
     await stepFetchTopicIds('', makeCtx().ctx);
@@ -116,7 +116,7 @@ describe('which retrieval path runs', () => {
 
   it('a place with no facts at all fetches headlines for its country and the world', async () => {
     await markPersonaMigrated();
-    await seedLocation('NL', 0.6);
+    await seedLocation('NL');
     const sent = recordOps();
 
     await stepFetchTopicIds('', makeCtx().ctx);
@@ -137,7 +137,7 @@ describe('which retrieval path runs', () => {
     await markPersonaMigrated();
     const { topics } = await seedInterest('I follow racing', ['staged topic']);
     await deleteTopicWithDecline(topics[0].id, { undoWindowMs: 60_000 });
-    await seedLocation('NL', 0.9);
+    await seedLocation('NL');
     const sent = recordOps();
 
     await stepFetchTopicIds('', makeCtx().ctx);
@@ -167,7 +167,7 @@ describe('which retrieval path runs', () => {
   test('with no positive topic the sync still fetches headlines', async () => {
     await markPersonaMigrated();
     await seedInterest('I follow racing', [{ text: 'muted', weight: -0.5 }]);
-    await seedLocation('NL', 0.9);
+    await seedLocation('NL');
     const sent = recordOps();
 
     await stepFetchTopicIds('', makeCtx().ctx);
@@ -481,11 +481,11 @@ describe('what the persona request carries', () => {
     expect(variables.query.topHeadlines.limitPerScope).toBeGreaterThan(0);
   });
 
-  it('sends one COUNTRY scope per place country, heaviest location first, then GLOBAL last', async () => {
+  it('sends one COUNTRY scope per place country, alphabetical, then GLOBAL last', async () => {
     await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation('FR', 0.4, 'work');
-    await seedLocation('NL', 0.9, 'home');
-    await seedLocation('DE', 0.6, 'travel');
+    await seedLocation('FR', 'work');
+    await seedLocation('NL', 'home');
+    await seedLocation('DE', 'travel');
     const sent = recordOps();
 
     await stepFetchTopicIds('', makeCtx().ctx);
@@ -493,16 +493,16 @@ describe('what the persona request carries', () => {
     const [{ variables }] = await sent.named('GetArticleIdsForPersona');
     const scopes = variables.query.topHeadlines.scopes as { scope: string; countryCode: string | null }[];
     expect(scopes.map((s) => `${s.scope}:${s.countryCode}`)).toEqual([
-      'COUNTRY:NL',
       'COUNTRY:DE',
       'COUNTRY:FR',
+      'COUNTRY:NL',
       'GLOBAL:null',
     ]);
   });
 
   it('sends no per-scope limit when no depth is overridden', async () => {
     await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation('NL', 0.9);
+    await seedLocation('NL');
     const sent = recordOps();
 
     await stepFetchTopicIds('', makeCtx().ctx);
@@ -583,7 +583,7 @@ describe('what comes back from the persona response', () => {
 
   it('records the COUNTRY scope and its uppercased country beside the label', async () => {
     await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation('NL', 0.9);
+    await seedLocation('NL');
     server.use(servePersona({ headlines: [{ scope: 'COUNTRY', countryCode: 'NL', ids: ['n1'] }] }));
 
     const out = await stepFetchTopicIds('', makeCtx().ctx);
@@ -594,7 +594,7 @@ describe('what comes back from the persona response', () => {
 
   it('an article in GLOBAL first and a COUNTRY scope second keeps the GLOBAL label and no country', async () => {
     await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation('NL', 0.9);
+    await seedLocation('NL');
     server.use(
       servePersona({
         headlines: [
@@ -616,7 +616,7 @@ describe('the order of serverArticleIds decides what the daily cap clips (billin
   // request order. Swapping the two loops in fetchTopicIdsPersona fails both tests below.
   it('lists every topic-matched id before every headline id', async () => {
     await seedInterest('I follow racing', ['formula 1', 'motogp']);
-    await seedLocation('NL', 0.9);
+    await seedLocation('NL');
     server.use(
       servePersona({
         topics: { 'formula 1': ['t1', 't2'], motogp: ['t3'] },

@@ -104,7 +104,6 @@ export async function runPersonaMigrationIfNeeded(): Promise<PersonaMigrationRes
           region: candidate.region,
           countryCode: candidate.countryCode,
           role: candidate.role,
-          weight: candidate.weight,
           validUntil: candidate.validUntil,
           provenance: 'migration',
           sourceFactId: candidate.sourceFactId,

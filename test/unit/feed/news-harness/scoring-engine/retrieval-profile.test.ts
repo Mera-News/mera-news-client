@@ -166,23 +166,21 @@ describe('buildRetrievalProfile — negatives / zero excluded', () => {
 describe('buildRetrievalProfile — headline scopes from locations', () => {
   const nowMs = 1_000_000;
 
-  const home: RetrievalLocationInput = { countryCode: 'us', role: 'home', weight: 1.0 };
-  const family: RetrievalLocationInput = { countryCode: 'gb', role: 'family', weight: 0.8 };
-  const interest: RetrievalLocationInput = { countryCode: 'fr', role: 'interest', weight: 0.9 };
+  const home: RetrievalLocationInput = { countryCode: 'us', role: 'home' };
+  const family: RetrievalLocationInput = { countryCode: 'gb', role: 'family' };
+  const interest: RetrievalLocationInput = { countryCode: 'fr', role: 'interest' };
   const expiredTravel: RetrievalLocationInput = {
     countryCode: 'jp',
     role: 'travel',
-    weight: 0.7,
     validUntilMs: nowMs - 1000,
   };
   const validTravel: RetrievalLocationInput = {
     countryCode: 'de',
     role: 'travel',
-    weight: 0.6,
     validUntilMs: nowMs + 1000,
   };
 
-  it('builds COUNTRY scopes for home/family/valid-travel (alphabetical, so order reveals no weight), excludes interest and expired travel, appends GLOBAL', () => {
+  it('builds COUNTRY scopes for home/family/valid-travel (alphabetical, so order reveals no home), excludes interest and expired travel, appends GLOBAL', () => {
     const { headlineScopes } = buildRetrievalProfile({
       topics: [],
       locations: [home, family, interest, expiredTravel, validTravel],
@@ -197,10 +195,32 @@ describe('buildRetrievalProfile — headline scopes from locations', () => {
     ]);
   });
 
-  it('over the cap, weight picks the countries and the list still goes out alphabetical', () => {
-    const locs = ['AA', 'BB', 'CC', 'DD', 'EE', 'FF'].map((countryCode, i) => ({ countryCode, role: 'home', weight: i / 10 }));
+  it('over the cap, the home country and then the earliest added fit, and the list still goes out alphabetical', () => {
+    // Added order is the input order.
+    const locs = [
+      { countryCode: 'FF', role: 'family' },
+      { countryCode: 'EE', role: 'work' },
+      { countryCode: 'DD', role: 'family' },
+      { countryCode: 'CC', role: 'family' },
+      { countryCode: 'BB', role: 'family' },
+      { countryCode: 'AA', role: 'home' },
+    ];
     const codes = buildRetrievalProfile({ topics: [], locations: locs, nowMs }).headlineScopes.map((s) => s.countryCode);
-    expect(codes).toEqual(['BB', 'CC', 'DD', 'EE', 'FF', undefined]);
+    expect(codes).toEqual(['AA', 'CC', 'DD', 'EE', 'FF', undefined]);
+  });
+
+  it('a home row puts its country first even when another row of that country came later', () => {
+    const locs = [
+      { countryCode: 'AA', role: 'family' },
+      { countryCode: 'BB', role: 'family' },
+      { countryCode: 'CC', role: 'family' },
+      { countryCode: 'DD', role: 'family' },
+      { countryCode: 'EE', role: 'family' },
+      { countryCode: 'FF', role: 'work' },
+      { countryCode: 'ff', role: 'home' },
+    ];
+    const codes = buildRetrievalProfile({ topics: [], locations: locs, nowMs }).headlineScopes.map((s) => s.countryCode);
+    expect(codes).toEqual(['AA', 'BB', 'CC', 'DD', 'FF', undefined]);
   });
 
   it('FR (interest) and JP (expired travel) never appear as scopes', () => {
@@ -218,7 +238,7 @@ describe('buildRetrievalProfile — headline scopes from locations', () => {
   it('a work location always gets a COUNTRY scope', () => {
     const { headlineScopes } = buildRetrievalProfile({
       topics: [],
-      locations: [{ countryCode: 'nl', role: 'work', weight: 0.8 }],
+      locations: [{ countryCode: 'nl', role: 'work' }],
       nowMs,
     });
     expect(headlineScopes).toEqual([{ scope: 'COUNTRY', countryCode: 'NL' }, { scope: 'GLOBAL' }]);
@@ -233,7 +253,6 @@ describe('buildRetrievalProfile — headline scopes from locations', () => {
     const locations: RetrievalLocationInput[] = Array.from({ length: 8 }, (_, i) => ({
       countryCode: `c${i}`,
       role: 'home',
-      weight: 1 - i * 0.01,
     }));
     const { headlineScopes } = buildRetrievalProfile({ topics: [], locations, nowMs });
     expect(headlineScopes).toHaveLength(6);
@@ -260,8 +279,8 @@ describe('buildRetrievalProfile — headlineLimitPerScope', () => {
 
 describe('buildRetrievalProfile — per-scope headlineDepthByScope', () => {
   const locations = [
-    { countryCode: 'IN', role: 'home', weight: 1 },
-    { countryCode: 'NL', role: 'family', weight: 0.5 },
+    { countryCode: 'IN', role: 'home' },
+    { countryCode: 'NL', role: 'family' },
   ];
 
   it('omits `limit` entirely when no override is given', () => {

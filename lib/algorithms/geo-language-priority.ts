@@ -44,7 +44,7 @@
 export interface UserGeoLanguageContext {
     /** Home country (ISO alpha-3), or null when neither a home location nor the device country resolves. */
     homeCountryAlpha3: string | null;
-    /** The user's OTHER countries (ISO alpha-3), ranked weight-desc, deduped, home excluded. */
+    /** The user's OTHER countries (ISO alpha-3), in the order they were added, deduped, home excluded. */
     otherCountriesAlpha3: string[];
     /** App-UI language base tag (e.g. `zh`), or null. */
     appLanguageBase: string | null;

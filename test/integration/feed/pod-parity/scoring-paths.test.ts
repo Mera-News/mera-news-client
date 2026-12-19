@@ -116,7 +116,7 @@ const viaHost = (call: HostCall) => {
 async function seedProfile() {
   await seedInterest('I follow Formula 1', ['formula 1', 'motorsport']);
   await seedInterest('Works as a nurse in Utrecht', ['dutch healthcare', 'utrecht news']);
-  await seedLocation('NL', 1, 'home');
+  await seedLocation('NL', 'home');
 }
 
 function serveArticles() {

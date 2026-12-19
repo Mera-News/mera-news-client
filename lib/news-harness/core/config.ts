@@ -445,7 +445,7 @@ export interface ScoringEngineConfig {
   // --- popularity saturation ----------------------------------------------
   /** popComp = clamp(log2(1+maxClusterSize)/log2(1+POP_SAT), 0, 1). */
   POP_SAT: number;
-  // --- geo alignment multipliers (× location.weight) ----------------------
+  // --- geo alignment multipliers (× PLACE_WEIGHT) --------------------------
   GEO_CITY: number;
   GEO_REGION: number;
   GEO_COUNTRY: number;

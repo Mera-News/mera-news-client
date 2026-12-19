@@ -5,7 +5,8 @@ import {
   deleteUserLocation,
   setLocationWeightLogged,
 } from '@/lib/database/services/location-persona-actions';
-import { observeAll, setPinnedForWeather, setRole } from '@/lib/database/services/location-service';
+import database from '@/lib/database';
+import { getAll, observeAll, setPinnedForWeather, setRole } from '@/lib/database/services/location-service';
 import { revertChange } from '@/lib/database/services/persona-change-log-service';
 import {
   MIN,
@@ -33,6 +34,36 @@ afterEach(async () => {
 
 const places = async () =>
   (await rowsOf('locations')).map((l) => ({ id: l.id as string, city: l.city, cc: l.countryCode, role: l.role, w: l.weight, pin: l.pinnedForWeather }));
+
+describe('place order', () => {
+  it('getAll lists the home row first, then the rest in the order they were added, whatever their stored weight', async () => {
+    freezeClock(NOON);
+    await seedPlace('NL', 'Amsterdam', 'work', 1);
+    jest.setSystemTime(NOON + MIN);
+    await seedPlace('DE', 'Berlin', 'travel', 0.9);
+    jest.setSystemTime(NOON + 2 * MIN);
+    await seedPlace('IN', 'Bhopal', 'home', 0.1);
+    jest.setSystemTime(NOON + 3 * MIN);
+    await seedPlace('FR', null, 'travel', 0.95);
+
+    expect((await getAll()).map((l) => l.countryCode)).toEqual(['IN', 'NL', 'DE', 'FR']);
+  });
+
+  it('observeAll emits the same order', async () => {
+    freezeClock(NOON);
+    await seedPlace('NL', 'Amsterdam', 'work', 1);
+    jest.setSystemTime(NOON + MIN);
+    await seedPlace('IN', 'Bhopal', 'home', 0.1);
+    jest.setSystemTime(NOON + 2 * MIN);
+    await seedPlace('DE', 'Berlin', 'travel', 0.9);
+
+    const seen: string[][] = [];
+    const sub = observeAll().subscribe((rows) => seen.push(rows.map((r) => r.countryCode)));
+    await settleWrites();
+    sub.unsubscribe();
+    expect(seen[seen.length - 1]).toEqual(['IN', 'NL', 'DE']);
+  });
+});
 
 describe('observeAll', () => {
   it('emits again when a place is relabelled, so every reader of the role sees it', async () => {
@@ -157,10 +188,10 @@ describe('setRole', () => {
 
 describe('location-persona-actions', () => {
   it('addUserLocation inserts a user-owned place and appends an audit-only add_location row', async () => {
-    const { location, updated } = await addUserLocation({ city: 'Amsterdam', countryCode: 'NL', role: 'home', weight: 0.7 });
+    const { location, updated } = await addUserLocation({ city: 'Amsterdam', countryCode: 'NL', role: 'home' });
 
     expect(updated).toBe(false);
-    expect(await rowById('locations', location.id)).toMatchObject({ city: 'Amsterdam', countryCode: 'NL', role: 'home', weight: 0.7, provenance: 'user' });
+    expect(await rowById('locations', location.id)).toMatchObject({ city: 'Amsterdam', countryCode: 'NL', role: 'home', weight: 0.5, provenance: 'user' });
     const [row] = await logsOf('add_location');
     expect(row).toMatchObject({
       source: 'user',
@@ -176,30 +207,18 @@ describe('location-persona-actions', () => {
     expect((await logsOf('add_location'))[0].summary).toBe('Added location: NL');
   });
 
-  it('adding the same (city, country, role) again updates in place and routes a new weight through the revertible action', async () => {
-    const first = await addUserLocation({ city: 'Amsterdam', countryCode: 'NL', role: 'home', weight: 0.4 });
+  it('adding the same (city, country, role) again updates in place and leaves the stored weight alone', async () => {
+    const first = await addUserLocation({ city: 'Amsterdam', countryCode: 'NL', role: 'home' });
+    await database.write(() => first.location.update((l) => { l.weight = 0.9; }));
 
-    const second = await addUserLocation({ city: ' amsterdam', countryCode: 'NL', role: 'home', weight: 0.9, region: 'Noord-Holland' });
+    const second = await addUserLocation({ city: ' amsterdam', countryCode: 'NL', role: 'home', region: 'Noord-Holland' });
 
     expect(second.updated).toBe(true);
     expect(second.location.id).toBe(first.location.id);
     expect(await places()).toHaveLength(1);
     expect(await rowById('locations', first.location.id)).toMatchObject({ weight: 0.9, region: 'Noord-Holland' });
     expect(await logsOf('add_location')).toHaveLength(1);
-    const [weightRow] = await logsOf('set_location_weight');
-    expect(weightRow).toMatchObject({ source: 'slider', action: { targetId: first.location.id, before: 0.4, after: 0.9 } });
-    await revertChange(weightRow.id);
-    expect((await rowById('locations', first.location.id)).weight).toBe(0.4);
-  });
-
-  it('re-adding with the same weight, or none, logs no weight change', async () => {
-    await addUserLocation({ city: 'Amsterdam', countryCode: 'NL', role: 'home', weight: 0.4 });
-
-    await addUserLocation({ city: 'Amsterdam', countryCode: 'NL', role: 'home', weight: 0.4 });
-    await addUserLocation({ city: 'Amsterdam', countryCode: 'NL', role: 'home' });
-
     expect(await logsOf('set_location_weight')).toEqual([]);
-    expect((await places())[0].w).toBe(0.4);
   });
 
   it('deleteUserLocation removes the place for good and appends an audit-only delete_location row', async () => {
@@ -217,15 +236,12 @@ describe('location-persona-actions', () => {
     await expect(revertChange(row.id)).rejects.toThrow("no inverse implemented for action_type 'delete_location'");
   });
 
-  it('setLocationWeightLogged changes the weight through the invertible action, clamped to [0, 1]', async () => {
+  it('setLocationWeightLogged, still sent by older builds, changes nothing and logs nothing', async () => {
     const home = await seedPlace('NL', 'Amsterdam', 'home', 0.4);
 
-    await setLocationWeightLogged(home.id, 3);
+    await setLocationWeightLogged(home.id, 1);
 
-    expect((await rowById('locations', home.id)).weight).toBe(1);
-    const [row] = await logsOf('set_location_weight');
-    expect(row).toMatchObject({ source: 'slider', action: { targetId: home.id, before: 0.4, after: 1 } });
-    await expect(revertChange(row.id)).resolves.toBe(true);
     expect((await rowById('locations', home.id)).weight).toBe(0.4);
+    expect(await logsOf('set_location_weight')).toEqual([]);
   });
 });
