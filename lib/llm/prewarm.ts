@@ -137,7 +137,10 @@ async function pingModel(): Promise<void> {
     if (reply && errorBefore !== null && chat.error === errorBefore) chat.setError(null);
     logger.debug('[chat-timing] readiness ping done', { empty: !reply });
   } catch (err) {
-    setReadiness('error');
+    // 402: this account cannot chat (Free, or a tier cached from before the plan changed). Like a
+    // restricted account it gets no badge, and never 'error', which would switch off the free
+    // follow suggestions (onboarding's not-ready check) for the session.
+    setReadiness((err as { statusCode?: number } | null)?.statusCode === 402 ? 'idle' : 'error');
     // Best-effort only — swallow everything (no Sentry, no toast).
     logger.debug('[chat-timing] readiness ping failed (swallowed)', {
       error: String(err),

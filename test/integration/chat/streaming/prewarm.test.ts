@@ -251,6 +251,14 @@ describe('prewarmCloudChat, cloud mode, signed in', () => {
     expect(loggerSpies().captureException).not.toHaveBeenCalled();
     expect(loggerSpies().captureMessage).not.toHaveBeenCalled();
   });
+  it('a 402 plan-required (Free, or a tier cached from before the plan changed) is no badge, not an error', async () => {
+    // An error here made onboarding skip its free follow suggestions for the session (not-ready).
+    server.use(...mockGateway(respond({ status: 402, body: JSON.stringify({ code: 'plan-required' }) })));
+    prewarmCloudChat({ ping: true });
+    await settled();
+    expect(gatewayCalls('chat')).toHaveLength(1);
+    expect(status()).toBe('idle');
+  });
 });
 
 describe('prewarmCloudChat, the cases where it stays quiet', () => {
