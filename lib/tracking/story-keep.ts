@@ -13,8 +13,9 @@ export const DEFAULT_KEEP_FOR: StoryKeepFor = '2d';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_MS: Record<Exclude<StoryKeepFor, 'always'>, number> = { '2d': 2 * DAY_MS, '1w': 7 * DAY_MS, '1m': 30 * DAY_MS };
 
-/** How far back the server answers a followed story's search. Must stay in step with the server's
- *  read window for followed topics: a device silent for longer than this misses articles. */
+/** How far back the server answers EVERY kind of followed-story match. Vector matches on a followed
+ *  topic reach further back (the server's story keep), but place-name and other matches still end
+ *  at 48h, so a device silent for longer than this may have missed some: the gap uses 48h on purpose. */
 export const FOLLOW_LOOKBACK_MS = 48 * 60 * 60 * 1000;
 
 /** Most gaps a story remembers, newest kept. */

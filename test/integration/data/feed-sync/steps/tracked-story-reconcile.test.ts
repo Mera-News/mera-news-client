@@ -34,7 +34,7 @@ import { deleteTrackedStoryById, disownStoryMember, trackStoryWithProposal } fro
 import type { FeedbackSubject } from '@/lib/tracking/feedback-subject';
 import logger from '@/lib/logger';
 import { firstValueFrom } from 'rxjs';
-import { server } from '@/test/helpers';
+import { server, useFakeClock } from '@/test/helpers';
 import {
   art,
   cleanupFeedSync,
@@ -55,6 +55,8 @@ beforeEach(resetFeedSyncMemory);
 afterEach(cleanupFeedSync);
 
 const SEED_PUB_MS = Date.parse('2026-10-09T06:00:00.000Z');
+// Fixture articles sit inside a new follow's 2 day keep window.
+beforeEach(() => useFakeClock(SEED_PUB_MS + 12 * 3_600_000, { advanceTimers: true }));
 
 const subject = (articleId: string, over: Partial<FeedbackSubject> = {}): FeedbackSubject => ({
   origin: 'suggestion',

@@ -99,6 +99,17 @@ describe('stepDiff: what is new to this device', () => {
     expect(diff.missingIds).toEqual(['n1']);
   });
 
+  it('requests a story member again when another followed story matched it and lacks it', async () => {
+    const first = await seedTracked('titan inquiry');
+    await trackStory({ articleId: 'member', title: 'Seed', originSurface: 'feed', topicId: first.id, topicText: 'titan inquiry' });
+    await seedTracked('deep sea rules');
+    server.use(servePersona({ topics: { 'titan inquiry': ['member'], 'deep sea rules': ['member', 'n1'] } }));
+
+    const { diff } = await fetchAndDiff(makeCtx());
+
+    expect(diff.missingIds).toEqual(['member', 'n1']);
+  });
+
   it('passes the server ids, the text map and the persona metadata through unchanged', async () => {
     await seedInterest('I follow racing', ['formula 1']);
     server.use(servePersona({ topics: { 'formula 1': ['n1', 'n2'] }, headlines: [{ scope: 'GLOBAL', ids: ['h1'] }] }));

@@ -83,6 +83,8 @@ export interface TrackStoryInput {
 
 export interface ApplyUpdatesInput {
   newMemberIds: string[];
+  /** Ids only recorded in the ledger (so they are never added again), never shown or counted. */
+  ledgerOnlyIds?: string[];
   latestArticleId?: string | null;
   /** Lean card snapshots for the new members (merged newest-first, capped 50). */
   newSnapshots?: TrackedStoryMemberSnapshot[];
@@ -93,6 +95,7 @@ export interface TrackedStoryTopicReconcileRow {
   id: string;
   topicId: string;
   memberArticleIds: string[];
+  keepFor: string | null;
 }
 
 /** Lean projection of a legacy (topic-less) active story awaiting migration to
@@ -238,13 +241,18 @@ export async function listTrackedMemberArticleIds(): Promise<Set<string>> {
   }
 }
 
-/** Every id in an active story's member ledger: articles the device already took into a story,
- *  even after their suggestion row was pruned. Feed sync treats them as held. */
-export async function listActiveMemberLedgerIds(): Promise<Set<string>> {
+/** Each active followed topic's member ledgers, one per story on it: articles the device already
+ *  took into a story, even after their suggestion row was pruned. */
+export async function listActiveMemberLedgers(): Promise<Map<string, Set<string>[]>> {
   const rows = await collection.query(Q.where('status', 'active')).fetch();
-  const ids = new Set<string>();
-  for (const r of rows) for (const id of r.memberArticleIds ?? []) ids.add(id);
-  return ids;
+  const byTopic = new Map<string, Set<string>[]>();
+  for (const r of rows) {
+    if (!r.topicId) continue;
+    const ledgers = byTopic.get(r.topicId) ?? [];
+    ledgers.push(new Set(r.memberArticleIds ?? []));
+    byTopic.set(r.topicId, ledgers);
+  }
+  return byTopic;
 }
 
 /**
@@ -468,7 +476,9 @@ export async function applyUpdates(id: string, updates: ApplyUpdatesInput): Prom
     await database.write(async () => {
       await record.update((m) => {
         const existing = m.memberArticleIds ?? [];
-        m.memberArticleIds = [...newIds, ...existing].slice(0, MAX_MEMBER_IDS);
+        m.memberArticleIds = [...newIds, ...(updates.ledgerOnlyIds ?? []), ...existing].slice(0, MAX_MEMBER_IDS);
+        // Only older ids recorded: nothing new to show, count or date.
+        if (newIds.length === 0 && (updates.ledgerOnlyIds?.length ?? 0) > 0) return;
 
         const snapshots = updates.newSnapshots;
         const watermark = m.seenPubWatermarkMs;
@@ -746,6 +756,7 @@ export async function getActiveForTopicReconcile(): Promise<TrackedStoryTopicRec
       id: r.id,
       topicId: r.topicId as string,
       memberArticleIds: r.memberArticleIds ?? [],
+      keepFor: r.keepFor ?? null,
     }));
 }
 

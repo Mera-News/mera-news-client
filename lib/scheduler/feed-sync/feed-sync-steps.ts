@@ -18,7 +18,7 @@ import {
   type PersonaPersistMeta,
 } from '@/lib/database/services/article-suggestion-persist';
 import { type MatchedTopicMeta } from '@/lib/database/services/article-suggestion-mappers';
-import { listActiveMemberLedgerIds } from '@/lib/database/services/tracked-story-service';
+import { listActiveMemberLedgers } from '@/lib/database/services/tracked-story-service';
 import { getFacts, hasAnyFacts } from '@/lib/database/services/fact-service';
 import { deleteSetting, getSetting, setSetting } from '@/lib/database/services/setting-service';
 import {
@@ -691,10 +691,22 @@ export async function stepDiff(
   const { serverArticleIds, articleToTopicTexts, personaMeta, freeTopicTexts } =
     result;
   // A followed story's members count as held too: the server can answer a followed search further
-  // back than the local 48h prune, and a member already taken into its story is not fetched again.
-  const [localIds, memberIds] = await Promise.all([getLocalSuggestionServerIds(), listActiveMemberLedgerIds()]);
-  const localIdSet = new Set([...localIds, ...memberIds]);
-  const missingIds = serverArticleIds.filter((id) => !localIdSet.has(id));
+  // back than the local 48h prune. Only when every topic the server matched it to has a story that
+  // already took it: the reconcile places an article only from a local row, so a second story
+  // (followed later, or linked later) still needs the row fetched.
+  const [localIds, ledgers] = await Promise.all([getLocalSuggestionServerIds(), listActiveMemberLedgers()]);
+  const localIdSet = new Set(localIds);
+  const heldByStories = (id: string): boolean => {
+    const matched = personaMeta?.matchedTopics.get(id) ?? [];
+    return (
+      matched.length > 0 &&
+      matched.every((m) => {
+        const onTopic = m.topicId ? ledgers.get(m.topicId) : undefined;
+        return !!onTopic && onTopic.every((ledger) => ledger.has(id));
+      })
+    );
+  };
+  const missingIds = serverArticleIds.filter((id) => !localIdSet.has(id) && !heldByStories(id));
   ctx.log(`${missingIds.length} missing ids to hydrate`);
 
   // Billing partition. Deliberately AFTER the new-to-device filter and derived

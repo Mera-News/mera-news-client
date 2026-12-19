@@ -942,7 +942,7 @@ describe('the topic reconcile and migration work lists', () => {
     await trackStory({ articleId: freshId(), title: 'Legacy', originSurface: 'x' });
 
     expect(await getActiveForTopicReconcile()).toEqual([
-      { id: linked, topicId: expect.any(String), memberArticleIds: [article] },
+      { id: linked, topicId: expect.any(String), memberArticleIds: [article], keepFor: '2d' },
     ]);
   });
 

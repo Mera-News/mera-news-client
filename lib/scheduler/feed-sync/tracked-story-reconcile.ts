@@ -26,6 +26,7 @@ import {
   stampChecked,
 } from '@/lib/database/services/tracked-story-service';
 import { retainStoryMember } from '@/lib/tracking/track-actions';
+import { keepCutoffMs, readKeepFor } from '@/lib/tracking/story-keep';
 import type TopicModel from '@/lib/database/models/Topic';
 import type TrackedStoryModel from '@/lib/database/models/TrackedStory';
 import { normalizeTopicText } from '@/lib/database/services/topic-service';
@@ -123,10 +124,18 @@ async function reconcileByTopic(serverMatches?: ServerTopicMatches): Promise<voi
         fresh: fresh.length,
       });
 
+      // The server answers a followed search further back than a short keep window: an older
+      // match goes in the ledger only (never added again), with no card and no retention.
+      const cutoff = keepCutoffMs(readKeepFor(story.keepFor), Date.now());
+      const snapshots = fresh.map(snapshotFromSuggestion);
+      const inWindow = (s: TrackedStoryMemberSnapshot) => cutoff == null || !s.pubDateMs || s.pubDateMs >= cutoff;
+      const kept = fresh.filter((_, i) => inWindow(snapshots[i]));
+
       if (fresh.length > 0) {
         await applyUpdates(story.id, {
-          newMemberIds: fresh.map((r) => r.id),
-          newSnapshots: fresh.map(snapshotFromSuggestion),
+          newMemberIds: kept.map((r) => r.id),
+          ledgerOnlyIds: fresh.filter((_, i) => !inWindow(snapshots[i])).map((r) => r.id),
+          newSnapshots: snapshots.filter(inWindow),
         });
         // Retain each new member on device, the way a save does. This is the
         // moment the full row is in hand: `article_suggestions` is pruned at
@@ -134,7 +143,7 @@ async function reconcileByTopic(serverMatches?: ServerTopicMatches): Promise<voi
         // retained now becomes unopenable the day after tomorrow — on a story
         // the reader explicitly asked to follow.
         // Bounded per story per cycle, and already off the UI path.
-        for (const row of fresh) {
+        for (const row of kept) {
           await retainStoryMember(row.id, {
             title: row.titleEn,
             publicationName: row.publicationName,

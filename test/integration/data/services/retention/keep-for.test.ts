@@ -88,6 +88,35 @@ describe('the setting', () => {
   });
 });
 
+describe('the reconcile', () => {
+  it('a 2 day story given an older match keeps its id in the ledger but shows and retains nothing', async () => {
+    const { id, topicId } = await followTopic('titan inquiry');
+    await landSuggestions(['d5'], { pubDate: ago(5 * DAY) }, topicId);
+    await landSuggestions(['d1'], { pubDate: ago(1 * DAY) }, topicId);
+
+    await reconcileTrackedStories();
+
+    expect(await snapshotIds(id)).toEqual(['d1', 'seed']);
+    expect((await story(id)).memberArticleIds).toEqual(expect.arrayContaining(['d5', 'd1', 'seed']));
+    const origins = await originsById();
+    expect(origins.d5).toBeUndefined();
+    expect(origins.d1).toBe('tracked_story');
+  });
+
+  it('only older matches: the ledger grows and nothing counts as new', async () => {
+    const { id, topicId } = await followTopic('titan inquiry');
+    await landSuggestions(['d5'], { pubDate: ago(5 * DAY) }, topicId);
+    const before = await story(id);
+
+    await reconcileTrackedStories();
+
+    const after = await story(id);
+    expect(after.memberArticleIds).toEqual(expect.arrayContaining(['d5', 'seed']));
+    expect(after.unseenCount).toBe(before.unseenCount);
+    expect(after.memberSnapshots.map((s) => s.articleId)).toEqual(['seed']);
+  });
+});
+
 describe('the daily prune', () => {
   beforeEach(() => {
     AppScheduler.dispose();
@@ -99,12 +128,15 @@ describe('the daily prune', () => {
   afterEach(() => AppScheduler.dispose());
 
   it('drops snapshots past the window, keeps the ledger ids, bookmarks and the undated seed, and releases retention', async () => {
+    // the older articles joined while still inside the window
+    jest.setSystemTime(NOW - 2 * DAY);
     const { id, topicId } = await followTopic('titan inquiry');
     await landSuggestions(['old'], { pubDate: ago(3 * DAY) }, topicId);
     await landSuggestions(['recent'], { pubDate: ago(1 * DAY) }, topicId);
     const [bookmarked] = await landSuggestions(['bookmarked'], { pubDate: ago(3 * DAY) }, topicId);
     await reconcileTrackedStories();
     await saveSuggestion(bookmarked);
+    jest.setSystemTime(NOW);
     expect(await snapshotIds(id)).toEqual(['bookmarked', 'old', 'recent', 'seed']);
     expect((await originsById()).old).toBe('tracked_story');
 
@@ -123,9 +155,11 @@ describe('the daily prune', () => {
   });
 
   it('a paired phone leaves the prune to its pod', async () => {
+    jest.setSystemTime(NOW - 2 * DAY);
     const { id, topicId } = await followTopic('titan inquiry');
     await landSuggestions(['old'], { pubDate: ago(3 * DAY) }, topicId);
     await reconcileTrackedStories();
+    jest.setSystemTime(NOW);
     testHost.podCommand = jest.fn();
 
     expect(await pruneAllStoriesByKeep()).toBe(0);

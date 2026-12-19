@@ -40,6 +40,8 @@ describe('followed story growth', () => {
       topicText: 'Russia Ukraine war',
       llmHeadline: 'Russia-Ukraine war',
       initialSnapshot: { articleId: 'seed', title: 'Seed', pubDateMs: T0 - 1 },
+      // the fixed fixture dates are older than a new follow's 2 day window
+      keepFor: 'always',
     });
     await seedSuggestions(topic.id, 120);
 
