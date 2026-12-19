@@ -26,7 +26,8 @@ function depsReturning(content: string) {
   return { callModel, loadSkill: (id: string) => `SKILL:${id}` };
 }
 
-const FACT = { statement: 'Lives in Alkmaar, North Holland, Netherlands', questionnaireAttribute: 'location: residence' };
+// Not a residence statement: a residence fact also gets its "<place> news" topic, which these cases are not about.
+const FACT = { statement: 'Works in Alkmaar, North Holland, Netherlands', questionnaireAttribute: 'location: residence' };
 
 describe('the terminal topic call', () => {
   it('uses the composed guideline for the kind chosen UPSTREAM as the whole system prompt', async () => {
@@ -243,6 +244,27 @@ describe('isolated per fact', () => {
       deps,
     });
     expect(out.topics.some((t) => t.includes('Porto Santo'))).toBe(true);
+  });
+
+  it('a residence fact gets "<neighbourhood> news" even when another topic already names the neighbourhood', async () => {
+    const deps = depsReturning('["Nieuw-West housing", "Amsterdam news", "Netherlands energy prices"]');
+    const out = await generateTopicsForFact({
+      fact: { statement: 'Lives in Nieuw-West, Amsterdam, Netherlands' },
+      skillId: 'topics/residence',
+      deps,
+    });
+    expect(out.topics[0]).toBe('Nieuw-West news');
+    expect(out.topics).toContain('Nieuw-West housing');
+  });
+
+  it('a residence fact gets it whatever skill ran', async () => {
+    const deps = depsReturning('["Amsterdam housing", "Netherlands energy prices"]');
+    const out = await generateTopicsForFact({
+      fact: { statement: 'Lives in Nieuw-West, Amsterdam, Netherlands' },
+      skillId: 'topics/generic',
+      deps,
+    });
+    expect(out.topics[0]).toBe('Nieuw-West news');
   });
 
   it('adds nothing when a topic already names the user\'s term', async () => {

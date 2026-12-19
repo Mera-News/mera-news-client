@@ -53,8 +53,9 @@ to South America. EG and NG to Africa. AU and NZ to Oceania.
 
 ## A place-bound topic names its Place
 With a `Place:` line, a place-bound topic names that Place as a proper noun at its own level, never
-narrower. "anywhere in the world" means name no place. A residence fact may widen from its Place:
-city, region, country, bloc. With no `Place:` line and no place in the fact, name no country: the
+narrower than the Place or a rung the fact names. "anywhere in the world" means name no place. A
+residence fact keeps every rung it names, neighbourhood included, and widens: city, region, country,
+bloc. With no `Place:` line and no place in the fact, name no country: the
 reader's country is unknown and guessing one fills their feed with another country's news.
 
 ## Two entities per topic
@@ -63,14 +64,14 @@ more means unrelated facts have been mashed together, so drop the topic.
 
 - Good: "Rzeszów elder care", "AI copyright rulings".
 - Bad: "Lisbon cricket festival music tech".
-Read it aloud: a topic that would not be a section heading in a real publication is dropped.
+A topic that would not be a section heading in a real publication is dropped.
 
 ## News shape, not service shape
 Every topic reads like something a journalist reports: policy, debate, a government decision, a
 court ruling, a demographic or economic trend, sector news, an incident. Never something a person
 types when hiring help or filing paperwork.
 
-- Bad: "notary services", "legal aid", "tax filing help", "X services for Y nationals".
+- Bad: "notary services", "tax filing help".
 - Carve-out: when the fact carries a country of origin, diaspora status or immigration status, a
   RULE CHANGE reaching that group is public-interest news and is allowed even though the group is
   named. "Kenya visa rule changes" is news. "Kenya visa services" is not. The line is legislating
@@ -100,7 +101,7 @@ one country's nationals identifies the reader.
 No year in a topic unless the fact states one. A year dates the topic and it stops matching.
 
 ## Punctuation
-No em dash and no en dash anywhere. No filler openers. Plain words.
+No em dash and no en dash anywhere. Plain words.
 
 ## Output
 A JSON array of strings. Each topic is 2 to 5 words and reads the way a newsroom labels a desk.
