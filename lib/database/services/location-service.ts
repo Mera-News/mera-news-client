@@ -101,44 +101,14 @@ export function observeAll() {
   // observe() alone re-emits only when rows come or go, so a relabel would leave a reader of `role` stale.
   return locationsCollection
     .query(Q.sortBy('created_at', Q.asc))
-    .observeWithColumns(['city', 'region', 'country_code', 'role', 'valid_until', 'pinned_for_weather'])
+    .observeWithColumns(['city', 'region', 'country_code', 'role', 'valid_until'])
     .pipe(map(homeFirst));
 }
 
 /**
- * Pins exactly one location for the (future) weather widget — unpins any
- * currently-pinned rows in the same write.
- */
-export async function setPinnedForWeather(locationId: string): Promise<void> {
-  const target = await locationsCollection.find(locationId);
-  const pinned = await locationsCollection
-    .query(Q.where('pinned_for_weather', true))
-    .fetch();
-  await database.write(async () => {
-    const now = new Date();
-    const batch = pinned
-      .filter((l) => l.id !== locationId)
-      .map((l) =>
-        l.prepareUpdate((r) => {
-          r.pinnedForWeather = false;
-          r.updatedAt = now;
-        }),
-      );
-    batch.push(
-      target.prepareUpdate((r) => {
-        r.pinnedForWeather = true;
-        r.updatedAt = now;
-      }),
-    );
-    await database.batch(batch);
-  });
-}
-
-/**
- * Relabels a place (Places ••• > Relabel). (city, country, role) stays unique:
- * when the new role already has a twin for the same place, this row goes and
- * the twin stays, taking over the weather pin if this row held it. Not a
- * change-log row (owner: unlogged relabel).
+ * Relabels a place. (city, country, role) stays unique: when the new role
+ * already has a twin for the same place, this row goes and the twin stays.
+ * Not a change-log row (unlogged relabel).
  */
 async function setRoleLocal(locationId: string, role: LocationRole): Promise<void> {
   const record = await locationsCollection.find(locationId);
@@ -160,16 +130,7 @@ async function setRoleLocal(locationId: string, role: LocationRole): Promise<voi
       });
       return;
     }
-    const ops = [record.prepareDestroyPermanently()];
-    if (record.pinnedForWeather && !twin.pinnedForWeather) {
-      ops.push(
-        twin.prepareUpdate((l) => {
-          l.pinnedForWeather = true;
-          l.updatedAt = now;
-        }),
-      );
-    }
-    await database.batch(ops);
+    await record.destroyPermanently();
   });
 }
 

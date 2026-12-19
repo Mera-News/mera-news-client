@@ -459,12 +459,12 @@ export interface ScoringEngineConfig {
   //     which order the fact-sectioned For-You feed's synthetic headline
   //     sections against real fact sections on ONE weight axis) --------------
   /** Synthetic CITY/COUNTRY headline section weight = HEADLINE_SECTION_BASE ×
-   *  location.weight. Seed 0.55 so a full-weight home location (→0.55) outranks
-   *  a down-weighted fact, while default-weight (1.0) fact sections stay above
-   *  every headline section. */
+   *  PLACE_WEIGHT (0.55 × 0.5 = 0.275 for every place). Default-weight (1.0)
+   *  fact sections stay above every headline section. */
   HEADLINE_SECTION_BASE: number;
   /** GLOBAL "Top stories · Worldwide" synthetic section — fixed pseudo-weight
-   *  (no owning location). Seed 0.35 sits it below CITY/COUNTRY headlines. */
+   *  (no owning location). Seed 0.35 sits it above every CITY/COUNTRY headline
+   *  section (0.275). */
   GLOBAL_SECTION_WEIGHT: number;
 }
 

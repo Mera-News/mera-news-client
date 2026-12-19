@@ -6,7 +6,7 @@ import {
   setLocationWeightLogged,
 } from '@/lib/database/services/location-persona-actions';
 import database from '@/lib/database';
-import { getAll, observeAll, setPinnedForWeather, setRole } from '@/lib/database/services/location-service';
+import { getAll, observeAll, setRole } from '@/lib/database/services/location-service';
 import { revertChange } from '@/lib/database/services/persona-change-log-service';
 import {
   MIN,
@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 const places = async () =>
-  (await rowsOf('locations')).map((l) => ({ id: l.id as string, city: l.city, cc: l.countryCode, role: l.role, w: l.weight, pin: l.pinnedForWeather }));
+  (await rowsOf('locations')).map((l) => ({ id: l.id as string, city: l.city, cc: l.countryCode, role: l.role, w: l.weight }));
 
 describe('place order', () => {
   it('getAll lists the home row first, then the rest in the order they were added, whatever their stored weight', async () => {
@@ -109,39 +109,8 @@ describe('setRole', () => {
 
     await setRole(home.id, 'work');
 
-    expect(await places()).toEqual([{ id: work.id, city: 'AMSTERDAM', cc: 'NL', role: 'work', w: 0.2, pin: false }]);
+    expect(await places()).toEqual([{ id: work.id, city: 'AMSTERDAM', cc: 'NL', role: 'work', w: 0.2 }]);
     await expect(rowById('locations', home.id)).rejects.toThrow();
-  });
-
-  it('the twin takes the weather pin when the relabelled row held it', async () => {
-    const home = await seedPlace('NL', 'Amsterdam', 'home');
-    const work = await seedPlace('NL', 'Amsterdam', 'work');
-    await setPinnedForWeather(home.id);
-
-    await setRole(home.id, 'work');
-
-    expect(await places()).toEqual([expect.objectContaining({ id: work.id, pin: true })]);
-  });
-
-  it('a twin that already holds the pin keeps it, and the relabelled unpinned row just goes', async () => {
-    const home = await seedPlace('NL', 'Amsterdam', 'home');
-    const work = await seedPlace('NL', 'Amsterdam', 'work');
-    await setPinnedForWeather(work.id);
-
-    await setRole(home.id, 'work');
-
-    expect(await places()).toEqual([expect.objectContaining({ id: work.id, pin: true })]);
-  });
-
-  it('a pin on an unrelated place is never touched', async () => {
-    const home = await seedPlace('NL', 'Amsterdam', 'home');
-    await seedPlace('NL', 'Amsterdam', 'work');
-    const other = await seedPlace('DE', 'Berlin', 'travel');
-    await setPinnedForWeather(other.id);
-
-    await setRole(home.id, 'work');
-
-    expect((await places()).find((p) => p.id === other.id)!.pin).toBe(true);
   });
 
   it('only the SAME place with the target role is a twin: another city, country or role is not', async () => {
