@@ -37,7 +37,7 @@ function countryOf(locations: readonly LocationModel[]): Answers['country'] {
 function useAnswers(): Answers {
     const [answers, setAnswers] = useState<Answers>(NO_ANSWERS);
     useEffect(() => {
-        const sub = combineLatest([observeLocations(), observeFacts(), observeActiveStories()]).subscribe(
+        const sub = combineLatest([observeLocations(), observeFacts(), observeActiveStories(['last_checked_at'])]).subscribe(
             ([locations, facts, stories]) => {
                 const country = countryOf(locations);
                 setAnswers({
@@ -55,6 +55,7 @@ function useAnswers(): Answers {
                         topicId: s.topicId,
                         memberIds: s.memberArticleIds ?? [],
                         createdAt: s.createdAt.getTime(),
+                        checkedAt: s.lastCheckedAt?.getTime() ?? null,
                     })),
                     at: Date.now(),
                 });

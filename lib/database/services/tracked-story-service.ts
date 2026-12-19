@@ -381,10 +381,10 @@ export function observeTrackedId(query: TrackedMatchQuery) {
  * Reactive active-story set. Re-emits when the columns that affect ordering /
  * the badge change. Sorted via `sortTrackedStories` (unseen first, newest next).
  */
-export function observeActive() {
+export function observeActive(extraColumns: readonly string[] = []) {
   return collection
     .query(Q.where('status', 'active'))
-    .observeWithColumns(['unseen_count', 'last_update_at', 'llm_headline'])
+    .observeWithColumns(['unseen_count', 'last_update_at', 'llm_headline', ...extraColumns])
     .pipe(map((rows) => sortTrackedStories(rows)));
 }
 

@@ -47,8 +47,16 @@ export type NewsGroupInput = {
     suggestions: readonly ForYouSuggestion[];
     /** `topicsReadyAt`: when the fact's topics landed (what a sync searches with); null while they are being made. */
     facts: readonly { id: string; statement: string; createdAt: number; topicsReadyAt: number | null }[];
-    /** Active followed stories; `topicId` null for a legacy story that has only member ids. */
-    stories: readonly { id: string; label: string; topicId: string | null; memberIds: readonly string[]; createdAt: number }[];
+    /** Active followed stories; `topicId` null for a legacy story that has only member ids. `checkedAt`: when the
+     *  reconcile last grew the story (it runs after a sync, fire and forget), null or absent until it has. */
+    stories: readonly {
+        id: string;
+        label: string;
+        topicId: string | null;
+        memberIds: readonly string[];
+        createdAt: number;
+        checkedAt?: number | null;
+    }[];
     now: number;
     /** When the newest feed sync seen to finish had STARTED; null until one finishes. */
     syncedFrom: number | null;
@@ -117,13 +125,16 @@ function followGroup(
     )
         .slice(0, GROUP_CARD_CAP)
         .map(toRow);
+    // Searched only once that sync's reconcile has grown the story: member ids land after the sync ends, so a
+    // finished sync alone read empty and then flipped to the cards.
+    const checked = syncedFrom !== null && story.checkedAt != null && story.checkedAt >= syncedFrom ? syncedFrom : null;
     return {
         key: `follow:${story.id}`,
         kind: 'follow',
         storyId: story.id,
         subject: story.label,
         // A follow's topic exists the moment it is saved.
-        status: cards.length ? 'ready' : noRowsStatus(story.createdAt, story.createdAt, syncedFrom, now),
+        status: cards.length ? 'ready' : noRowsStatus(story.createdAt, story.createdAt, checked, now),
         cards,
         createdAt: story.createdAt,
     };
