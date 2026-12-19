@@ -9,9 +9,9 @@
 // ONE batched cloud call per run: this job's fact plus up to seven pending
 // siblings of the same pass (the gateway's batch concurrency). Each fact gets
 // its own call over itself plus up to 25 supporting facts, newest first, with
-// no location line. Only facts that share a country pair, and never a fact
-// about work or an interest (a place fact beside a job made topics like
-// "Nieuw-West AI news app regulation"). A fact whose topics the reader manages
+// no location line. Only place facts (residence, family, origin) that share a
+// country pair; a place fact beside a job made topics like
+// "Nieuw-West AI news app regulation". A fact whose topics the reader manages
 // gets no call and no write. Results are deduped against every topic on the device, the
 // full declined list and each other, then written per fact as a diff by
 // `applyComboTopicsForFact`, which also marks that fact's job done.
@@ -58,15 +58,14 @@ export interface TopicComboPayload {
 export const COMBO_MAX_SUPPORTING_FACTS = 25;
 const COMBO_TEMPERATURE = 0.3;
 
-const WORK_OR_INTEREST_SKILLS: ReadonlySet<string> = new Set(['topics/profession', 'topics/interest']);
-const WORK_OR_INTEREST_WORDS =
-  /\b(?:works?|working|worked|job|jobs|employed|career|profession|studies|studying|interested|interests?|follows?|following|likes?|loves?|enjoys?|supports?|fan|plays?|playing|invests?|investing|hobby|hobbies)\b/i;
+const PLACE_SKILLS: ReadonlySet<string> = new Set(['topics/residence', 'topics/family', 'topics/origin']);
+const PLACE_OPENING = /^\s*(?:lives in|parents live in|from|grew up in)\b/i;
 
-/** Not about work or an interest. */
+/** Clearly about a place: a place skill by attribute, or a statement that opens like one. Work and interest facts never pair. */
 function pairable(fact: Fact): boolean {
-  if (WORK_OR_INTEREST_SKILLS.has(topicSkillForAttribute(fact.questionnaireAttribute))) return false;
-  // shortcut: a chat-made fact carries no attribute, so its kind is read off its words; upgrade by storing the topic skill on the fact.
-  return !WORK_OR_INTEREST_WORDS.test(fact.statement);
+  if (PLACE_SKILLS.has(topicSkillForAttribute(fact.questionnaireAttribute))) return true;
+  // A chat-made fact carries no attribute: only a place opening counts, since work is worded too many ways to list.
+  return PLACE_OPENING.test(fact.statement);
 }
 
 function countriesOf(fact: Fact): Set<string> {

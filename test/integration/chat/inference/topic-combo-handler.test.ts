@@ -99,7 +99,7 @@ describe('one batched call', () => {
   });
 
   it('claims at most 7 siblings with the head: 8 in the batch, the rest left pending', async () => {
-    const facts = await seed(Array.from({ length: 10 }, (_, i) => `Fact number ${i}`));
+    const facts = await seed(Array.from({ length: 10 }, (_, i) => `Lives in Porto ${i}`));
     const bodies = watchBodies('/v1/chat/completions/batch');
     const { jobOf, jobIds } = await queuePass(facts.map((f) => f.id));
 
@@ -126,13 +126,13 @@ describe('one batched call', () => {
   });
 
   it('caps the supporting facts at 25, newest first', async () => {
-    const facts = await seed(['Fact zero', ...Array.from({ length: 30 }, (_, i) => `Neighbour ${i}`)]);
+    const facts = await seed(['Lives in Porto', ...Array.from({ length: 30 }, (_, i) => `Lives in Neighbour ${i}`)]);
     const { jobOf } = await queuePass([facts[0].id]);
 
     await runHead(jobOf(facts[0].id), facts[0].id);
 
     const prompt = gatewayCalls('batch')[0].messages[1].content;
-    expect(prompt).toContain('Other user facts: Neighbour 29; Neighbour 28;');
+    expect(prompt).toContain('Other user facts: Lives in Neighbour 29; Lives in Neighbour 28;');
     expect(prompt).toContain('Neighbour 5');
     expect(prompt).not.toContain('Neighbour 4;');
     expect(prompt.match(/Neighbour \d+/g)).toHaveLength(25);
@@ -207,7 +207,7 @@ describe('nothing to combine', () => {
 
 describe('a failure that takes the whole batch', () => {
   it('a gateway 503 DEFERS every claimed sibling (attempt given back) and rethrows a deferrable error for the head', async () => {
-    const facts = await seed(Array.from({ length: 10 }, (_, i) => `Fact number ${i}`));
+    const facts = await seed(Array.from({ length: 10 }, (_, i) => `Lives in Porto ${i}`));
     server.use(...mockGateway(() => ({ status: 503, body: { error: 'busy' } })));
     const { jobOf, jobIds } = await queuePass(facts.map((f) => f.id));
     const head = jobOf(facts[0].id);
@@ -330,6 +330,19 @@ describe('which facts pair', () => {
     expect(await comboTexts(porto.id)).toEqual([]);
     for (const id of jobIds) expect((await jobRow(id))?.status).toBe('done');
   });
+
+  it.each(['Founder of an AI news app', 'Software engineer at a fintech in Amsterdam'])(
+    'never pairs a work fact worded without a work keyword (%s) with a place fact in the same country',
+    async (work) => {
+      await seed([work], ['NL']);
+      const [home] = await seed(['Lives in Nieuw-West, Amsterdam, Netherlands'], ['NL|North Holland|Amsterdam']);
+      const { jobOf } = await queuePass([home.id]);
+
+      await runHead(jobOf(home.id), home.id);
+
+      expect(gatewayCalls()).toHaveLength(0);
+    },
+  );
 
   it('never writes a fact whose topics the reader manages', async () => {
     const [origin, parents] = await seed([ORIGIN, PARENTS]);
