@@ -98,6 +98,10 @@ export const clearAllStores = async () => {
     resetChatSession();
     useFeedOrderStore.getState().reset();
     useRelatedSortStore.getState().reset();
+    // Memory mirrors of rows that went with the database: the previous account's opened stories and
+    // fact checks must not show for the next one (hydrate merges, so a stale set would survive it).
+    require('./opened-stories-store').useOpenedStoriesStore.setState({ ids: new Set<string>(), articleIds: new Set<string>(), hydrated: false });
+    require('./fact-checks-store').useFactChecksStore.setState({ items: [], hydrated: false, refreshing: false, seenAt: null });
     // Tutorial progress is per-DEVICE-USER, not per-account-in-the-abstract: the
     // settings rows go with the database wipe above, so the in-memory ticks must
     // go too or the next user on this phone inherits a finished tour.

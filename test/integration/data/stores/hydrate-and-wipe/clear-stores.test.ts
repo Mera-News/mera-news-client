@@ -22,6 +22,8 @@ import { getReadHold, hydrateReadHold, isReadHeld, setReadHold } from '@/lib/sub
 import { useFeedOrderStore } from '@/lib/stores/feed-order-store';
 import { useRelatedSortStore } from '@/lib/stores/related-sort-store';
 import { useTutorialsStore } from '@/lib/stores/tutorials-store';
+import { useOpenedStoriesStore } from '@/lib/stores/opened-stories-store';
+import { useFactChecksStore } from '@/lib/stores/fact-checks-store';
 import { OnboardingStage, ProcessingMode } from '@/lib/generated/graphql-types';
 import { flush, resetHydrationMemory } from './support';
 import { holdForOwnNote, isNoteHeld } from '@/lib/feed-ordering/note-hold';
@@ -154,5 +156,21 @@ describe('clearAllStores: module mirrors', () => {
     // The row went with the database, so the next hydrate finds nothing either.
     await hydrateReadHold();
     expect(isReadHeld()).toBe(false);
+  });
+
+  it('forgets the opened stories and fact checks, so the next account starts with neither', async () => {
+    useOpenedStoriesStore.getState().markOpened('a-1', 'sc-1');
+    useOpenedStoriesStore.setState({ hydrated: true });
+    useFactChecksStore.setState({ items: [{ id: 'fc-1' } as never], hydrated: true, seenAt: 5 });
+
+    await clearAllStores();
+    const opened = useOpenedStoriesStore.getState();
+    expect([...opened.ids]).toEqual([]);
+    expect([...opened.articleIds]).toEqual([]);
+    expect(opened.hydrated).toBe(false);
+    const checks = useFactChecksStore.getState();
+    expect(checks.items).toEqual([]);
+    expect(checks.hydrated).toBe(false);
+    expect(checks.seenAt).toBeNull();
   });
 });
