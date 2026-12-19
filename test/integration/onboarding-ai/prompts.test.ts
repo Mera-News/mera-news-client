@@ -33,10 +33,16 @@ describe('onboarding prompts', () => {
 
   it.each(['cloud', 'device'] as const)('follow hints on %s mix in one neighbourhood, one city and one region of the country', (base) => {
     const p = buildOnboardingPrompt(INPUTS[0], base, 'Dutch');
-    expect(p.system).toMatch(/one neighbourhood/i);
+    expect(p.system).toMatch(/neighbourhood/i);
     expect(p.system).toMatch(/one city/i);
-    expect(p.system).toMatch(/one region or state/i);
+    expect(p.system).toMatch(/region or state/i);
     expect(p.system).toMatch(/Amsterdam Zuid/);
+  });
+
+  it('names the place slots for the country just before the language line', () => {
+    const lines = buildOnboardingPrompt(INPUTS[0], 'cloud', 'Dutch').prompt.split('\n');
+    expect(lines.at(-2)).toMatch(/^Place hints, wherever the headlines are from, for: Netherlands: hint 3 a neighbourhood/);
+    expect(lines.at(-1)).toMatch(/^Write every hint in Dutch/);
   });
 
   it('keeps typed text on one line, so it cannot open a new instruction', () => {

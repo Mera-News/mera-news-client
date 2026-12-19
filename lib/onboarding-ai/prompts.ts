@@ -91,6 +91,8 @@ function message(input: OnboardingPromptInput, languageName: string): string {
     case 'follow-hints':
       lines.push('Headlines:', ...input.headlines.slice(0, MAX_HINT_HEADLINES).map((h) => `- ${asUntrusted(h, 160)}`));
       if (input.world?.length) lines.push('World headlines:', ...input.world.slice(0, MAX_HINT_HEADLINES).map((h) => `- ${asUntrusted(h, 160)}`));
+      // The system rule alone put the places last, side by side, and copied its example; a line near the end holds them.
+      lines.push(line('Place hints, wherever the headlines are from, for', input.country, 80) + `: hint 3 a neighbourhood of one of its big cities, hint 6 a city, hint 9 a region or state, each followed by the word for news written in ${languageName}.`);
       // English headlines pulled their hints into English for a Hindi reader; the last line holds the language.
       lines.push(`Write every hint in ${languageName}, even for a story best known by an English name.`);
       break;
