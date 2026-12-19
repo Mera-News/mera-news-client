@@ -11,6 +11,7 @@ import type TopicModel from '../models/Topic';
 import type TrackedStoryModel from '../models/TrackedStory';
 import type { TrackedStoryMemberSnapshot } from '../models/TrackedStory';
 import logger from '../../logger';
+import { followSearchText } from '../../tracking/follow-search-text';
 import { foldKeysOf } from '../../tracking/story-fold-key';
 import { recordMark } from '../../sync/marks';
 import {
@@ -335,8 +336,9 @@ interface NormalizedTrackedQuery {
   searchText: string | null;
 }
 
+// Without filler words, as the follow's topic is: "Bhopal news" and "Bhopal" are one follow.
 const normalizeScopeText = (text: string | null | undefined): string =>
-  (text ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  followSearchText(text ?? '').toLowerCase().replace(/\s+/g, ' ');
 
 /** Trimmed, non-empty form of a {@link TrackedMatchQuery}; null when no key
  *  (id or search text) carries a usable value (nothing can match). */

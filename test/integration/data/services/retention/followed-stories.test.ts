@@ -328,6 +328,14 @@ describe('trackStoryWithProposal', () => {
       expect(await savedRows()).toEqual([]);
     });
 
+    it('answers already for a search that differs only by filler words', async () => {
+      await trackStoryWithProposal(FREE_TEXT, { label: 'Bhopal', searchText: 'Bhopal' });
+
+      expect(await trackStoryWithProposal(FREE_TEXT, { label: 'Bhopal news', searchText: 'Bhopal news' })).toBe('already');
+      expect(await findActiveTrackedId({ searchText: 'latest  bhopal NEWS' })).not.toBeNull();
+      expect(await observeAll()).toHaveLength(1);
+    });
+
     it('is never blocked by an unrelated followed story', async () => {
       await follow(freshId(), 'story one');
 
