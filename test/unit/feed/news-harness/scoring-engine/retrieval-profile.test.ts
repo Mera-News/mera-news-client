@@ -182,7 +182,7 @@ describe('buildRetrievalProfile — headline scopes from locations', () => {
     validUntilMs: nowMs + 1000,
   };
 
-  it('builds COUNTRY scopes for home/family/valid-travel (sorted by weight desc), excludes interest and expired travel, appends GLOBAL', () => {
+  it('builds COUNTRY scopes for home/family/valid-travel (alphabetical, so order reveals no weight), excludes interest and expired travel, appends GLOBAL', () => {
     const { headlineScopes } = buildRetrievalProfile({
       topics: [],
       locations: [home, family, interest, expiredTravel, validTravel],
@@ -190,11 +190,17 @@ describe('buildRetrievalProfile — headline scopes from locations', () => {
     });
 
     expect(headlineScopes).toEqual([
-      { scope: 'COUNTRY', countryCode: 'US' },
-      { scope: 'COUNTRY', countryCode: 'GB' },
       { scope: 'COUNTRY', countryCode: 'DE' },
+      { scope: 'COUNTRY', countryCode: 'GB' },
+      { scope: 'COUNTRY', countryCode: 'US' },
       { scope: 'GLOBAL' },
     ]);
+  });
+
+  it('over the cap, weight picks the countries and the list still goes out alphabetical', () => {
+    const locs = ['AA', 'BB', 'CC', 'DD', 'EE', 'FF'].map((countryCode, i) => ({ countryCode, role: 'home', weight: i / 10 }));
+    const codes = buildRetrievalProfile({ topics: [], locations: locs, nowMs }).headlineScopes.map((s) => s.countryCode);
+    expect(codes).toEqual(['BB', 'CC', 'DD', 'EE', 'FF', undefined]);
   });
 
   it('FR (interest) and JP (expired travel) never appear as scopes', () => {

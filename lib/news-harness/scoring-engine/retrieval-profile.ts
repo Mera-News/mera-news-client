@@ -276,7 +276,10 @@ export function buildRetrievalProfile(input: BuildRetrievalProfileInput): Retrie
       return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
     })
     .slice(0, MAX_COUNTRY_SCOPES)
-    .map(([code]) => code);
+    .map(([code]) => code)
+    // Weight picks which countries fit the cap; the list goes out alphabetical so
+    // its order never tells the server which country the reader ranks highest.
+    .sort();
 
   // Per-scope depth: only emitted when it actually differs from the
   // request-level default, so an untouched profile sends byte-identical input
