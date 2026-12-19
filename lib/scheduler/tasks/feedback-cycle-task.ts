@@ -8,6 +8,7 @@
 // changes it stores ONE optimisation plan and fires an `optimisation_plan`
 // notification whose `review-plan` chip opens Mera chat.
 
+import { meraAiAllowed } from '@/lib/subscription/ai-access-gate';
 import { runOptimisationCycle } from '@/lib/database/services/optimisation-plan-service';
 import { AppScheduler } from '../AppScheduler';
 import { backgroundWorkIsIdle } from '../background-idle';
@@ -25,6 +26,10 @@ AppScheduler.register({
   maxAttempts: 2,
   exclusive: true,
   handler: async (_input, ctx) => {
+    if (!meraAiAllowed()) {
+      ctx.log('optimisation cycle skipped, no Mera AI access');
+      return;
+    }
     const result = await runOptimisationCycle();
     if (!result.ran) {
       ctx.log(`optimisation cycle skipped — ${result.reason ?? 'not-eligible'}`);

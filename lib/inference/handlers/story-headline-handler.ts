@@ -67,12 +67,15 @@ export async function handleStoryHeadlineJob(
   try {
     // A job queued in cloud mode runs locally if the mode has since changed.
     if (payload.useCloud && !(await isOnDeviceMode())) {
-      raw = await cloudComplete({
-        systemPrompt: system,
-        prompt: user,
-        maxTokens: 128,
-        temperature: 0.3,
-      });
+      raw = await cloudComplete(
+        {
+          systemPrompt: system,
+          prompt: user,
+          maxTokens: 128,
+          temperature: 0.3,
+        },
+        { meraLane: 'story_headline' },
+      );
     } else {
       raw = await completeLocal({
         systemPrompt: system,

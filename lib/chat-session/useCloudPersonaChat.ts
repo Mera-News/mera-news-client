@@ -61,6 +61,7 @@ import type { ProposalAction } from '../news-harness/core/types';
 import { MUTATING_CHAT_TOOLS, scriptedRowIds } from '@/lib/chat-session/engine';
 import { withAppQuestion, withScriptedQuestion } from '@/lib/mera-harness/core/core';
 import { selectHistoryWindow } from '../news-harness/persona-management/history-window';
+import { blockMeraAi, meraAiAllowed } from '../subscription/ai-access-gate';
 import { normalizeToolName } from '../news-harness/persona-management/tool-names';
 import {
   CLOUD_HISTORY_BUDGET_TOKENS,
@@ -937,6 +938,11 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
     visible: boolean,
     again?: Pick<FailedTurn, 'context' | 'removed' | 'messageId' | 'forcedSkill' | 'asked'> & { retrying?: boolean },
   ): boolean => {
+      // Backstop: every entry is gated at the store, so a turn here means a stale open thread.
+      if (!meraAiAllowed()) {
+        blockMeraAi('chat');
+        return false;
+      }
       const store = cloud();
       logger.debug(`${TAG} startTurn`, { visible, isStreaming: isStreamingRef.current, isBlocked: store.isBlocked });
       // A turn started while one runs would push a `user` wire message between

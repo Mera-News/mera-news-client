@@ -9,6 +9,7 @@
 // and the next launch retries only the facts still missing. Combo topics are rebuilt once, by the
 // combo pass, after every fact is done.
 
+import { meraAiAllowed } from '../../subscription/ai-access-gate';
 import { Q } from '@nozbe/watermelondb';
 import database from '../index';
 import logger from '../../logger';
@@ -196,6 +197,8 @@ export function ensureTopicsRegenerated(): Promise<number> {
   const run = (async () => {
     try {
       if (platform('lib/database/services/topic-regeneration-service').podCommand) return 0;
+      // Left unstamped: the version finishes after Mera AI access begins.
+      if (!meraAiAllowed()) return 0;
       if ((await readTopicGenerationVersion()) >= TOPIC_GENERATION_VERSION) return 0;
       const owed = await factsStillOwed();
       if (owed.length === 0) {

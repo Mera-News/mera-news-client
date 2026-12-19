@@ -4,7 +4,7 @@
 // services/cloud-persona/optimisation-plan.test.ts; this file pins what the TASK adds: it is timer-only,
 // idle-gated, a skipped cycle is an ordinary completed run, and a failing cycle fails the job and is
 // retried by the scheduler. Replaces lib/scheduler/tasks/__tests__/feedback-cycle-task.test.ts.
-import { gatewayCalls, mockGateway, server, setAppState } from '@/test/helpers';
+import { gatewayCalls, mockGateway, server, setAppState, testHost } from '@/test/helpers';
 import '@/lib/scheduler/tasks/feedback-cycle-task';
 
 import { recordArticleFeedback } from '@/lib/database/services/article-feedback-service';
@@ -94,6 +94,25 @@ describe('registration', () => {
       maxAttempts: 2,
     });
     expect(conditionTypes(def)).toEqual(['db-ready', 'custom']);
+  });
+});
+
+describe('without Mera AI access', () => {
+  afterEach(() => {
+    delete testHost.meraAiAllowed;
+  });
+
+  it('skips as an ordinary completed run: no model call, no plan, lastRun stamped', async () => {
+    await actionableDay();
+    testHost.meraAiAllowed = () => false;
+    const logs = captureTaskLogs(TASK);
+
+    expect(await runTask(TASK)).toBe('ran');
+
+    expect(logs()).toEqual(['optimisation cycle skipped, no Mera AI access']);
+    expect(gatewayCalls()).toHaveLength(0);
+    expect(await optimisationPlan.getPendingPlan()).toBeNull();
+    expect(lastRunInStore(TASK)).toBeGreaterThanOrEqual(T0);
   });
 });
 

@@ -70,12 +70,15 @@ export async function handleTrackedStoryMigrateJob(
   try {
     // A job queued in cloud mode runs locally if the mode has since changed.
     if (payload.useCloud && !(await isOnDeviceMode())) {
-      raw = await cloudComplete({
-        systemPrompt: system,
-        prompt: user,
-        maxTokens: 128,
-        temperature: 0.3,
-      });
+      raw = await cloudComplete(
+        {
+          systemPrompt: system,
+          prompt: user,
+          maxTokens: 128,
+          temperature: 0.3,
+        },
+        { meraLane: 'follow' },
+      );
     } else {
       // Its own prompt and schema; the reply goes through the same parser.
       const local = buildOnDeviceStoryScopePrompt(titles, Date.now());

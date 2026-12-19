@@ -16,6 +16,7 @@ import { makePhaseSink, type PhaseSink } from '@/lib/services/chat-phase';
 import { applyChatPhase, useChatPhaseStore } from './chat-phase-store';
 import { useFloatingChatStore } from '../stores/floating-chat-store';
 import logger from '../logger';
+import { blockMeraAi, meraAiAllowed } from '../subscription/ai-access-gate';
 import type { ConversationMessage, ToolCallRecord } from './types';
 import type { OnDeviceAgent } from './agents/on-device/types';
 
@@ -233,6 +234,10 @@ export function createLocalEngine(initialAgent: OnDeviceAgent): ChatEngine<OnDev
    * a small model continue its previous message.
    */
   const startTurn = (text: string, hidden: boolean): void => {
+      if (!meraAiAllowed()) {
+        blockMeraAi('chat');
+        return;
+      }
       if (isStreamingRef.current || st().turnBusy || st().isBlocked) return;
       const trimmed = text.trim();
       if (!trimmed) return;

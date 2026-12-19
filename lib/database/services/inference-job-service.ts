@@ -1,5 +1,6 @@
 // Inference Job Service — CRUD for the persistent inference queue.
 
+import { meraAiAllowed } from '../../subscription/ai-access-gate';
 import { Q } from '@nozbe/watermelondb';
 import database from '../index';
 import type InferenceJobModel from '../models/InferenceJob';
@@ -34,6 +35,8 @@ export async function enqueueJob(
   payload: Record<string, unknown>,
   opts?: { priority?: number; maxAttempts?: number },
 ): Promise<string> {
+  // Without Mera AI access no topic job is made. '' is the no-job id.
+  if (jobType === 'topic_gen' && !meraAiAllowed()) return '';
   let createdId = '';
   await database.write(async () => {
     const record = await jobsCollection.create((job) => {

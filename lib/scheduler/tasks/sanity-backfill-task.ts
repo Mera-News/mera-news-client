@@ -9,6 +9,7 @@
 // launch after an update looks like. The first chunk therefore lands on a later,
 // genuinely idle foreground.
 
+import { meraAiAllowed } from '@/lib/subscription/ai-access-gate';
 import { runSanityBackfillChunk } from '@/lib/database/services/sanity-backfill-service';
 import { AppScheduler } from '../AppScheduler';
 import { backgroundWorkIsIdle } from '../background-idle';
@@ -25,6 +26,10 @@ AppScheduler.register({
   maxAttempts: 2,
   exclusive: true,
   handler: async (_input, ctx) => {
+    if (!meraAiAllowed()) {
+      ctx.log('sanity backfill skipped, no Mera AI access');
+      return;
+    }
     const result = await runSanityBackfillChunk();
     if (!result.ran) {
       ctx.log(`sanity backfill skipped — ${result.reason ?? 'retrying next tick'}`);

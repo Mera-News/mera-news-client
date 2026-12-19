@@ -30,6 +30,7 @@ import { recordAuthFailure } from '@/lib/platform/auth';
 import * as pako from 'pako';
 import { devDump } from '@/lib/platform/host';
 import { INFERENCE_ENDPOINT, DUMP_QUERIES_ENABLED } from '@/lib/config/endpoints';
+import { meraAiAllowed } from '@/lib/subscription/ai-access-gate';
 import {
   isReadHeld,
   nextUtcMidnight,
@@ -64,6 +65,9 @@ function reportSubmitFailure(err: unknown, status: string): void {
  *    `daily-quota-exceeded`, or a hold already in force, in which case nothing
  *    was sent). The read hold is set; requeue with the SAME key and attempt
  *    count. Never a failure, never reported, never a limiter pause.
+ *  - `ai-not-allowed`: this reader has no Mera AI access, either the host says so (nothing
+ *    was sent) or the gateway refused with 402 `plan-required`. No read hold, no limiter
+ *    pause, never reported; the batch is requeued with the same key.
  *  - `throttled`: the gateway returned 429 — transient, non-terminal (the
  *    rate limiter was already told to back off via `pauseFor`).
  *  - `in-progress`: 409, the gateway still holds this `Idempotency-Key`'s
@@ -79,6 +83,7 @@ function reportSubmitFailure(err: unknown, status: string): void {
 export type SendInferenceOutcome =
   | { status: 'ok'; requestId: string; capabilityToken: string }
   | { status: 'read-held' }
+  | { status: 'ai-not-allowed' }
   | { status: 'throttled' }
   | { status: 'in-progress' }
   | { status: 'no-auth' }
@@ -155,6 +160,7 @@ export async function sendInferenceRequest(args: {
 
   // The one place a job is POSTed, so the one gate every caller passes. While
   // the day's reading is used up, sending would only collect another 429.
+  if (!meraAiAllowed()) return { status: 'ai-not-allowed' };
   if (isReadHeld()) return { status: 'read-held' };
 
   if (DUMP_QUERIES_ENABLED) {
@@ -410,6 +416,10 @@ export async function sendInferenceRequest(args: {
   }
 
   const quota = await dailyQuotaRefusal(res);
+  if (quota === 'plan-required') {
+    logger.debug(`${TAG} gateway says Mera AI access is needed`);
+    return { status: 'ai-not-allowed' };
+  }
   if (quota) {
     // The day's reading is used up. NOT a throttle: Retry-After runs to the
     // daily reset, and pausing the shared limiter for it would stall chat,
@@ -514,10 +524,10 @@ export async function sendInferenceRequest(args: {
  * ms; without a usable `resetAt` it is the next 00:00 UTC, which the contract
  * fixes (Retry-After is capped at 60s for this client and says nothing about
  * the reset). Anything else, a non-JSON body included, is null and keeps its
- * ordinary handling. Reads the body as text, no `clone()`: the later branches
+ * ordinary handling. A 402 `{code:'plan-required'}` answers `'plan-required'`. Reads the body as text, no `clone()`: the later branches
  * either never read it (429) or tolerate an empty read (402).
  */
-async function dailyQuotaRefusal(res: Response): Promise<{ resetAt: number } | null> {
+async function dailyQuotaRefusal(res: Response): Promise<{ resetAt: number } | 'plan-required' | null> {
   if (res.status !== 429 && res.status !== 402) return null;
   let body: { code?: unknown; resetAt?: unknown } | null = null;
   try {
@@ -525,6 +535,7 @@ async function dailyQuotaRefusal(res: Response): Promise<{ resetAt: number } | n
   } catch {
     return null;
   }
+  if (res.status === 402 && body?.code === 'plan-required') return 'plan-required';
   if (!body || body.code !== 'daily-quota-exceeded') return null;
   const parsed = typeof body.resetAt === 'string' ? Date.parse(body.resetAt) : NaN;
   if (Number.isFinite(parsed)) return { resetAt: parsed };

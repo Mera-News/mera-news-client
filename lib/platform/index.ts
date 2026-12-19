@@ -111,6 +111,15 @@ export interface Auth {
   onNetworkReconnect?(): void;
 }
 
+export interface ExplainerPlanCopy {
+  /** Display names for the two paid plans; absent, the sizes sentence says "the standard plan" and "the larger plan". */
+  planNames?: { individual?: string; professional?: string };
+  /** What stays free without Mera AI access. */
+  freeKeeps?: string;
+  /** Any offer period of Mera AI access, or nothing when none applies. */
+  offer?: string;
+}
+
 export interface NotifiedToastOptions {
   type: string;
   source: string;
@@ -259,6 +268,21 @@ export interface PlatformHost {
    * the person runs. Left out, or true, every task checks as before. Read at every check.
    */
   taskNeedsMeraSignIn?(taskName: string): boolean;
+  /**
+   * Whether this reader has Mera AI access, read at every call. Absent means allowed (a pod keeps
+   * every function). While it answers false the package stops relevance scoring, notes, topic
+   * generation, persona work and chat, and keeps followed stories, headlines and search running.
+   * The host calls `notifyMeraAiAccessChange()` (lib/subscription/ai-access-gate) on every flip.
+   */
+  meraAiAllowed?(): boolean;
+  /**
+   * What the assistant may say about plans, from the host's server data. The package names no plan
+   * or offer itself. Each text is one plain sentence; the package adds the leading space and the
+   * full stop when missing, and drops an empty one. Read at every answer.
+   */
+  explainerPlanCopy?(): ExplainerPlanCopy | null | undefined;
+  /** A refused entry (`'chat'`) is routed here, for a locked screen or a paywall. */
+  onMeraAiBlocked?(from: string): void;
 
   recordForeground?(at: number): Promise<void>;
   runKeychainAccessibilityMigration?(): Promise<KeychainMigrationOutcome>;

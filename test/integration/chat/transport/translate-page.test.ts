@@ -40,6 +40,12 @@ it('sends a keyed object to the scoring head and reads every key back', async ()
   expect(JSON.parse(call.messages[1].content)).toEqual({ 0: GERMAN[0], 1: GERMAN[1], 2: GERMAN[2] });
 });
 
+it('labels the call for the gateway: X-Mera-Lane translate', async () => {
+  server.use(...mockGateway(reply(ENGLISH)));
+  await run(translate(GERMAN));
+  expect(gatewayCalls('chat')[0].headers['x-mera-lane']).toBe('translate');
+});
+
 it('reads a fenced reply and leaves a missing key null', async () => {
   server.use(...mockGateway(respond('```json\n{"0": "Good morning", "2": "Weather in Berlin"}\n```')));
   expect(await run(translate(GERMAN))).toEqual(['Good morning', null, 'Weather in Berlin']);

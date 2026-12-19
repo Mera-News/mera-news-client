@@ -10,6 +10,7 @@
 // so the new rows reach the feed and the widget's observeByFact query updates
 // reactively.
 
+import { meraAiAllowed } from '../../subscription/ai-access-gate';
 import { enqueueJob, getActiveTopicGenFactIds, hasPendingJob } from './inference-job-service';
 import { getByFact } from './topic-service';
 import { getFacts, isRemovableEmptyFact, patchMetadata, removeEmptyFact, EMPTY_FACT_MIN_AGE_MS, EMPTY_FACT_REQUIRED_RUNS } from './fact-service';
@@ -55,6 +56,7 @@ async function generateMoreTopicsForFactLocal(
   factStatement: string,
   opts: { skillId?: string; count?: number } = {},
 ): Promise<GenerateMoreOutcome> {
+  if (!meraAiAllowed()) return { mode: 'skipped', added: 0 };
   const extra = {
     ...(opts.skillId ? { skillId: opts.skillId } : {}),
     ...(opts.count ? { totalCount: opts.count } : {}),
@@ -160,7 +162,7 @@ let sweeping = false;
 export async function sweepTopicLifecycle(
   { now = Date.now(), autoDelete = AUTO_DELETE_ENABLED }: { now?: number; autoDelete?: boolean } = {},
 ): Promise<{ ladders: number; removed: number }> {
-  if (sweeping || useSchedulerStore.getState().isRunning('feed-sync')) return { ladders: 0, removed: 0 };
+  if (!meraAiAllowed() || sweeping || useSchedulerStore.getState().isRunning('feed-sync')) return { ladders: 0, removed: 0 };
   sweeping = true;
   try {
     const facts = await getFacts();

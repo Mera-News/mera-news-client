@@ -18,6 +18,7 @@
 // Reserve markNoOp for aborts and genuine failures. Same rule as
 // persona-hygiene-task.
 
+import { meraAiAllowed } from '@/lib/subscription/ai-access-gate';
 import { runFollowInsteadSweep } from '@/lib/database/services/follow-instead-service';
 import { runGeoDerivationSweep } from '@/lib/database/services/geo-derivation-service';
 import { AppScheduler } from '../AppScheduler';
@@ -37,6 +38,10 @@ AppScheduler.register({
   maxAttempts: 2,
   exclusive: true,
   handler: async (_input, ctx) => {
+    if (!meraAiAllowed()) {
+      ctx.log('geo derivation skipped, no Mera AI access');
+      return;
+    }
     const result = await runGeoDerivationSweep();
     if (result.ran) {
       ctx.log(

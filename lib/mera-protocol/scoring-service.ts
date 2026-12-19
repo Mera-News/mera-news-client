@@ -8,6 +8,7 @@
 // the processing-mode store) and delegates the pure work to the harness,
 // injecting the app logger + default config so behaviour is unchanged.
 
+import { meraAiAllowed } from '@/lib/subscription/ai-access-gate';
 import { completeLocal } from '../llm/completeLocal';
 import { isOnDeviceDeferrable } from '../inference/job-defer';
 import { cloudComplete, cloudBatchComplete, transportServesJobs } from '../llm/cloudComplete';
@@ -901,6 +902,8 @@ async function scoreUnscoredRows(
   onBatchComplete: ((updates: BatchUpdates) => void) | undefined,
   shouldContinue: () => boolean,
 ): Promise<number> {
+  // Without Mera AI access nothing is scored and no note is written; the rows wait.
+  if (!meraAiAllowed()) return 0;
   const totalUnscored = await countUnscoredSuggestions();
   if (totalUnscored === 0) {
     onProgress?.(0, 0);
@@ -921,7 +924,7 @@ async function scoreUnscoredRows(
 
   let stopped = false;
   while (true) {
-    if (!shouldContinue()) {
+    if (!shouldContinue() || !meraAiAllowed()) {
       stopped = true;
       break;
     }

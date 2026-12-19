@@ -208,7 +208,14 @@ export interface CloudCallOptions extends AuthFetchOptions {
    *  response body. A caller abort says nothing about the model: it never
    *  counts against the timeout budget and never moves the router on. */
   signal?: AbortSignal;
+  /** What the call is for, sent as `X-Mera-Lane` so the gateway can tell a call every reader may
+   *  make (`translate`, `follow`, `story_headline`) from Mera AI work. Absent: derived from the
+   *  routing lane. */
+  meraLane?: MeraLane;
 }
+
+/** The values of `X-Mera-Lane`. */
+export type MeraLane = 'scoring' | 'notes' | 'chat' | 'translate' | 'follow' | 'story_headline' | 'topic';
 
 /**
  * A caller's own signal aborted the request. Distinct from the per-attempt

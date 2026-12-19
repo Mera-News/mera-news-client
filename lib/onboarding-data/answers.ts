@@ -28,7 +28,11 @@ import { kickOnboardingFeedSync } from './background';
 import { countryFactStatement, isCountryRow } from './progress';
 import { writeSlot } from './slots';
 
-/** The reader's country, alpha-2. A change removes the earlier row first: `addUserLocation` only merges. */
+/**
+ * The reader's country, alpha-2: the location row only, no fact. A change removes the earlier row
+ * first: `addUserLocation` only merges. The home fact is `saveCountryFact`'s, written once Mera AI
+ * access begins.
+ */
 export async function saveOnboardingCountry(alpha2: string): Promise<void> {
     const code = alpha2.trim().toUpperCase();
     const rows = (await getAllLocations()).filter(isCountryRow);
@@ -36,7 +40,6 @@ export async function saveOnboardingCountry(alpha2: string): Promise<void> {
         for (const row of rows) await deleteUserLocation(row);
         await addUserLocation({ city: null, region: null, countryCode: code, role: 'home' });
     }
-    await saveCountryFact(code, rows[0]?.countryCode ?? null);
     // A place alone drives a sync: the country's headlines start downloading and being read now.
     kickOnboardingFeedSync();
 }
@@ -72,8 +75,13 @@ export function factChoiceFor(
     return { attribute: CANONICAL_LOCATION_KEY, replacesFactId: home?.id ?? null };
 }
 
-/** The country step's home fact: added when no home is on file, replaced when it was the earlier country's. */
-async function saveCountryFact(code: string, previousCode: string | null): Promise<void> {
+/**
+ * The home fact for the country on file: added when no home is on file, replaced when it was the earlier
+ * country's. With no `alpha2` it reads the stored country row, and does nothing without one.
+ */
+export async function saveCountryFact(alpha2?: string, previousCode: string | null = null): Promise<void> {
+    const code = (alpha2 ?? (await getAllLocations()).find(isCountryRow)?.countryCode ?? '').trim().toUpperCase();
+    if (!code) return;
     const statement = countryFactStatement(code);
     if (!statement) return;
     const home = (await getFacts()).find((f) => f.questionnaireAttribute === CANONICAL_LOCATION_KEY);

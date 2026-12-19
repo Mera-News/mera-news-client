@@ -1,6 +1,7 @@
 // Shared Tool Handlers — Used by both on-device LLM and cloud inference chat paths.
 // Extracted from on-device-chat-agent.ts so both paths share identical tool execution logic.
 
+import { meraAiAllowed } from '../subscription/ai-access-gate';
 import {
   deleteFact,
   getFacts,
@@ -24,6 +25,7 @@ import { factChoiceGroupId } from './fact-choice-resolution';
 import { beginTopicGeneration } from '../database/services/topic-generation-status-service';
 import { formatMb, getReadingPlans, planRatio } from '../subscription/reading-plans';
 import { command } from '../sync/command';
+import { platform } from '../platform';
 
 // MAX_FACT_LENGTH's canonical home is the harness fact-rules module; re-exported
 // here so existing importers of it from tool-handlers keep working.
@@ -55,10 +57,11 @@ const MAX_EXPLAINER_SECTIONS = 3;
 export async function handleExplainMera(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  const { MERA_EXPLAINER_SECTIONS, PLAN_SIZES_TOKEN } =
+  const { MERA_EXPLAINER_SECTIONS, PLAN_SIZES_TOKEN, PLAN_FREE_KEEPS_TOKEN, PLAN_TRIAL_TOKEN } =
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require('@/lib/news-harness/prompts/mera-explainer-content') as typeof import('@/lib/news-harness/prompts/mera-explainer-content');
   const availableTopics = Object.keys(MERA_EXPLAINER_SECTIONS);
+  const copy = platform('lib/chat-tools/tool-handlers').explainerPlanCopy?.() ?? null;
 
   const requested = args.topics;
   if (!Array.isArray(requested) || requested.length === 0) {
@@ -86,26 +89,34 @@ export async function handleExplainMera(
     .filter((t) => (seen.has(t) ? false : (seen.add(t), true)))
     .map((topic) => ({
       topic,
-      text: MERA_EXPLAINER_SECTIONS[topic as keyof typeof MERA_EXPLAINER_SECTIONS].replace(
-        PLAN_SIZES_TOKEN,
-        planSizesSentence(),
-      ),
+      // Function replacers: a host sentence holding `$&` or `$1` must not be read as a pattern.
+      text: MERA_EXPLAINER_SECTIONS[topic as keyof typeof MERA_EXPLAINER_SECTIONS]
+        .replace(PLAN_SIZES_TOKEN, () => planSizesSentence(copy?.planNames))
+        .replace(PLAN_FREE_KEEPS_TOKEN, () => oneSentence(copy?.freeKeeps))
+        .replace(PLAN_TRIAL_TOKEN, () => oneSentence(copy?.offer)),
     }));
 
   return { sections };
 }
 
+/** A host text as one sentence led by a space and ended by a full stop; empty when none or a token is left in it. */
+function oneSentence(raw: string | undefined): string {
+  const text = (raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!text || text.includes('{{')) return '';
+  return ` ${/[.!?]$/.test(text) ? text : `${text}.`}`;
+}
+
 /** The plan sizes as the server enforces them, as one sentence for the explainer; empty while unknown. */
-function planSizesSentence(): string {
+function planSizesSentence(names?: { individual?: string; professional?: string }): string {
   const plans = getReadingPlans();
   if (!plans) return '';
-  const less = planRatio(plans.individual, plans.starter);
+  const individual = names?.individual?.trim() || 'the standard plan';
+  const professional = names?.professional?.trim() || 'the larger plan';
   const more = planRatio(plans.professional, plans.individual);
   return (
-    ` Today they are: Individual ${formatMb(plans.individual)}, Basic ${formatMb(plans.starter)}` +
-    (less ? ` (${less} times less than Individual)` : '') +
-    ` and Professional ${formatMb(plans.professional)}` +
-    (more ? ` (${more} times more than Individual)` : '') +
+    ` Today the daily cloud reading is ${formatMb(plans.individual)} on ${individual}` +
+    ` and ${formatMb(plans.professional)} on ${professional}` +
+    (more ? ` (${more} times more than ${individual})` : '') +
     '.'
   );
 }
@@ -247,6 +258,7 @@ export async function startTopicGeneration(
   savedFactEntries: TopicGenEntry[],
 ): Promise<void> {
   if (savedFactEntries.length === 0) return;
+  if (!meraAiAllowed()) return;
   const useCloud =
     useMeraProtocolStore.getState().processingMode === ProcessingMode.Cloud;
 

@@ -71,6 +71,15 @@ export async function stampTopicSignalsFromFeed(nowMs: number = Date.now()): Pro
   }
 }
 
+/** Moves the start-of-stamping marker to `nowMs`: idle time counts from when Mera AI access began. */
+export async function advanceTopicSignalSince(nowMs: number = Date.now()): Promise<void> {
+  try {
+    await setSetting(TOPIC_SIGNAL_SINCE_KEY, String(nowMs));
+  } catch (error) {
+    logger.warn('[TopicSignal] could not move the marker', { error: String(error) });
+  }
+}
+
 /** The start-of-stamping marker, or null before the first stamp run. */
 export async function readTopicSignalSince(): Promise<number | null> {
   const raw = Number(await getSetting(TOPIC_SIGNAL_SINCE_KEY).catch(() => null));

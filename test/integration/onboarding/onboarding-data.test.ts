@@ -14,6 +14,7 @@ import {
   confirmOnboardingFact,
   factChoiceFor,
   pickOnboardingFollow,
+  saveCountryFact,
   saveOnboardingCountry,
   saveOnboardingFact,
   takeBackOnboardingFact,
@@ -41,21 +42,35 @@ afterEach(async () => {
 });
 
 describe('country', () => {
-  it('saves the country and its home fact, and a new country replaces both', async () => {
+  it('saves the country as a location row only, and a new country replaces it', async () => {
     await saveOnboardingCountry('nl');
     expect((await counts()).country).toBe('NL');
-    expect(await statements()).toEqual(['Lives in the Netherlands']);
-    // The country step's own fact is the country answer, not a fact page's.
-    expect((await counts()).facts).toBe(0);
+    expect(await statements()).toEqual([]);
 
     await saveOnboardingCountry('BE');
     expect((await counts()).country).toBe('BE');
+    expect(await statements()).toEqual([]);
+  });
+
+  it('saveCountryFact writes the home fact for the stored country, and a new country replaces it', async () => {
+    await saveOnboardingCountry('NL');
+    await saveCountryFact();
+    expect(await statements()).toEqual(['Lives in the Netherlands']);
+
+    await saveOnboardingCountry('BE');
+    await saveCountryFact(undefined, 'NL');
     expect(await statements()).toEqual(['Lives in Belgium']);
+  });
+
+  it('saveCountryFact does nothing with no country on file', async () => {
+    await saveCountryFact();
+    expect(await statements()).toEqual([]);
   });
 
   it('keeps a home the reader typed', async () => {
     await saveOnboardingFact('Lives in Amsterdam', { attribute: CANONICAL_LOCATION_KEY, skillId: 'topics/residence' });
     await saveOnboardingCountry('NL');
+    await saveCountryFact();
     expect(await statements()).toEqual(['Lives in Amsterdam']);
   });
 });
@@ -126,6 +141,7 @@ describe('follow label language', () => {
 describe('fact card', () => {
   it('reads a home as a replace of the country fact, and taking it back restores the country fact', async () => {
     await saveOnboardingCountry('NL');
+    await saveCountryFact();
     const facts = (await getFacts()).map((f) => ({ id: f.id, statement: f.statement, attribute: f.questionnaireAttribute ?? null }));
     const countryFact = facts[0];
 

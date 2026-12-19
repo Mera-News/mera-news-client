@@ -10,6 +10,7 @@
 // scheduled top-up and this one-shot replacement can never drift apart in
 // prompt, budget, dedupe, or provenance.
 
+import { meraAiAllowed } from '../../subscription/ai-access-gate';
 import logger from '../../logger';
 import { cloudBatchComplete } from '../../llm/cloudComplete';
 import { appHarnessLogger } from '@/lib/news-harness-app/logger-adapter';
@@ -170,6 +171,7 @@ const samePlaces = (a: readonly string[], b: readonly string[]) =>
  * while the call runs. Never throws.
  */
 export async function regenerateTopicsForFact(factId: string): Promise<ReplaceOutcome> {
+  if (!meraAiAllowed()) return FAILED;
   try {
     // shortcut: on-device regeneration is skipped (no cloud batch call), upgrade with an on-device topic path.
     // Lazy: the store pulls in a wide graph.

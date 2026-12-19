@@ -13,6 +13,7 @@ import * as steps from './feed-sync-steps';
 import { classifyError, publishSyncError, publishSyncStatus } from './feed-sync-status';
 import type { BackgroundSyncHooks, FeedSyncState } from './feed-sync-types';
 import { InvalidTransitionError, NETWORK_DEPENDENT_STATES } from './feed-sync-types';
+import { meraAiAllowed } from '@/lib/subscription/ai-access-gate';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from '@/lib/platform/keep-awake';
 
 const KEEP_AWAKE_TAG = 'mera-feed-sync';
@@ -293,7 +294,9 @@ class FeedSyncMachine {
     if (!bg) useForYouStore.getState().setScoringError(null);
     // Set when a scoring run is already in flight: this cycle fetches and
     // hydrates as usual but does NOT dispatch anything to the pipeline.
-    let suppressScoring = false;
+    // Without Mera AI access a run fetches followed stories only and never scores.
+    const aiAllowed = meraAiAllowed();
+    let suppressScoring = !aiAllowed;
     try {
       // A scoring run already in flight constrains this cycle. Backend ingestion
       // is continuous (20-25 new articles at a time); dispatching every 60s
@@ -519,7 +522,7 @@ class FeedSyncMachine {
       if (bg) {
         // The bounded background submit, never `stepScore`: that path polls for
         // results, which a background run must not download.
-        if (bg.submit && hydrateResult.eligibleIds.length > 0) {
+        if (aiAllowed && bg.submit && hydrateResult.eligibleIds.length > 0) {
           await bg.submit(hydrateResult.eligibleIds);
         }
       } else if (!suppressScoring) {

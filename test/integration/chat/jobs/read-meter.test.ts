@@ -6,7 +6,7 @@ import * as limiter from '@/lib/llm/gateway-rate-limiter';
 import { sendInferenceRequest } from '@/lib/llm/submitInferenceJob';
 import logger from '@/lib/logger';
 import { getReadHold, isReadHeld, resetReadHold, setReadHold } from '@/lib/subscription/read-hold';
-import { http, HttpResponse, server } from '@/test/helpers';
+import { http, HttpResponse, server, testHost } from '@/test/helpers';
 import { setReadMeter } from '@/test/mock-backend/gateway/state';
 import { useStrictClock } from '@/test/integration/chat/_helpers';
 import { bundleOf, captureJobPosts, context, drive, resetJobModules } from './support';
@@ -93,6 +93,27 @@ describe('the reading meter on /v1/inference/jobs', () => {
     expect(await send()).toEqual({ status: 'read-held' });
     expect(isReadHeld()).toBe(true);
     expect(logger.captureException).not.toHaveBeenCalled();
+  });
+
+  it('a 402 plan-required means no Mera AI access: no read hold, no limiter pause, nothing captured', async () => {
+    server.use(http.post(JOBS, () => HttpResponse.json({ code: 'plan-required' }, { status: 402 })));
+    const pause = jest.spyOn(limiter, 'pauseFor');
+    expect(await send()).toEqual({ status: 'ai-not-allowed' });
+    expect(isReadHeld()).toBe(false);
+    expect(pause).not.toHaveBeenCalled();
+    expect(logger.captureException).not.toHaveBeenCalled();
+  });
+
+  it('a host with no Mera AI access sends nothing', async () => {
+    testHost.meraAiAllowed = () => false;
+    try {
+      const { posts, settled } = captureJobPosts();
+      expect(await send()).toEqual({ status: 'ai-not-allowed' });
+      await settled();
+      expect(posts).toHaveLength(0);
+    } finally {
+      delete testHost.meraAiAllowed;
+    }
   });
 
   it('a quota refusal without a resetAt holds until the next 00:00 UTC by the server clock', async () => {

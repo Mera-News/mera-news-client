@@ -19,6 +19,7 @@ import {
   dropPendingComboJobs,
   finishComboPassIfDrained,
 } from '../database/services/combo-pass-service';
+import { meraAiAllowed } from '../subscription/ai-access-gate';
 import { deferDelayMs, isDeferrableError, isOnDeviceDeferrable } from './job-defer';
 import { getFacts, markOrphanedFactsAsFailed } from '../database/services/fact-service';
 import { destroyOrphanedTopics, getAllTopicIds } from '../database/services/topic-service';
@@ -89,6 +90,9 @@ const DEFERRABLE_TYPES: ReadonlySet<InferenceJobType> = new Set<InferenceJobType
 /** Types `onDrain` does not wait for. A combination pass can sit deferred for
  *  as long as the device is offline, and a fact's "generating more" spinner
  *  must not wait on it. */
+/** Types that wait while Mera AI access is off. */
+const AI_ONLY_TYPES: readonly InferenceJobType[] = ['topic_gen', 'topic_combo'];
+
 const DRAIN_IGNORES: InferenceJobType[] = ['topic_combo'];
 
 /**
@@ -351,6 +355,8 @@ class InferenceQueueImpl {
       else this.gateUntil.delete(type);
     }
     for (const type of this.heldTypes) if (!out.includes(type)) out.push(type);
+    // Without Mera AI access topic jobs wait, with no attempt spent; they run once access begins.
+    if (!meraAiAllowed()) for (const type of AI_ONLY_TYPES) if (!out.includes(type)) out.push(type);
     return out;
   }
 
@@ -437,7 +443,7 @@ class InferenceQueueImpl {
       this.idleDelay = POLL_INTERVAL_MIN;
 
       // Check state again after dequeue (might have been paused/stopped or held while querying)
-      if (this.state !== 'running' || this.heldTypes.has(job.jobType)) continue;
+      if (this.state !== 'running' || this.heldTypes.has(job.jobType) || this.gatedTypes().includes(job.jobType)) continue;
 
       const isCombo = job.jobType === 'topic_combo';
 

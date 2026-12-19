@@ -10,7 +10,7 @@ import { holdFactOnScreen, promisesRemoval, sweepTopicLifecycle } from '@/lib/da
 import { createTopics, getByFact } from '@/lib/database/services/topic-service';
 import { useNetworkStore } from '@/lib/stores/network-store';
 import { useSchedulerStore } from '@/lib/scheduler/scheduler-store';
-import { useFakeClock } from '@/test/helpers';
+import { testHost, useFakeClock } from '@/test/helpers';
 
 import { cleanupTopics, failBatchWhere, jobRows, resetCloudMemory, resetTopicsMemory, setMode } from './support';
 
@@ -61,6 +61,22 @@ describe('stuck facts', () => {
     await sweepTopicLifecycle({ now: T0 });
 
     expect(await getTopicsStatus(fact.id)).toBe('error');
+  });
+});
+
+describe('without Mera AI access', () => {
+  afterEach(() => {
+    delete testHost.meraAiAllowed;
+  });
+
+  it('the sweep runs no ladder and removes no fact', async () => {
+    const fact = await empty();
+    testHost.meraAiAllowed = () => false;
+
+    expect(await sweepTopicLifecycle({ now: T0 + HOUR, autoDelete: true })).toEqual({ ladders: 0, removed: 0 });
+    expect(await jobRows('topic_gen')).toHaveLength(0);
+    expect(await getFacts()).toHaveLength(1);
+    expect(fact.id).toBeTruthy();
   });
 });
 

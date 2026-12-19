@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
+import { blockMeraAi, meraAiAllowed } from '../subscription/ai-access-gate';
 import type { StagedProposal } from '../llm/types';
 import type { QuickFactCheckAnswer } from '../chat-tools/quick-fact-check-handler';
 import type { ArticleSnapshot, FeedbackAnswersHandoff, TrackFeedbackSubject } from '../news-harness/core/types';
@@ -332,12 +333,12 @@ export const useFloatingChatStore = create<FloatingChatState>((set, get) => ({
     ...initialState,
 
     expand: (context, opts) => {
-        // Mera News Free USED to no-op here, so a locked user's tap did
-        // nothing at all. It now OPENS: the popup is how the free tier is
-        // explained, in Mera's own voice, on the surface the user actually
-        // touched. Everything that made opening unsafe is gated deeper —
-        // ChatSessionView refuses to dispatch a turn and mounts no engine — so
-        // there is nothing left for this chokepoint to protect.
+        // Without Mera AI access nothing opens: the host routes the tap
+        // (a locked screen or a paywall) through `onMeraAiBlocked`.
+        if (!meraAiAllowed()) {
+            blockMeraAi('chat');
+            return;
+        }
         set((state) => {
             // A turn still running, or an answer nobody has read: the open
             // shows THAT thread, whatever the page, kind or elapsed time. A
@@ -386,6 +387,10 @@ export const useFloatingChatStore = create<FloatingChatState>((set, get) => ({
     },
 
     openArticleFeedback: (context, initialMessage) => {
+        if (!meraAiAllowed()) {
+            blockMeraAi('chat');
+            return;
+        }
         // A held thread opens as it is and the seed is dropped (see `expand`).
         if (threadHeld(get())) {
             set({ isExpanded: true, answerUnread: false });
@@ -409,12 +414,14 @@ export const useFloatingChatStore = create<FloatingChatState>((set, get) => ({
     },
 
     openOptimisationPlan: () => {
+        if (!meraAiAllowed()) {
+            blockMeraAi('chat');
+            return;
+        }
         if (threadHeld(get())) {
             set({ isExpanded: true, answerUnread: false });
             return;
         }
-        // Opens on the free tier too (see `expand`); the plan card itself
-        // loads nothing for a locked user and the opener explains why.
         set(() => ({
             // Fresh thread showing only the plan card (no auto-send). Null id is
             // the "create a fresh conversation" signal MeraChatSession watches.

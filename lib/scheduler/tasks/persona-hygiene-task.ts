@@ -5,6 +5,7 @@
 // produces cleanups it stores them and fires ONE `hygiene` notification whose
 // `review-hygiene` chip opens the dedicated review sheet.
 
+import { meraAiAllowed } from '@/lib/subscription/ai-access-gate';
 import { authClient } from '@/lib/platform/auth';
 import { runHygieneSweep } from '@/lib/database/services/hygiene-service';
 import { AppScheduler } from '../AppScheduler';
@@ -51,6 +52,10 @@ AppScheduler.register({
   maxAttempts: 2,
   exclusive: true,
   handler: async (_input, ctx) => {
+    if (!meraAiAllowed()) {
+      ctx.log('hygiene sweep skipped, no Mera AI access');
+      return;
+    }
     // No credential, no sweep. The audit inside runHygieneSweep is a BILLED
     // cloud batch that cannot succeed without one, and failing it costs the
     // user a week: the cooldown stamp would arm off a run that did nothing.

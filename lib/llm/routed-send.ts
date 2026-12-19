@@ -10,7 +10,7 @@
 
 import { AppState } from '@/lib/platform/react-native';
 import { departureMark } from '../app-restart';
-import { authFetch, takeStreamHandle, type ChatTurn, type CloudCallOptions } from './gateway-fetch';
+import { authFetch, takeStreamHandle, type ChatTurn, type CloudCallOptions, type MeraLane } from './gateway-fetch';
 import { OnDeviceModeError } from './on-device-gate';
 import { firstTokenDeadlineMs, servesBatch, translateOnly, type Profile } from './profiles';
 import { providerHeader } from './provider-e2ee';
@@ -31,6 +31,24 @@ import {
   type Lane,
   type RouteOptions,
 } from './router';
+
+/** The `X-Mera-Lane` of a call: the caller's own label, else what its routing lane is for. */
+export function meraLaneFor(lane: Lane, options: CloudCallOptions): MeraLane {
+  if (options.meraLane) return options.meraLane;
+  switch (lane) {
+    case 'scoring':
+      return 'scoring';
+    case 'topics':
+      return 'topic';
+    case 'translate':
+      return 'translate';
+    case 'chat-tools':
+    case 'chat-single':
+      return 'chat';
+    default:
+      return 'notes';
+  }
+}
 
 export type Build<C> = (profile: Profile) => Promise<{ init: RequestInit; ctx: C; turn?: ChatTurn }>;
 
@@ -62,7 +80,11 @@ export async function sendToProfile<C>(
   const built = await build(profile);
   const init: RequestInit = {
     ...built.init,
-    headers: { ...(built.init.headers as Record<string, string>), ...providerHeader(profile) },
+    headers: {
+      ...(built.init.headers as Record<string, string>),
+      ...providerHeader(profile),
+      'X-Mera-Lane': meraLaneFor(lane, options),
+    },
     ...(options.signal ? { signal: options.signal } : {}),
   };
   // A model no other lane uses: its 429 moves the call on and pauses nothing chat or scoring share.

@@ -19,6 +19,7 @@ import {
   mockGql,
   mockGqlError,
   server,
+  testHost,
   useFakeClock,
 } from '@/test/helpers';
 import type { GatewayCall } from '@/test/helpers';
@@ -80,6 +81,34 @@ const locations = async () =>
 const meta = async (id: string) => ((await getFacts()).find((f) => f.id === id)?.metadata ?? {}) as Record<string, unknown>;
 const placesOf = async (id: string) => (await meta(id)).places;
 const sentLines = (calls = gatewayCalls()) => calls.flatMap((c) => userMessage(c).split('\n').filter((l) => l.startsWith('[')));
+
+describe('without Mera AI access', () => {
+  afterEach(() => {
+    delete testHost.meraAiAllowed;
+  });
+
+  it('is an ordinary skip: no model call, no location, no stamp, topics unchanged', async () => {
+    await facts(AMSTERDAM);
+    const regenerate = jest.spyOn(topicReplacement, 'regenerateTopicsForFact');
+    testHost.meraAiAllowed = () => false;
+
+    const res = await sweep({ now: T0, force: true });
+
+    expect(res).toMatchObject({ ran: false, reason: 'no_ai_access' });
+    expect(gatewayCalls()).toEqual([]);
+    expect(await locations()).toEqual([]);
+    expect(await getSetting(LAST_RUN)).toBeNull();
+    expect(regenerate).not.toHaveBeenCalled();
+  });
+
+  it('runs as before once access begins', async () => {
+    await facts(AMSTERDAM);
+    testHost.meraAiAllowed = () => false;
+    await sweep({ now: T0, force: true });
+    testHost.meraAiAllowed = () => true;
+    expect(await sweep({ now: T0, force: true })).toMatchObject({ ran: true, added: 1 });
+  });
+});
 
 describe('the deterministic pass and the location write', () => {
   it('adds a derived country with provenance llm and a change-log row naming the source fact', async () => {

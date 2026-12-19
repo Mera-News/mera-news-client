@@ -60,6 +60,19 @@ async function oldInstallFact(statement = 'Works as a bus driver in Lisbon') {
 }
 
 describe('the sweep', () => {
+  it('without Mera AI access it queues nothing and stamps nothing, then regenerates once access begins', async () => {
+    await oldInstallFact();
+    testHost.meraAiAllowed = () => false;
+    try {
+      expect(await sweep()).toBe(0);
+      expect(await jobRows('topic_gen')).toHaveLength(0);
+      expect(await version()).toBeNull();
+    } finally {
+      delete testHost.meraAiAllowed;
+    }
+    expect(await sweep()).toBe(1);
+  });
+
   it('a fresh install with no fact-made topics is stamped and queues nothing', async () => {
     const fact = await addFact('Plays chess');
     await createTopics([{ factId: fact.id, text: 'Chess openings', weight: 1, provenance: 'user' }]);
