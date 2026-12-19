@@ -123,6 +123,21 @@ describe('follow', () => {
     expect((await counts()).follows).toBe(1);
     expect((await slots()).follow1).not.toBe(first);
   });
+
+  it('searches without filler words and keeps the words picked as the label', async () => {
+    await pickOnboardingFollow('follow1', { label: 'Bhopal water news', search: 'Bhopal water news' }, undefined);
+    const [topic] = (await database.get('topics').query().fetch()) as unknown as { text: string }[];
+    expect(topic.text).toBe('Bhopal water');
+    const [story] = (await database.get('tracked_stories').query().fetch()) as unknown as { llmHeadline: string; topicText: string }[];
+    expect(story.llmHeadline).toBe('Bhopal water news');
+    // A re-pick of the same row is the same follow.
+    await pickOnboardingFollow(
+      'follow1',
+      { label: 'Bhopal water news', search: 'Bhopal water news' },
+      { label: 'Bhopal water news', search: story.topicText },
+    );
+    expect((await counts()).follows).toBe(1);
+  });
 });
 
 describe('follow label language', () => {

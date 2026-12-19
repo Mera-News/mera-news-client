@@ -28,6 +28,7 @@ import { advanceUntilDone, gatewayCalls, mockGateway, server, useFakeClock } fro
 import type { GatewayCall } from '@/test/helpers';
 
 import { allRows, article, row, seed, toAlreadyRead, toComplete } from '../suggestions/support';
+import { followSearchText } from '@/lib/tracking/follow-search-text';
 import {
   DAY,
   HOUR,
@@ -392,8 +393,9 @@ describe('accept', () => {
 
     expect((await getFacts()).map((f) => f.id)).not.toContain(fact.fact.id);
     expect(await topicService.getByFact(fact.fact.id)).toEqual([]);
+    // The followed topic searches without filler words ("world politics news" as "world politics").
     expect((await topicService.getActive()).find((t) => t.provenance === 'tracked')?.text).toBe(
-      fact.fact.statement.replace('Follows ', ''),
+      followSearchText(fact.fact.statement.replace('Follows ', '')),
     );
     expect(syncNow).toHaveBeenCalledTimes(1);
   });

@@ -47,6 +47,7 @@ import type { FeedbackSubject } from './feedback-subject';
 import type { ForYouSuggestion } from '../stores/for-you-store';
 import logger from '../logger';
 import { command } from '../sync/command';
+import { followSearchText } from './follow-search-text';
 
 /** Seed weight for a topic minted from "Track story" — high enough to retrieve
  *  strongly (see retrieval-profile), below a hand-pinned 1.0. */
@@ -133,12 +134,13 @@ async function trackStoryWithProposalLocal(
   }
 
   // 1. Mint the topic keyed on the SEARCH text. Continue even if this fails; the
-  //    story still tracks locally against its origin article.
+  //    story still tracks locally against its origin article. The topic drops
+  //    filler words; the story row keeps the scope as given, so lookups by it hold.
   let topicId: string | null = null;
   try {
     const [topic] = await createTopics([
       {
-        text: searchText,
+        text: followSearchText(searchText),
         weight: TRACKED_TOPIC_WEIGHT,
         status: 'active',
         provenance: 'tracked',
