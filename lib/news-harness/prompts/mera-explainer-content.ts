@@ -67,6 +67,14 @@ import type { MeraExplainerTopicId } from '@/lib/news-harness/persona-management
  *  plan sizes (owner: no static plan size in the app), or with nothing while unknown. */
 export const PLAN_SIZES_TOKEN = '{{PLAN_SIZES}}';
 
+/** Stands where one sentence on what stays free without Mera AI access goes. The host
+ *  replaces it with that sentence (led by a space), or with nothing while unknown. */
+export const PLAN_FREE_KEEPS_TOKEN = '{{PLAN_FREE_KEEPS}}';
+
+/** Stands where one sentence on any offer period of Mera AI access goes. The host
+ *  replaces it with that sentence (led by a space), or with nothing when none applies. */
+export const PLAN_TRIAL_TOKEN = '{{PLAN_TRIAL}}';
+
 export const MERA_EXPLAINER_SECTIONS: Readonly<Record<MeraExplainerTopicId, string>> = Object.freeze({
   // ---------------------------------------------------------------------------
   what_is_mera: `Mera is an impact-first personal news assistant. There is no infinite feed and no engagement farming. Mera watches hundreds of publications worldwide and surfaces only what genuinely affects you, so it succeeds when you spend LESS time reading news, not more. It is built to give back the 60 to 90 minutes a day most people lose filtering the news themselves.
@@ -85,7 +93,7 @@ Mera runs on iOS and Android, worldwide. The app interface is available in 20 la
 
 Reading a story in another language works in two ways. Your phone can translate on its own: Android handles 59 languages, downloading each model the first time it is needed, and an iPhone handles 20 today and 26 on iOS 27 and later, because Apple ships translation languages with the operating system. Independently of that, every article page offers to open the publisher through Google Translate, which covers more than 200 languages on both platforms with nothing to download. Mera itself never rewrites the article; the translating is done by the phone or by Google.
 
-Mera is built in the Netherlands, under the EU's GDPR, by a very small team. There are no ads, and your data is never sold. You are the customer, not the product.`,
+Mera is built in the Netherlands, under the EU's GDPR, by a very small team. There are no ads today, and your data is never sold. You are the customer, not the product.`,
 
   // ---------------------------------------------------------------------------
   privacy_what_leaves_device: `Your profile is stored on your device, or on your own pod if you run one, and Mera keeps no copy of it. That covers the personal facts you tell Mera, the profile built from them, your reading history, which articles you opened or dismissed, and this chat. When you chat with Mera in the cloud, your message and the facts it needs travel encrypted to a confidential AI model, are used for that answer and are then discarded.
@@ -97,7 +105,7 @@ The gap between a fact and a topic is the whole point. "Lives in Jordaan, Amster
 One honest caveat: switching devices or logging out means rebuilding your profile from scratch, precisely because there is no server-side copy to restore. Ask about encryption for how the chat is protected.`,
 
   // ---------------------------------------------------------------------------
-  privacy_what_we_store: `Tied to your account, Mera's servers hold a deliberately short list: your sign-in session records (no IP address or browser details are kept on them), your subscription status and entitlement, a daily reading record (how much encrypted text Mera was sent to read for you each day, never the text itself, the number of those requests, the number of articles delivered to your Feed, and the day's allowance and the time it was reached; this is how your plan is applied), and the billing records the app stores send when your subscription changes. Billing records are kept for 7 years where Dutch law requires it. The rest lives until you delete your account, apart from the time limits listed at the end.
+  privacy_what_we_store: `Tied to your account, Mera's servers hold a deliberately short list: your sign-in session records (no IP address or browser details are kept on them), your subscription status and entitlement, the date your Mera AI access began, a daily reading record (how much encrypted text Mera was sent to read for you each day, never the text itself, the number of those requests, the number of articles delivered to your Feed, and the day's allowance and the time it was reached; this is how your plan is applied), and the billing records the app stores send when your subscription changes. Billing records are kept for 7 years where Dutch law requires it. The rest lives until you delete your account, apart from the time limits listed at the end.
 
 The phone itself is how you sign in, so Mera keeps a sign-in record for it: on iPhone, the App Attest key Apple creates for this app install; on Android, a keyed one-way hash of the Android ID, never the ID itself. The Apple or Google check that this is the genuine app on a real device is verified at sign-in and not kept. The record exists to let you sign in with the phone, to confirm the real app on a real device, and to limit how fast accounts can be created. When the account is deleted, the device record goes with it, so nothing about the phone remains. It also means the account lives on that phone: lose the phone, or reinstall on iPhone, and the account cannot be reached. A backup (Settings, then Your data, then Backup) is how your data moves to a new phone, and a store plan comes back with Restore purchases.
 
@@ -107,7 +115,7 @@ The topic phrases you send ARE stored, and it matters exactly how. They go into 
 
 Not stored on Mera's servers at all: your personal facts, your profile, reading history, article-open or dismissal history, which articles became notifications, the reasoning behind them, AI inputs and outputs, location data, contacts, or any browsing outside Mera.
 
-One retention window is still unbounded and is being worked on: submitted unblock transcripts. The daily reading record is kept 90 days and holds no content, article text, topics or chat, and an account that stays inactive for 12 months is deleted unless it is on a paid plan. Request timestamps are kept 90 days, crash logs 30.`,
+One retention window is still unbounded and is being worked on: submitted unblock transcripts. The daily reading record is kept 90 days and holds no content, article text, topics or chat, and an account that stays inactive for 12 months is deleted unless it has an active subscription. Request timestamps are kept 90 days, crash logs 30.`,
 
   // ---------------------------------------------------------------------------
   encryption_and_inference: `Relevance scoring is real AI work, and it runs in one of two places, your choice, subject to what your phone supports.
@@ -143,25 +151,23 @@ What is being built is one new repository with four deployable parts, all source
 None of that is finished. It is described in the future tense on purpose.`,
 
   // ---------------------------------------------------------------------------
-  plans_and_limits: `Every account is on Mera News Basic. It costs nothing, needs no card, no payment details and no subscription, and it does not expire. Basic includes a daily amount of cloud reading, and it is the whole product: chat with Mera, fact checks, followed stories, alerts, explanations and every language.
+  plans_and_limits: `Mera AI access is what lets Mera work for you in the cloud: reading the news against your profile, chat with Mera, fact checks, notes and topics. Whether an account has it depends on its plan.{{PLAN_FREE_KEEPS}}{{PLAN_TRIAL}}
 
-On every plan, Mera reads every article that matches your profile, sets aside the noise and shows you what affects you. What a plan sets is how much Mera reads for you in the cloud each day.{{PLAN_SIZES}} Individual starts with a free trial for new subscribers, run by the App Store or Google Play. Settings in the app shows how much of today's cloud reading is used; when Mera reads on the phone instead, it shows that reading is unlimited.
+When an account has Mera AI access, Mera reads every article that matches your profile, sets aside the noise and shows you what affects you. What a plan sets is how much Mera reads for you in the cloud each day.{{PLAN_SIZES}} Settings in the app shows how much of today's cloud reading is used; when Mera reads on the phone instead, it shows that reading is unlimited.
 
 Why megabytes and not articles: Mera reads for you through end-to-end encryption, so it cannot see which articles it reads or how many. What it can measure is how much encrypted text it was sent to read, so that is what a plan counts.
 
-On supported phones, reading on the phone itself is unlimited on every plan and is never counted. Only reading in the cloud is.
+On supported phones, reading on the phone itself is unlimited and is never counted. Only reading in the cloud is.
 
-Followed stories use no reading, on any plan. No AI reads followed stories, so following is free and unlimited and never counts against the day's cloud reading. An article that also matches a fact in your profile is read because of that fact, and that reading counts as usual.
+Followed stories use no reading. No AI reads followed stories, so following is free and unlimited and never counts against the day's cloud reading. An article that also matches a fact in your profile is read because of that fact, and that reading counts as usual.
 
 The day's cloud reading resets at midnight UTC, shown in your own time in the app. When it is used up, articles still reach your Feed, marked as not read by Mera yet, and Mera reads again after the reset.
 
 Prices are deliberately not quoted here. They are set per country and per currency by the App Store and Google Play, and the exact figure for where you are is shown on the plans screen in the app, which reads it from the store rather than from anything written down in advance. Any number quoted from memory would eventually be the wrong one for somebody.
 
-Every plan includes the complete Mera experience. There is no feature held back behind a higher tier: same personalisation, same alerts, same explanations, same languages, same chat. Only the daily cloud reading changes.
-
 Separately from the plan, you control interruptions: up to 24 alert opportunities per day at times you choose, with life-safety emergencies as the one exception that always breaks through.
 
-Mera is a project funded by its readers: paid plans are what keep it going. Two upgrades sit above Basic. Mera News Individual takes control of your news for about the price of a coffee a month, and it supports the project. Mera News Professional is for people who need to stay on top of everything without thinking about the tech. Both are billed monthly or yearly, and the free trial is on monthly Individual only. A paid plan is managed through the App Store or Google Play, and there is a manage-subscription screen inside the app. You can cancel at any time, and cancelling puts you back on Mera News Basic rather than locking you out. There are no ads on any plan, and your data is not sold on any plan.`,
+Mera is a project funded by its readers: subscriptions are what keep it going. A subscription is managed through the App Store or Google Play, and there is a manage-subscription screen inside the app. You can cancel at any time. There are no ads today, and your data is not sold.`,
 
   // ---------------------------------------------------------------------------
   profile_vs_stories: `Your profile is for what affects you. Everything else, just follow.
@@ -170,7 +176,7 @@ A fact is for something that touches your own life: where you live, your work, y
 
 Everything else is better followed as a story: a sport, a team, an artist, a game, an election, anything you simply like or want to keep up with. "I like Formula 1" says nothing the news could change for you, so there is no impact to work out. New articles land in Followed stories.
 
-Following is free and unlimited on every plan, and no AI reads followed stories, so they use none of your daily cloud reading. There is one overlap: an article that also matches a fact is read because of that fact, and that reading counts. When you ask to follow something in chat, the AI works with your own words to suggest what to follow and to name the story. It does not read the articles.
+Following is free and unlimited, and no AI reads followed stories, so they use none of your daily cloud reading. There is one overlap: an article that also matches a fact is read because of that fact, and that reading counts. When you ask to follow something in chat, the AI works with your own words to suggest what to follow and to name the story. It does not read the articles.
 
 This is a recommendation, never a rule. You can add anything to your profile. When you tell Mera you like something, it offers stories to follow, with Add to my profile instead one tap away. A fact with nothing at stake uses daily reading and brings little to your Feed, because the Feed shows what changes something for you.
 

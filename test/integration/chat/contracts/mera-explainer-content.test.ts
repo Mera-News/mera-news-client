@@ -14,7 +14,9 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { MERA_EXPLAINER_SECTIONS, PLAN_SIZES_TOKEN } from '@/lib/news-harness/prompts/mera-explainer-content';
+import {
+  MERA_EXPLAINER_SECTIONS, PLAN_SIZES_TOKEN, PLAN_FREE_KEEPS_TOKEN, PLAN_TRIAL_TOKEN,
+} from '@/lib/news-harness/prompts/mera-explainer-content';
 import { MERA_EXPLAINER_TOPIC_IDS } from '@/lib/news-harness/persona-management/persona-agent-core';
 
 const SOURCE_PATH = join(__dirname, '../../../../lib/news-harness/prompts/mera-explainer-content.ts');
@@ -212,8 +214,24 @@ describe('mera-explainer-content — plans', () => {
     expect(plans).toContain(PLAN_SIZES_TOKEN);
   });
 
-  it('names the Individual trial, for new subscribers', () => {
-    expect(MERA_EXPLAINER_SECTIONS.plans_and_limits).toMatch(/Individual starts with a free trial for new subscribers/);
+  it('leaves what stays free and any offer period to the host tokens', () => {
+    const plans = MERA_EXPLAINER_SECTIONS.plans_and_limits;
+    expect(PLAN_FREE_KEEPS_TOKEN).toBe('{{PLAN_FREE_KEEPS}}');
+    expect(PLAN_TRIAL_TOKEN).toBe('{{PLAN_TRIAL}}');
+    expect(plans.split(PLAN_FREE_KEEPS_TOKEN)).toHaveLength(2);
+    expect(plans.split(PLAN_TRIAL_TOKEN)).toHaveLength(2);
+  });
+
+  it('hard-codes no plan name, trial word or ads promise', () => {
+    // Public repo: the host's text names plans; this file says Mera AI access only.
+    const all = Object.values(MERA_EXPLAINER_SECTIONS).join('\n');
+    expect(all).not.toMatch(/\b(trial|Basic|Individual|Professional|Starter)\b/i);
+    expect(all).not.toMatch(/ads on any plan|no ads on/i);
+    expect(all).toMatch(/no ads today/i);
+  });
+
+  it('privacy_what_we_store names the date Mera AI access began', () => {
+    expect(MERA_EXPLAINER_SECTIONS.privacy_what_we_store).toMatch(/date your Mera AI access began/i);
   });
 
   it('says what the servers keep in the same terms as the plans', () => {
