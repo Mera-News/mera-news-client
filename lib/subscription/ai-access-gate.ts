@@ -17,6 +17,20 @@ export type MeraAiBlockedFrom = 'chat' | (string & {});
 let lastKnown: boolean | null = null;
 const listeners = new Set<(allowed: boolean) => void>();
 
+// A gateway 402 `plan-required` while the host still answers allowed (answer not landed yet, or a
+// stale token): hold further job posts briefly instead of re-sending every poll tick. Any host
+// notification clears it, since the answer may have just changed.
+const PLAN_REFUSAL_HOLD_MS = 60_000;
+let planRefusedUntil = 0;
+
+export function notePlanRefused(): void {
+  planRefusedUntil = Date.now() + PLAN_REFUSAL_HOLD_MS;
+}
+
+export function planRefusalHeld(): boolean {
+  return Date.now() < planRefusedUntil;
+}
+
 /** True when this host lets Mera AI run. Absent host member means allowed. */
 export function meraAiAllowed(): boolean {
   const host = platform(FACADE);
@@ -41,6 +55,7 @@ export function onMeraAiAccessChange(listener: (allowed: boolean) => void): () =
 
 /** The host's signal that its answer may have changed. Acts only on a real flip. */
 export function notifyMeraAiAccessChange(): void {
+  planRefusedUntil = 0;
   const was = lastKnown;
   lastKnown = null;
   const allowed = meraAiAllowed();
@@ -59,5 +74,6 @@ export function notifyMeraAiAccessChange(): void {
 
 export function __resetMeraAiAccessForTests(): void {
   lastKnown = null;
+  planRefusedUntil = 0;
   listeners.clear();
 }

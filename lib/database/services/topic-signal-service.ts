@@ -13,6 +13,7 @@ import { ArticleSuggestionStatus } from '../article-suggestion-status';
 import { RENDER_GATE } from '../../stores/fact-rows-selector';
 import { FACT_MADE_PROVENANCES } from '../../news-harness/persona-management/fact-hygiene';
 import { platform } from '../../platform';
+import { meraAiAllowed } from '../../subscription/ai-access-gate';
 import { normalizeTopicText, stampTopicSignals } from './topic-service';
 import { getSetting, setSetting } from './setting-service';
 import logger from '../../logger';
@@ -44,6 +45,11 @@ function matchedTexts(json: string | null | undefined): string[] {
 export async function stampTopicSignalsFromFeed(nowMs: number = Date.now()): Promise<number> {
   try {
     if (platform('lib/database/services/topic-signal-service').podCommand) return 0;
+    // While Mera AI is off nothing is scored, so the marker follows now and survives a restart.
+    if (!meraAiAllowed()) {
+      await advanceTopicSignalSince(nowMs);
+      return 0;
+    }
     if (!(await getSetting(TOPIC_SIGNAL_SINCE_KEY))) {
       await setSetting(TOPIC_SIGNAL_SINCE_KEY, String(nowMs));
     }

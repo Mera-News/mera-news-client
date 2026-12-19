@@ -1264,7 +1264,9 @@ async function runGatewayActions(
     // never abort the loop or strand a batch, whatever the cause.
     try {
       // The admission check above already spent this request's limiter slot.
-      await doSubmit(action.batchId, context, true);
+      const step = await doSubmit(action.batchId, context, true);
+      // Requeued by a 402; picking it again would re-POST until the limiter refuses.
+      if (step === 'ai-not-allowed') return 'idle';
     } catch (err) {
       logger.captureException(err, {
         tags: { service: 'scoring-pipeline', step: 'submit' },

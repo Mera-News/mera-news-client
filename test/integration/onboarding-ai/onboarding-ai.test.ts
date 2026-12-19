@@ -86,6 +86,13 @@ describe('cloud mode', () => {
     expect(gatewayCalls('chat')).toHaveLength(3);
   });
 
+  it('labels follow suggestions with the follow lane, which stays open without Mera AI access', async () => {
+    server.use(...mockGateway(reply({ hints: ['Rail strikes'], options: [{ label: 'Rent Caps', search: 'rent caps' }] })));
+    await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'] }, OPTS));
+    await run(completeFollow({ typed: 'housing', country: NL, picked: [] }, OPTS));
+    expect(gatewayCalls('chat').map((c) => c.headers['x-mera-lane'])).toEqual(['follow', 'follow']);
+  });
+
   it('puts the typed row first, before Mera rows, when no Mera row says the same thing', async () => {
     server.use(...mockGateway(reply({ options: [{ label: 'Rent Caps', search: 'rent caps Netherlands' }] })));
     const rows = await run(completeFollow({ typed: 'housing', country: NL, picked: [] }, OPTS));

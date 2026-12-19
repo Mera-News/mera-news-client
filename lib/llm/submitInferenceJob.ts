@@ -30,7 +30,7 @@ import { recordAuthFailure } from '@/lib/platform/auth';
 import * as pako from 'pako';
 import { devDump } from '@/lib/platform/host';
 import { INFERENCE_ENDPOINT, DUMP_QUERIES_ENABLED } from '@/lib/config/endpoints';
-import { meraAiAllowed } from '@/lib/subscription/ai-access-gate';
+import { meraAiAllowed, notePlanRefused, planRefusalHeld } from '@/lib/subscription/ai-access-gate';
 import {
   isReadHeld,
   nextUtcMidnight,
@@ -160,7 +160,7 @@ export async function sendInferenceRequest(args: {
 
   // The one place a job is POSTed, so the one gate every caller passes. While
   // the day's reading is used up, sending would only collect another 429.
-  if (!meraAiAllowed()) return { status: 'ai-not-allowed' };
+  if (!meraAiAllowed() || planRefusalHeld()) return { status: 'ai-not-allowed' };
   if (isReadHeld()) return { status: 'read-held' };
 
   if (DUMP_QUERIES_ENABLED) {
@@ -418,6 +418,7 @@ export async function sendInferenceRequest(args: {
   const quota = await dailyQuotaRefusal(res);
   if (quota === 'plan-required') {
     logger.debug(`${TAG} gateway says Mera AI access is needed`);
+    notePlanRefused();
     return { status: 'ai-not-allowed' };
   }
   if (quota) {

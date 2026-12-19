@@ -74,7 +74,13 @@ export async function runTask(input: OnboardingPromptInput, opts: OnboardingCall
     } else {
       const text = await cloudComplete(
         { systemPrompt: system, prompt, route: 'chat-single', maxTokens, temperature: 0.3 },
-        { lane: 'interactive', requestTimeoutMs: REQUEST_TIMEOUT_MS, signal: controller.signal },
+        {
+          lane: 'interactive',
+          requestTimeoutMs: REQUEST_TIMEOUT_MS,
+          signal: controller.signal,
+          // Follow suggestions stay open to readers without Mera AI access.
+          ...(input.task === 'follow-hints' || input.task === 'follow-complete' ? { meraLane: 'follow' as const } : {}),
+        },
       );
       value = controller.signal.aborted ? undefined : readStructured(text, cloudSchema(input.task));
     }

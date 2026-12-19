@@ -9,7 +9,7 @@ import * as scoringPipeline from '@/lib/services/scoring-pipeline';
 import { advanceUntilDone, attestationRequests, gatewayCalls, http, HttpResponse, server, setAppState, testHost } from '@/test/helpers';
 import { hostTransport } from '@/test/integration/chat/transport/host-transport-kit';
 import { serveRedPill } from '@/test/integration/chat/transport/transport-kit';
-import { art, cleanupFeedSync, resetFeedSyncMemory, resetScoringWorld, seedInterest, serveHydrate, servePersona } from '@/test/integration/data/feed-sync/steps/support';
+import { art, cleanupFeedSync, resetFeedSyncMemory, resetScoringWorld, seedInterest, seedTracked, serveHydrate, servePersona } from '@/test/integration/data/feed-sync/steps/support';
 import { settleMachine, startMachine } from '@/test/integration/data/feed-sync/machine/support';
 import { cleanupWorld, drive, gateway, ids, passTime, resetPipelineWorld, rows, seedAndEnqueue } from '@/test/integration/persona/scoring-pipeline-kit';
 
@@ -28,6 +28,9 @@ describe('a host transport', () => {
 
   const serveThree = async () => {
     await seedInterest('I follow Formula 1', ['formula 1']);
+    // A followed topic with the interest's text: it is what an unlocked-off reader still fetches, and
+    // its rows link to the fact by text, so they would be scored if access were on.
+    await seedTracked('formula 1');
     const served = serveHydrate({ article: (id) => art(id, { title: `Story ${id}`, title_en: `Story ${id}`, description_en: `About ${id}.` }) });
     server.use(servePersona({ topics: { 'formula 1': ['h1', 'h2', 'h3'] } }), ...served.handlers);
   };
@@ -41,7 +44,8 @@ describe('a host transport', () => {
     await advanceUntilDone(startMachine());
 
     const rowsNow = await loadSuggestions();
-    expect(rowsNow.filter((r) => r.status !== 'unscored')).toEqual([]);
+    expect(rowsNow).toHaveLength(3);
+    expect(rowsNow.every((r) => r.status === 'unscored')).toBe(true);
     expect(transport.calls).toEqual([]);
     expect(gatewayCalls()).toEqual([]);
   });
@@ -90,5 +94,22 @@ describe('the gateway', () => {
     expect(redpill).toHaveLength(0);
     expect(gatewayCalls()).toEqual([]);
     expect(Object.values(await rows()).every((r) => r.status === ArticleSuggestionStatus.Unscored)).toBe(true);
+  });
+
+  it('posts a refused batch once, not on every tick, when the host still answers allowed', async () => {
+    gateway();
+    let posts = 0;
+    server.use(
+      http.post('*/v1/inference/jobs', () => {
+        posts += 1;
+        return HttpResponse.json({ code: 'plan-required' }, { status: 402 });
+      }),
+    );
+    setAppState('active');
+
+    await seedAndEnqueue(ids(6), { flush: true });
+    await drive(scoringPipeline.enqueueCandidates(ids(6), true));
+    await passTime(30_000);
+    expect(posts).toBe(1);
   });
 });

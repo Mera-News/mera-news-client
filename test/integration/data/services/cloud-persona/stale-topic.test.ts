@@ -10,6 +10,7 @@ import { MIN_FACTS_FOR_SWEEP, getPendingProposals, runHygieneSweep } from '@/lib
 import { getSetting } from '@/lib/database/services/setting-service';
 import { stampTopicSignalsFromFeed, TOPIC_SIGNAL_SINCE_KEY } from '@/lib/database/services/topic-signal-service';
 import { HYGIENE_THRESHOLDS } from '@/lib/news-harness/persona-management/fact-hygiene';
+import { __resetMeraAiAccessForTests } from '@/lib/subscription/ai-access-gate';
 import { AppScheduler } from '@/lib/scheduler/AppScheduler';
 import type { TaskDefinition } from '@/lib/scheduler/scheduler-types';
 import { testHost } from '@/test/helpers/platform-host';
@@ -127,6 +128,27 @@ describe('the stale_topic proposal', () => {
   it('is never proposed for the weeks before stamping began', async () => {
     await persona();
     await sweep(T0);
+    expect(await staleOnes()).toEqual([]);
+  });
+
+  it('stays unproposed after a locked stretch even when the next process starts unlocked', async () => {
+    const { live } = await persona();
+    await sweep(T0);
+
+    // Locked for longer than the window: data cleanup, with nothing scored, holds the marker at now.
+    const later = T0 + window + DAY;
+    testHost.meraAiAllowed = () => false;
+    try {
+      expect(await stampTopicSignalsFromFeed(later)).toBe(0);
+    } finally {
+      delete testHost.meraAiAllowed;
+    }
+    // A new process reads on from the first answer, so no flip is seen; the stored marker alone holds.
+    __resetMeraAiAccessForTests();
+    jest.setSystemTime(later);
+    await feedRow('fresh', live);
+    await sweep(later);
+
     expect(await staleOnes()).toEqual([]);
   });
 

@@ -5,6 +5,7 @@
 import * as limiter from '@/lib/llm/gateway-rate-limiter';
 import { sendInferenceRequest } from '@/lib/llm/submitInferenceJob';
 import logger from '@/lib/logger';
+import { __resetMeraAiAccessForTests } from '@/lib/subscription/ai-access-gate';
 import { getReadHold, isReadHeld, resetReadHold, setReadHold } from '@/lib/subscription/read-hold';
 import { http, HttpResponse, server, testHost } from '@/test/helpers';
 import { setReadMeter } from '@/test/mock-backend/gateway/state';
@@ -34,6 +35,7 @@ const JOBS = '*/v1/inference/jobs';
 beforeEach(async () => {
   resetJobModules();
   resetReadHold();
+  __resetMeraAiAccessForTests();
   useStrictClock('2026-10-09T10:00:00Z');
 });
 afterEach(() => {
