@@ -5,6 +5,7 @@ import { deleteByTypes as deleteNotificationsOfTypes, deleteOlderThan as deleteO
 import { deleteExpiredFactChecks } from '@/lib/database/services/fact-check-record-service';
 import { deleteOrphanedRetention } from '@/lib/database/services/saved-article-suggestion-service';
 import { refreshSuggestionsInStoreUnsafe } from '@/lib/services/SuggestionSyncService';
+import { pruneAllStoriesByKeep } from '@/lib/tracking/track-actions';
 import { AppScheduler } from '../AppScheduler';
 import { backgroundWorkIsIdle } from '../background-idle';
 import { pruneOldJobs } from '../scheduler-persistence';
@@ -66,6 +67,12 @@ AppScheduler.register({
     );
     if (factCheckCount > 0) {
       ctx.log(`pruned ${factCheckCount} fact checks (unattributed >7d, any >90d)`);
+    }
+
+    // Followed stories drop the articles past their keep window, before the sweep below.
+    const keepCount = await pruneAllStoriesByKeep();
+    if (keepCount > 0) {
+      ctx.log(`dropped ${keepCount} followed-story articles past their keep window`);
     }
 
     // After the fact-check sweep: drop retention snapshots in

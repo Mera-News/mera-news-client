@@ -4,6 +4,7 @@ import {
   sanitizeSnapshots,
   type TrackedStoryMemberSnapshot,
 } from '@/lib/algorithms/tracked-story-snapshots';
+import { sanitizeGaps, type StoryCheckGap } from '@/lib/tracking/story-keep';
 
 export type { TrackedStoryMemberSnapshot } from '@/lib/algorithms/tracked-story-snapshots';
 
@@ -61,6 +62,10 @@ export default class TrackedStory extends Model {
   @field('seen_pub_watermark_ms') seenPubWatermarkMs!: number | null;
   // The language `llmHeadline` is written in (schema v60). Null on older rows: detect it.
   @field('label_language') labelLanguage!: string | null;
+  // How long the story keeps its articles (schema v61). Read it through readKeepFor: null means 'always'.
+  @field('keep_for') keepFor!: string | null;
+  // Stretches the device could not check the story (schema v61), oldest first.
+  @json('check_gaps_json', sanitizeGaps) checkGaps!: StoryCheckGap[];
   @date('created_at') createdAt!: Date;
   @date('updated_at') updatedAt!: Date;
 }

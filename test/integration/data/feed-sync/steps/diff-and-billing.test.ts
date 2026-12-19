@@ -25,6 +25,7 @@ import {
   stepDiff,
   stepFetchTopicIds,
 } from '@/lib/scheduler/feed-sync/feed-sync-steps';
+import { trackStory } from '@/lib/database/services/tracked-story-service';
 import { graphql, HttpResponse, server } from '@/test/helpers';
 import {
   cleanupFeedSync,
@@ -86,6 +87,16 @@ describe('stepDiff: what is new to this device', () => {
     const { diff } = await fetchAndDiff(t);
 
     expect(diff.missingIds).toEqual([]);
+  });
+
+  it('does not request an id a followed story already took, after its row was pruned', async () => {
+    const topic = await seedTracked('titan inquiry');
+    await trackStory({ articleId: 'member', title: 'Seed', originSurface: 'feed', topicId: topic.id, topicText: 'titan inquiry' });
+    server.use(servePersona({ topics: { 'titan inquiry': ['member', 'n1'] } }));
+
+    const { diff } = await fetchAndDiff(makeCtx());
+
+    expect(diff.missingIds).toEqual(['n1']);
   });
 
   it('passes the server ids, the text map and the persona metadata through unchanged', async () => {

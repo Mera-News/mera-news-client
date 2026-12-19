@@ -274,6 +274,11 @@ describe('mera-explainer-content — profile or followed story', () => {
     expect(text).toMatch(/on your phone/i);
   });
 
+  it('names the keep setting and its default', () => {
+    expect(text).toContain('Keep articles for');
+    expect(text).toMatch(/2 days unless you pick 1 week, 1 month or Always/);
+  });
+
   it('plans say followed stories use no reading', () => {
     expect(MERA_EXPLAINER_SECTIONS.plans_and_limits).toMatch(/followed stories use no reading/i);
   });

@@ -18,6 +18,7 @@ import {
   type PersonaPersistMeta,
 } from '@/lib/database/services/article-suggestion-persist';
 import { type MatchedTopicMeta } from '@/lib/database/services/article-suggestion-mappers';
+import { listActiveMemberLedgerIds } from '@/lib/database/services/tracked-story-service';
 import { getFacts, hasAnyFacts } from '@/lib/database/services/fact-service';
 import { deleteSetting, getSetting, setSetting } from '@/lib/database/services/setting-service';
 import {
@@ -689,8 +690,10 @@ export async function stepDiff(
 
   const { serverArticleIds, articleToTopicTexts, personaMeta, freeTopicTexts } =
     result;
-  const localIds = await getLocalSuggestionServerIds();
-  const localIdSet = new Set(localIds);
+  // A followed story's members count as held too: the server can answer a followed search further
+  // back than the local 48h prune, and a member already taken into its story is not fetched again.
+  const [localIds, memberIds] = await Promise.all([getLocalSuggestionServerIds(), listActiveMemberLedgerIds()]);
+  const localIdSet = new Set([...localIds, ...memberIds]);
   const missingIds = serverArticleIds.filter((id) => !localIdSet.has(id));
   ctx.log(`${missingIds.length} missing ids to hydrate`);
 

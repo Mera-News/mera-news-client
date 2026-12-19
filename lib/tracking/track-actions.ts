@@ -25,12 +25,15 @@ import {
   type UnstampedLabelRow,
   listTrackedMemberArticleIds,
   removeMemberSnapshot,
+  pruneStoryToKeep,
+  getActiveStoryIdsToPrune,
   type TrackedStoryMemberSnapshot,
 } from '../database/services/tracked-story-service';
 import { createTopics, retire } from '../database/services/topic-service';
 import { getSuggestionByArticleId } from '../database/services/article-suggestion-reads';
 import {
   keepArticleForTrackedStory,
+  listSavedArticleIds,
   releaseTrackedStoryRetention,
 } from '../database/services/saved-article-suggestion-service';
 import { getSetting, setSetting } from '../database/services/setting-service';
@@ -49,6 +52,7 @@ import type { ForYouSuggestion } from '../stores/for-you-store';
 import logger from '../logger';
 import { command } from '../sync/command';
 import { followSearchText } from './follow-search-text';
+import { isStoryKeepFor, type StoryKeepFor } from './story-keep';
 
 /** Seed weight for a topic minted from "Track story" — high enough to retrieve
  *  strongly (see retrieval-profile), below a hand-pinned 1.0. */
@@ -363,6 +367,52 @@ async function deleteTrackedStoryByIdLocal(id: string): Promise<boolean> {
 }
 
 export const deleteTrackedStoryById = command('deleteTrackedStoryById', deleteTrackedStoryByIdLocal);
+
+/** Prune one story to its keep window, then release the retention of each article that went,
+ *  one at a time and only after the snapshot write landed (a release reads the snapshots, and
+ *  declines an article a bookmark or a live fact check still holds). Null when the write failed. */
+async function pruneAndRelease(id: string, exempt: ReadonlySet<string>, keepFor?: StoryKeepFor): Promise<number | null> {
+  const removed = await pruneStoryToKeep(id, exempt, { keepFor });
+  if (removed === null) return null;
+  for (const articleId of removed) await releaseTrackedStoryRetention(articleId);
+  return removed.length;
+}
+
+/**
+ * Set how long a followed story keeps its articles. A shorter window drops the older articles at
+ * once (the reader's bookmarks stay). False when the write failed. Never throws.
+ */
+async function setStoryKeepForLocal(id: string, keepFor: StoryKeepFor): Promise<boolean> {
+  if (!id || !isStoryKeepFor(keepFor)) return false;
+  try {
+    return (await pruneAndRelease(id, await listSavedArticleIds(), keepFor)) !== null;
+  } catch (err) {
+    logger.warn('[track-actions] keep setting failed', { id, error: String(err) });
+    return false;
+  }
+}
+
+export const setStoryKeepFor = command('setStoryKeepFor', setStoryKeepForLocal);
+
+/**
+ * The daily prune: every active story that keeps less than everything drops the articles past its
+ * window. Skipped on a paired phone (the pod prunes, and the snapshot carries the result). Returns
+ * how many snapshots went. Never throws.
+ */
+export async function pruneAllStoriesByKeep(): Promise<number> {
+  try {
+    if (platform('lib/tracking/track-actions').podCommand) return 0;
+    const ids = await getActiveStoryIdsToPrune();
+    if (ids.length === 0) return 0;
+    const exempt = await listSavedArticleIds();
+    let count = 0;
+    for (const id of ids) count += (await pruneAndRelease(id, exempt)) ?? 0;
+    return count;
+  } catch (err) {
+    logger.warn('[track-actions] keep prune failed', { error: String(err) });
+    return 0;
+  }
+}
 
 /** Is the story described by `subject` already followed (active only)? */
 export async function isSubjectTracked(subject: FeedbackSubject): Promise<boolean> {

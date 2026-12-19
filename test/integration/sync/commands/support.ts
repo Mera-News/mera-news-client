@@ -119,6 +119,7 @@ export const CALLS: Record<string, (c: Ctx) => unknown[]> = {
   trackStoryWithProposal: () => [subject(freshId('track')), { label: 'Tennis', searchText: 'tennis rankings' }],
   deleteTrackedStoryById: (c) => [c.storyId],
   disownStoryMember: (c) => [c.storyId, c.suggestion.articleId],
+  setStoryKeepFor: (c) => [c.storyId, '1w'],
   saveSuggestion: (c) => [c.suggestion],
   saveStandaloneArticle: () => [standalone(freshId('standalone'))],
   moveSavedToList: (c) => [c.suggestion._id, 'archive'],

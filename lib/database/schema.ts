@@ -1,7 +1,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 60,
+  version: 61,
   tables: [
     // ── On-Device Domain ──────────────────────────────────────────
 
@@ -536,6 +536,12 @@ export default appSchema({
         // ── Label language (schema v60) ────────────────────────────────
         // The language `llm_headline` is written in. Null on older rows.
         { name: 'label_language', type: 'string', isOptional: true },
+        // ── Keep setting and check gaps (schema v61) ───────────────────
+        // keep_for: '2d' | '1w' | '1m' | 'always'; NULL reads as 'always'
+        // (lib/tracking/story-keep.ts). check_gaps_json: [{fromMs, toMs}]
+        // stretches the device could not check the story.
+        { name: 'keep_for', type: 'string', isOptional: true },
+        { name: 'check_gaps_json', type: 'string', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
       ],

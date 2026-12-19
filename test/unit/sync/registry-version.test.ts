@@ -16,6 +16,7 @@ const PINNED: Record<number, string> = {
   2: '2e2fa9f2017bb8e1',
   3: '099b442f530aab1d',
   4: '843009fad41d8c1d',
+  5: 'e8b8fa317e8a91c2',
 };
 
 it('pins the names of the current version', () => {

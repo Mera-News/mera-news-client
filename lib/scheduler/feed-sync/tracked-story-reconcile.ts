@@ -191,6 +191,8 @@ async function rebuildOrphanedFollows(): Promise<void> {
         // A followed topic's text is the English search query.
         labelLanguage: 'en',
         initialSnapshot: null,
+        // A rebuilt follow was the reader's before; never shrink what it keeps.
+        keepFor: 'always',
       });
       rebuilt++;
     }

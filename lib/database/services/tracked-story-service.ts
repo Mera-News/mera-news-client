@@ -13,6 +13,14 @@ import type { TrackedStoryMemberSnapshot } from '../models/TrackedStory';
 import logger from '../../logger';
 import { foldKeysOf } from '../../tracking/story-fold-key';
 import { recordMark } from '../../sync/marks';
+import {
+  DEFAULT_KEEP_FOR,
+  gapsAfterCheck,
+  keepCutoffMs,
+  planStoryPrune,
+  readKeepFor,
+  type StoryKeepFor,
+} from '../../tracking/story-keep';
 
 export type { TrackedStoryMemberSnapshot } from '../models/TrackedStory';
 
@@ -69,6 +77,8 @@ export interface TrackStoryInput {
   labelLanguage?: string | null;
   /** Snapshot of the originating article, seeded into member_snapshots_json. */
   initialSnapshot?: TrackedStoryMemberSnapshot | null;
+  /** How long the story keeps its articles. Defaults to {@link DEFAULT_KEEP_FOR}. */
+  keepFor?: StoryKeepFor;
 }
 
 export interface ApplyUpdatesInput {
@@ -169,6 +179,7 @@ export async function trackStory(input: TrackStoryInput): Promise<TrackedStoryMo
       m.topicId = topicId;
       m.topicText = topicText;
       m.memberSnapshots = initialSnapshot;
+      m.keepFor = input.keepFor ?? DEFAULT_KEEP_FOR;
     });
   });
   return created;
@@ -225,6 +236,15 @@ export async function listTrackedMemberArticleIds(): Promise<Set<string>> {
     // held" and let the sweep destroy rows a followed story still needs.
     throw err;
   }
+}
+
+/** Every id in an active story's member ledger: articles the device already took into a story,
+ *  even after their suggestion row was pruned. Feed sync treats them as held. */
+export async function listActiveMemberLedgerIds(): Promise<Set<string>> {
+  const rows = await collection.query(Q.where('status', 'active')).fetch();
+  const ids = new Set<string>();
+  for (const r of rows) for (const id of r.memberArticleIds ?? []) ids.add(id);
+  return ids;
 }
 
 /**
@@ -791,16 +811,73 @@ export async function bindTrackedTopic(
   }
 }
 
-/** Stamp a story as just-checked by the reconcile. Never throws. */
+/** Stamp a story as just-checked by the reconcile. When the previous check is older than the
+ *  server's lookback, the stretch in between is recorded as a gap first. Never throws. */
 export async function stampChecked(id: string): Promise<void> {
   try {
     const record = await collection.find(id);
     await database.write(async () => {
       await record.update((m) => {
-        m.lastCheckedAt = new Date();
+        const now = Date.now();
+        const prev = m.lastCheckedAt instanceof Date ? m.lastCheckedAt.getTime() : null;
+        const gaps = m.checkGaps ?? [];
+        const next = gapsAfterCheck(gaps, prev, now);
+        if (next !== gaps) m.checkGaps = next;
+        m.lastCheckedAt = new Date(now);
       });
     });
   } catch (err) {
     logger.warn('[tracked-story] stampChecked failed', { id, error: String(err) });
+  }
+}
+
+/** Active stories that keep less than everything: the daily prune's work list. */
+export async function getActiveStoryIdsToPrune(): Promise<string[]> {
+  const rows = await collection.query(Q.where('status', 'active')).fetch();
+  return rows.filter((r) => readKeepFor(r.keepFor) !== 'always').map((r) => r.id);
+}
+
+/**
+ * Drop a story's snapshots older than its keep window (see `planStoryPrune`), keeping every member
+ * id. With `keepFor` the setting is written in the same write first. Writes nothing when nothing
+ * changes. Returns the article ids whose snapshots went, or null when the write failed (the caller
+ * then releases nothing). Never throws.
+ */
+export async function pruneStoryToKeep(
+  id: string,
+  exemptIds: ReadonlySet<string>,
+  opts: { keepFor?: StoryKeepFor } = {},
+): Promise<string[] | null> {
+  try {
+    const record = (await collection.query(Q.where('id', id)).fetch()).find((r) => r.id === id);
+    if (!record) return [];
+    let removed: string[] = [];
+    // Plan INSIDE the writer, so a reconcile queued before it cannot put back what it drops.
+    await database.write(async () => {
+      const setting = opts.keepFor && opts.keepFor !== record.keepFor ? opts.keepFor : null;
+      const cutoff = keepCutoffMs(setting ?? readKeepFor(record.keepFor), Date.now());
+      const plan =
+        cutoff == null
+          ? null
+          : planStoryPrune(
+              { snapshots: record.memberSnapshots ?? [], unseenCount: record.unseenCount ?? 0, gaps: record.checkGaps ?? [] },
+              cutoff,
+              exemptIds,
+            );
+      if (!setting && !plan) return;
+      await record.update((m) => {
+        if (setting) m.keepFor = setting;
+        if (plan) {
+          m.memberSnapshots = plan.snapshots;
+          m.unseenCount = plan.unseenCount;
+          m.checkGaps = plan.gaps;
+        }
+      });
+      removed = plan?.removedIds ?? [];
+    });
+    return removed;
+  } catch (err) {
+    logger.warn('[tracked-story] pruneStoryToKeep failed', { id, error: String(err) });
+    return null;
   }
 }

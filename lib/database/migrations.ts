@@ -1634,5 +1634,20 @@ export default schemaMigrations({
         }),
       ],
     },
+    {
+      // tracked_stories.keep_for (how long a follow keeps its articles) and check_gaps_json (the
+      // stretches the device could not check it). Optional; no data step: NULL keep_for reads as
+      // 'always', so no reader's existing story is pruned. Roll-forward only; addColumns.
+      toVersion: 61,
+      steps: [
+        addColumns({
+          table: 'tracked_stories',
+          columns: [
+            { name: 'keep_for', type: 'string', isOptional: true },
+            { name: 'check_gaps_json', type: 'string', isOptional: true },
+          ],
+        }),
+      ],
+    },
   ],
 });
