@@ -10,6 +10,15 @@ describe('followSearchText', () => {
     ['Ukraine war update', 'Ukraine war'],
     ['newsroom layoffs', 'newsroom layoffs'],
     ['Bhopal', 'Bhopal'],
+    ['Amsterdam-Zuid nieuws', 'Amsterdam-Zuid'],
+    ['Niedersachsen Nachrichten', 'Niedersachsen'],
+    ['मुंबई दादर न्यूज़', 'मुंबई दादर'],
+    ['पुणे खबर', 'पुणे'],
+    // The nukta letter as one code point (U+095B) or as two.
+    ['दिल्ली न्यू\u095B', 'दिल्ली'],
+    ['दिल्ली न्यूज\u093C', 'दिल्ली'],
+    ['القاهرة أخبار', 'القاهرة'],
+    ['東京 渋谷 ニュース', '東京 渋谷'],
   ])('%s searches as %s', (input, expected) => {
     expect(followSearchText(input)).toBe(expected);
   });

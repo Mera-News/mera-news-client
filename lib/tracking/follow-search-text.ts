@@ -3,26 +3,36 @@
 
 // shortcut: English plus the one-word "news" of a few common languages; grow the list when another
 // language's filler shows up in follows.
-const FILLER = new Set([
-  'news',
-  'latest',
-  'update',
-  'updates',
-  'breaking',
-  'headlines',
-  'nieuws',
-  'nachrichten',
-  'noticias',
-  'notícias',
-  'notizie',
-  'nouvelles',
-  'actualités',
-  'wiadomości',
-  'haberleri',
-  'समाचार',
-]);
+const FILLER = new Set(
+  [
+    'news',
+    'latest',
+    'update',
+    'updates',
+    'breaking',
+    'headlines',
+    'nieuws',
+    'nachrichten',
+    'noticias',
+    'notícias',
+    'notizie',
+    'nouvelles',
+    'actualités',
+    'wiadomości',
+    'haberleri',
+    'समाचार',
+    'न्यूज़',
+    'न्यूज',
+    'खबर',
+    'ख़बर',
+    'खबरें',
+    'ख़बरें',
+    'أخبار',
+    'ニュース',
+  ].map((w) => w.normalize('NFC')),
+);
 
-const isFiller = (word: string): boolean => FILLER.has(word.toLowerCase().replace(/^[\p{P}]+|[\p{P}]+$/gu, ''));
+const isFiller = (word: string): boolean => FILLER.has(word.normalize('NFC').toLowerCase().replace(/^[\p{P}]+|[\p{P}]+$/gu, ''));
 
 /** The search text with standalone filler words dropped; the text itself when nothing else is left. */
 export function followSearchText(text: string): string {
