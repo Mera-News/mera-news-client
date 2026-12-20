@@ -394,6 +394,10 @@ async function deleteSavedSuggestionLocal(serverId: string): Promise<boolean> {
         r.articleUrl = row.articleUrl;
         r.imageUrl = row.imageUrl;
         r.matchedTopicTextsJson = row.matchedTopicTextsJson;
+        r.author = row.author;
+        r.topicPath = row.topicPath;
+        r.kind = row.kind;
+        r.imageCredit = row.imageCredit;
         r.origin = survivor;
         r.createdAt = row.createdAt;
         r.firstPubDate = row.firstPubDate;

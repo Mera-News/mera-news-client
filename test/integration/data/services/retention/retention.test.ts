@@ -422,7 +422,8 @@ describe('un-saving (deleteSavedSuggestion)', () => {
 
   it('moves a suggestion-keyed save to an article-keyed retention row, snapshot and saved_at intact', async () => {
     useFakeClock(T0);
-    const s = { ...(await landSuggestion(freshId())), _id: freshId('sugg') };
+    const meta = { creator: 'Staff Writer', topic_path: '/Finance', content_kind: 'video', image_credit: '© Sample Photo Desk' };
+    const s = { ...(await landSuggestion(freshId(), meta)), _id: freshId('sugg') };
     await saveSuggestion(s);
     const savedAt = (await savedRow(s._id))!.savedAt;
     jest.setSystemTime(T0 + 10 * MIN);
@@ -442,6 +443,10 @@ describe('un-saving (deleteSavedSuggestion)', () => {
       article_url: s.article_url,
       publication_name: s.publication_name,
       clusters: s.clusters,
+      author: 'Staff Writer',
+      topicPath: '/Finance',
+      kind: 'video',
+      imageCredit: '© Sample Photo Desk',
     });
   });
 

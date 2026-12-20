@@ -671,7 +671,6 @@ const ARTICLE_HYDRATION_FIELDS = `
         maxClusterSize
 `;
 
-// The same page with the publication's reading score; a server without it rejects the whole request (see readingScoreUnsupported).
 // The scored page with the card metadata; a server or pod without it rejects the whole request (see articleMetaUnsupported).
 const GET_ARTICLES_FOR_TOPICS_BY_IDS_BYLINED = gql`
   query GetArticlesForTopicsByIdsBylined($articleIds: [ID!]!) {
@@ -689,6 +688,7 @@ const GET_ARTICLES_FOR_TOPICS_BY_IDS_BYLINED = gql`
   }
 `;
 
+// The same page with the publication's reading score; a server without it rejects the whole request (see readingScoreUnsupported).
 const GET_ARTICLES_FOR_TOPICS_BY_IDS_SCORED = gql`
   query GetArticlesForTopicsByIdsScored($articleIds: [ID!]!) {
     articlesForTopicsByIds(articleIds: $articleIds) {
