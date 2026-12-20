@@ -435,7 +435,8 @@ export function reconcileGeoPlan(
 ): GeoOp[] {
   const ops: GeoOp[] = [];
   for (const candidate of collapseByCountry(candidates)) {
-    if (removed.has(placeKey(candidate.countryCode, null))) continue;
+    // Older builds keyed a removal by city too ("GB|london"): any key of the country blocks it.
+    if ([...removed].some((k) => k.startsWith(placeKey(candidate.countryCode, null)))) continue;
     // A candidate meets every row of its country, an older city row included.
     const held = existing.some((r) => (r.countryCode ?? '').toUpperCase() === candidate.countryCode);
     if (!held) ops.push({ kind: 'add', candidate });

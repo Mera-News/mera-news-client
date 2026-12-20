@@ -10,7 +10,7 @@ import type { LocationProvenance, LocationRole } from '../models/Location';
 import { command } from '../../sync/command';
 import { placeKey } from '../../news-harness/persona-management/geo-derivation';
 import { getSetting, setSetting } from './setting-service';
-import { PLACE_ROLE, PLACE_WEIGHT } from '@/lib/algorithms/place-order';
+import { PLACE_ROLE, PLACE_WEIGHT, isOwnCountryRow } from '@/lib/algorithms/place-order';
 import { ownCountry } from '../../news-harness/persona-management/fact-places';
 
 const locationsCollection = database.get<LocationModel>('locations');
@@ -27,21 +27,31 @@ export interface UpsertLocationInput {
  * Creates a country row, or refreshes the row that already holds the country
  * (a city-less row first, else an older city row). New rows store no city or
  * region and the neutral role. A derived upsert never links a reader's own row
- * to a fact: Clear profile deletes linked rows. Returns the created-or-updated record.
+ * to a fact: Clear profile deletes linked rows. A reader's add turns the row it
+ * lands on into their own country row (provenance user, no city or region). Returns the created-or-updated record.
  */
 export async function upsertLocation(input: UpsertLocationInput): Promise<LocationModel> {
   const candidates = await locationsCollection
     .query(Q.where('country_code', input.countryCode), Q.sortBy('created_at', Q.asc))
     .fetch();
-  const existing = candidates.find((l) => !l.city) ?? candidates[0];
+  const byUser = input.provenance === 'user';
+  const existing =
+    (byUser ? candidates.find(isOwnCountryRow) : undefined) ?? candidates.find((l) => !l.city) ?? candidates[0];
 
   return database.write(async () => {
     const now = new Date();
     if (existing) {
-      const keepUserRow = existing.provenance === 'user' && input.provenance !== 'user';
+      const keepUserRow = existing.provenance === 'user' && !byUser;
       await existing.update((l) => {
         if (input.validUntil !== undefined) l.validUntil = input.validUntil ?? null;
         if (input.sourceFactId !== undefined && !keepUserRow) l.sourceFactId = input.sourceFactId ?? null;
+        if (byUser) {
+          // The reader gave this country: the row becomes their own country row.
+          l.provenance = 'user';
+          l.role = PLACE_ROLE;
+          l.city = null;
+          l.region = null;
+        }
         l.updatedAt = now;
       });
       return existing;
@@ -74,13 +84,20 @@ export async function getRemovedPlaceKeys(): Promise<Set<string>> {
   }
 }
 
-/** Remember (`removed`) or forget a place by city and country. */
+/** Remember (`removed`) a place by city and country, or forget every key of its country. */
 export async function setPlaceRemoved(countryCode: string, city: string | null, removed: boolean): Promise<void> {
   const keys = await getRemovedPlaceKeys();
   const key = placeKey(countryCode, city);
-  if (keys.has(key) === removed) return;
-  if (removed) keys.add(key);
-  else keys.delete(key);
+  if (removed) {
+    if (keys.has(key)) return;
+    keys.add(key);
+  } else {
+    // Older builds also stored city keys ("GB|london"); each one blocks the country.
+    const country = placeKey(countryCode, null);
+    const gone = [...keys].filter((k) => k.startsWith(country));
+    if (gone.length === 0) return;
+    for (const k of gone) keys.delete(k);
+  }
   await setSetting(REMOVED_PLACES_KEY, JSON.stringify([...keys]));
 }
 

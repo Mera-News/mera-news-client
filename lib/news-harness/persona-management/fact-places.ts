@@ -21,6 +21,7 @@ import countries from 'i18n-iso-countries';
 import enCountryNames from 'i18n-iso-countries/langs/en.json';
 import type { Bloc } from '../../mera-harness/core/types';
 import { getCountryName } from '../../algorithms/country-utils';
+import { isOwnCountryRow } from '../../algorithms/place-order';
 import { resolveCountryCode } from './persona-migration';
 import { CANONICAL_LOCATION_KEY } from '../../mera-harness/core/combined-fact';
 
@@ -438,6 +439,7 @@ export interface OwnCountryPlace {
   readonly countryCode: string;
   readonly city?: string | null;
   readonly provenance?: string | null;
+  readonly role?: string | null;
   readonly sourceFactId?: string | null;
 }
 
@@ -447,12 +449,22 @@ function isResidenceFact(f: OwnCountryFact): boolean {
   return f.questionnaireAttribute === CANONICAL_LOCATION_KEY || LIVES_IN_RE.test(f.statement ?? '');
 }
 
+/** The country a statement names, by the geo sweep's text rules (no model).
+ *  shortcut: country names only ("Lives in Berlin, Germany"); a bare city needs the cloud sweep. */
+function countryInStatement(fact: OwnCountryFact): string | null {
+  // Lazy: geo-derivation imports this module.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { deriveCountriesFromFacts } = require('./geo-derivation') as typeof import('./geo-derivation');
+  return deriveCountriesFromFacts([{ id: fact.id, statement: fact.statement ?? '' }]).resolved[0]?.countryCode ?? null;
+}
+
 const timeOf = (f: OwnCountryFact): number => (f.createdAt == null ? 0 : new Date(f.createdAt).getTime() || 0);
 
 /**
  * The reader's own country (alpha-2), or null. There is no marked home: the
  * newest residence fact decides (its first country place, else the place row it
- * made), else the onboarding country (a city-less row the reader typed).
+ * made, else the country its statement names), else the onboarding country (a
+ * city-less row the reader typed, `isOwnCountryRow`).
  */
 export function ownCountry(facts: readonly OwnCountryFact[], places: readonly OwnCountryPlace[]): string | null {
   const residence = facts.filter(isResidenceFact).sort((a, b) => timeOf(b) - timeOf(a));
@@ -464,8 +476,12 @@ export function ownCountry(facts: readonly OwnCountryFact[], places: readonly Ow
     }
     const row = places.find((l) => l.sourceFactId === fact.id && l.countryCode);
     if (row) return row.countryCode.toUpperCase();
+    // On-device or with Mera AI off a fact gets no places, and a country another
+    // row already holds gets no row of its own: read the statement itself.
+    const parsed = countryInStatement(fact);
+    if (parsed) return parsed;
   }
-  const typed = places.find((l) => l.provenance === 'user' && !l.city && l.countryCode);
+  const typed = places.find((l) => isOwnCountryRow(l) && l.countryCode);
   return typed ? typed.countryCode.toUpperCase() : null;
 }
 

@@ -90,6 +90,12 @@ describe('location rule', () => {
     expect(caught(row(['water'], { titleEn: 'Madhya Pradesh dams are low' }))).toBe(false);
   });
 
+  it('a fact swept to its country no longer exempts a title naming only a city or region in it', () => {
+    const swept = ctx({ factPlacesById: new Map([['water', ['IN']]]) });
+    expect(caught(row(['water'], { titleEn: 'Bhopal water crisis' }), swept)).toBe(true);
+    expect(caught(row(['water'], { titleEn: 'Bhopal water crisis in India' }), swept)).toBe(false);
+  });
+
   it('exempts a title naming the bloc that holds a fact country (an EU story for an NL fact)', () => {
     const nl = ctx({ factPlacesById: new Map([['dutch', ['NL']]]), readerCountries: new Set(['NL']) });
     expect(caught(row(['dutch'], { countryCode: 'CHN', titleEn: 'EU expands AI Act' }), nl)).toBe(false);

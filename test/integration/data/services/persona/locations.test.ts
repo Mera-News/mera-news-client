@@ -6,7 +6,10 @@ import {
   setLocationWeightLogged,
 } from '@/lib/database/services/location-persona-actions';
 import database from '@/lib/database';
-import { getAll, observeAll, setRole, upsertLocation } from '@/lib/database/services/location-service';
+import { getAll, getRemovedPlaceKeys, observeAll, setRole, upsertLocation } from '@/lib/database/services/location-service';
+import { setSetting } from '@/lib/database/services/setting-service';
+import { isCountryRow } from '@/lib/onboarding-data/progress';
+import { seedOlderPlace } from '@/test/helpers/older-place';
 import { revertChange } from '@/lib/database/services/persona-change-log-service';
 import {
   MIN,
@@ -147,7 +150,31 @@ describe('location-persona-actions', () => {
     const { updated } = await addUserLocation({ countryCode: 'NL' });
 
     expect(updated).toBe(true);
-    expect((await rowById('locations', derived.id)).sourceFactId).toBeNull();
+    expect(await rowById('locations', derived.id)).toMatchObject({ sourceFactId: null, provenance: 'user', role: 'place' });
+    expect(isCountryRow((await getAll())[0])).toBe(true);
+  });
+
+  it('a hand-add over an older city row or family row makes it the reader\'s country row', async () => {
+    const city = await seedOlderPlace({ countryCode: 'IN', city: 'Bhopal', region: 'Madhya Pradesh', role: 'home', provenance: 'llm' });
+    const family = await seedOlderPlace({ countryCode: 'ES', city: null, role: 'family' });
+
+    await addUserLocation({ countryCode: 'IN' });
+    await addUserLocation({ countryCode: 'ES' });
+
+    expect(await rowById('locations', city.id)).toMatchObject({ city: null, region: null, provenance: 'user', role: 'place' });
+    expect(await rowById('locations', family.id)).toMatchObject({ provenance: 'user', role: 'place' });
+    expect((await getAll()).filter(isCountryRow).map((l) => l.countryCode)).toEqual(['IN', 'ES']);
+  });
+
+  it('a removal is kept by country, an older city row included, and a hand-add forgets every key of it', async () => {
+    const row = await seedPlace('GB', 'London', 'work');
+    await setSetting('removed_places', JSON.stringify(['GB|manchester']));
+
+    await deleteUserLocation({ id: row.id, city: 'London', countryCode: 'GB' });
+    expect([...(await getRemovedPlaceKeys())].sort()).toEqual(['GB|', 'GB|manchester']);
+
+    await addUserLocation({ countryCode: 'GB' });
+    expect([...(await getRemovedPlaceKeys())]).toEqual([]);
   });
 
   it('deleteUserLocation removes the place for good and appends an audit-only delete_location row', async () => {

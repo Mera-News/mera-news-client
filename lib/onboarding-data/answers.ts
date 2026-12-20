@@ -12,7 +12,7 @@ import { commitFactChoices, type FactChoiceCommit } from '@/lib/chat-tools/fact-
 import type { FeedbackSubject } from '@/lib/tracking/feedback-subject';
 import { addUserLocation, deleteUserLocation } from '@/lib/database/services/location-persona-actions';
 import { deleteFact, getFacts } from '@/lib/database/services/fact-service';
-import { getAll as getAllLocations } from '@/lib/database/services/location-service';
+import { getAll as getAllLocations, setPlaceRemoved } from '@/lib/database/services/location-service';
 import logger from '@/lib/logger';
 import { CANONICAL_LOCATION_KEY } from '@/lib/mera-harness/core/combined-fact';
 import { isRelationalStatement } from '@/lib/mera-harness/core/fact-subject';
@@ -37,7 +37,11 @@ export async function saveOnboardingCountry(alpha2: string): Promise<void> {
     const code = alpha2.trim().toUpperCase();
     const rows = (await getAllLocations()).filter(isCountryRow);
     if (!(rows.length === 1 && rows[0].countryCode.toUpperCase() === code)) {
-        for (const row of rows) await deleteUserLocation(row);
+        for (const row of rows) {
+            await deleteUserLocation(row);
+            // A corrected answer is not a removed place: facts may still bring that country back.
+            await setPlaceRemoved(row.countryCode, null, false);
+        }
         await addUserLocation({ countryCode: code });
     }
     // A place alone drives a sync: the country's headlines start downloading and being read now.

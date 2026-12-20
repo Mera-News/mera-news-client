@@ -19,13 +19,15 @@ import { observeActive as observeActivePrefs } from '@/lib/database/services/pub
 import { groupPrefRowsByPublication } from '@/lib/database/services/publisher-source-names';
 import { deleteSetting, getSetting, setSetting } from '@/lib/database/services/setting-service';
 import { homeStatement } from '@/lib/home-statement';
+import { isOwnCountryRow } from '@/lib/algorithms/place-order';
+import { ownCountry, type OwnCountryFact } from '@/lib/news-harness/persona-management/fact-places';
 import { CANONICAL_LOCATION_KEY } from '@/lib/mera-harness/core/combined-fact';
 import { observeActive as observeActiveStories } from '@/lib/database/services/tracked-story-service';
 
 export const ONBOARDING_STEP_SETTING_KEY = 'onboarding_step';
 
 export interface OnboardingCounts {
-    /** Alpha-2 of the reader's home country, null before step 1. */
+    /** Alpha-2 of the reader's own country (`ownCountry`), null before step 1. */
     readonly country: string | null;
     readonly follows: number;
     /** The facts the fact pages added: every fact but the country step's own (it counts as `country`). */
@@ -48,18 +50,13 @@ export async function clearOnboardingStep(): Promise<void> {
     await deleteSetting(ONBOARDING_STEP_SETTING_KEY);
 }
 
-/** The country step's own row: no city, typed by the reader. */
-export function isCountryRow(l: Pick<LocationModel, 'city' | 'provenance'>): boolean {
-    return !l.city && l.provenance === 'user';
+/** The country step's own row: no city, typed by the reader, never an older family or travel row. */
+export function isCountryRow(l: Pick<LocationModel, 'city' | 'provenance' | 'role'>): boolean {
+    return isOwnCountryRow(l);
 }
 
-/** The country the reader gave in onboarding: the first country step row. */
-type LocationLike = Pick<LocationModel, 'city' | 'provenance' | 'countryCode'>;
-
-export function homeCountryOf(locations: readonly LocationLike[]): string | null {
-    const home = locations.find(isCountryRow);
-    return home ? home.countryCode.toUpperCase() : null;
-}
+type LocationLike = Pick<LocationModel, 'city' | 'provenance' | 'role' | 'countryCode' | 'sourceFactId'>;
+type FactLike = OwnCountryFact & { statement: string; questionnaireAttribute?: string | null };
 
 /** Named publications marked preferred, one group per publication. */
 export function preferredSourceGroups(prefs: readonly PublicationPreferenceModel[]) {
@@ -81,12 +78,13 @@ export function isCountryStepFact(
 }
 
 export function countsOf(
-    facts: readonly { statement: string; questionnaireAttribute?: string | null }[],
+    facts: readonly FactLike[],
     stories: readonly unknown[],
     locations: readonly LocationLike[],
     prefs: readonly PublicationPreferenceModel[],
 ): OnboardingCounts {
-    const country = homeCountryOf(locations);
+    // The reader's own country: the newest residence fact's, else the country step's row.
+    const country = ownCountry(facts, locations);
     return {
         country,
         follows: stories.length,

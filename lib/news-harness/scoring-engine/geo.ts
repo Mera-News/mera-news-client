@@ -108,7 +108,8 @@ export function resolveGeoMatch(
   //     the article isn't about any city the user actually follows.
   let wrongLocationFlag: 0 | 1 = 0;
   if (anchoredLocationIds.size > 0 && bestAlignment !== 'CITY') {
-    const anchored = locations.filter((l) => anchoredLocationIds.has(l.id));
+    // A place with no city (every live place: places are countries) names no sibling city.
+    const anchored = locations.filter((l) => anchoredLocationIds.has(l.id) && !!l.city);
     for (const L of anchored) {
       const articleNamesLCity = tags.some((t) => cityEq(t.city, L.city));
       if (articleNamesLCity) continue; // article is about L's city → fine

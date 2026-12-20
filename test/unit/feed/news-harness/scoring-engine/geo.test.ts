@@ -64,6 +64,13 @@ describe('resolveGeoMatch — alignment tiers', () => {
 describe('resolveGeoMatch — wrong-location', () => {
   const anchoredChhindwara = new Set(['loc-chhindwara']);
 
+  it('a country place (no city) anchors no wrong-location, even for the anchored topic\'s own city', () => {
+    const india: PersonaLocationSnapshot = { id: 'loc-in', countryCode: 'IN' };
+    const r = resolveGeoMatch([tag({ city: 'bhopal', countryCode: 'IN' })], [india], cfg, new Set(['loc-in']));
+    expect(r.alignment).toBe('COUNTRY');
+    expect(r.wrongLocationFlag).toBe(0);
+  });
+
   it('Dindori vs Chhindwara: sibling city in same region → wrong-location fires', () => {
     const r = resolveGeoMatch(
       [tag({ city: 'dindori', region: 'madhya pradesh', countryCode: 'IN' })],

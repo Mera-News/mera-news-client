@@ -32,6 +32,30 @@ describe('ownCountry', () => {
     expect(ownCountry([fact('f', 'Follows cricket')], rows)).toBe('NL');
     expect(ownCountry([], rows.slice(0, 2))).toBeNull();
   });
+
+  it('never takes an older family, work, travel or interest row for the onboarding country', () => {
+    const rows = [
+      { countryCode: 'IN', provenance: 'user', city: null, role: 'family' },
+      { countryCode: 'ES', provenance: 'user', city: null, role: 'interest' },
+      { countryCode: 'NL', provenance: 'user', city: null, role: 'place' },
+    ];
+    expect(ownCountry([], rows)).toBe('NL');
+    expect(ownCountry([], rows.slice(0, 2))).toBeNull();
+    expect(ownCountry([], [{ countryCode: 'de', provenance: 'user', city: null, role: 'home' }])).toBe('DE');
+  });
+
+  it('reads the newest residence statement itself when it has no places and no row of its own', () => {
+    const facts = [
+      fact('old', 'Lives in India', { metadata: { places: ['IN'] }, createdAt: '2026-01-01T00:00:00Z' }),
+      fact('new', 'Lives in Berlin, Germany', { createdAt: '2026-06-01T00:00:00Z' }),
+    ];
+    const rows = [
+      { countryCode: 'NL', provenance: 'user', city: null, role: 'place' },
+      { countryCode: 'DE', provenance: 'llm', city: null, role: 'place', sourceFactId: 'parents' },
+    ];
+    expect(ownCountry(facts, rows)).toBe('DE');
+    expect(ownCountry([facts[1]], rows.slice(0, 1))).toBe('DE');
+  });
 });
 
 describe('ownCountryFirst', () => {

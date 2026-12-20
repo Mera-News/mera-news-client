@@ -179,6 +179,15 @@ describe('the deterministic pass and the location write', () => {
     expect(await locations()).toEqual([]);
   });
 
+  it('a removal an older build stored under a city key still keeps its country out', async () => {
+    await setSetting('removed_places', JSON.stringify(['NL|amsterdam']));
+    await facts('I live in Amsterdam, Netherlands');
+
+    await sweep();
+
+    expect(await locations()).toEqual([]);
+  });
+
   it('leaves an older derived row and its stored weight alone, with no change-log row', async () => {
     await storedPlace({ countryCode: 'NL', city: 'Amsterdam', role: 'interest', provenance: 'migration' }, 0.4);
     await facts(AMSTERDAM);

@@ -7,6 +7,8 @@ import { commitFactCard, factCardPlan, readReplaceTarget } from '@/lib/chat-sess
 import { getFacts } from '@/lib/database/services/fact-service';
 import { runGeoDerivationSweep } from '@/lib/database/services/geo-derivation-service';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
+import { getAll as getAllLocations, getRemovedPlaceKeys } from '@/lib/database/services/location-service';
+import { seedOlderPlace } from '@/test/helpers/older-place';
 import database from '@/lib/database';
 import { useAppLanguageStore } from '@/lib/stores/app-language-store';
 import { CANONICAL_LOCATION_KEY } from '@/lib/mera-harness/core/combined-fact';
@@ -19,7 +21,7 @@ import {
   saveOnboardingFact,
   takeBackOnboardingFact,
 } from '@/lib/onboarding-data/answers';
-import { __resetOnboardingBackgroundForTests } from '@/lib/onboarding-data/background';
+import { __resetOnboardingBackgroundForTests, releaseCountryRow } from '@/lib/onboarding-data/background';
 import { isOnboardingDone, ONBOARDING_DONE_SETTING_KEY } from '@/lib/onboarding-data/done';
 import { observeOnboardingCounts, readOnboardingStep, writeOnboardingStep } from '@/lib/onboarding-data/progress';
 import { resetPickSlots } from '@/lib/onboarding-data/slots';
@@ -60,6 +62,40 @@ describe('country', () => {
     await saveOnboardingCountry('BE');
     await saveCountryFact(undefined, 'NL');
     expect(await statements()).toEqual(['Lives in Belgium']);
+  });
+
+  it('an older family or Sources row is never the country: it stays, and the country step and home fact skip it', async () => {
+    const family = await seedOlderPlace({ countryCode: 'IN', city: null, role: 'family' });
+    expect((await counts()).country).toBeNull();
+    await saveCountryFact();
+    expect(await statements()).toEqual([]);
+
+    await saveOnboardingCountry('NL');
+    await saveOnboardingCountry('BE');
+
+    expect((await counts()).country).toBe('BE');
+    expect((await getAllLocations()).map((l) => l.id)).toContain(family.id);
+    expect(await getRemovedPlaceKeys()).toEqual(new Set());
+  });
+
+  it('picking a country another writer already holds makes that row the country, and a repeat changes nothing', async () => {
+    const derived = await seedOlderPlace({ countryCode: 'IN', city: 'Bhopal', provenance: 'llm', role: 'home' });
+
+    await saveOnboardingCountry('IN');
+    await saveOnboardingCountry('IN');
+
+    expect((await counts()).country).toBe('IN');
+    expect((await getAllLocations()).map((l) => [l.id, l.city, l.provenance])).toEqual([[derived.id, null, 'user']]);
+  });
+
+  it('counts the residence fact\'s country after the country row was released for its older city row', async () => {
+    await saveOnboardingCountry('NL');
+    const { factId } = await saveOnboardingFact('Lives in Amsterdam', { attribute: CANONICAL_LOCATION_KEY, skillId: 'topics/residence' });
+    await seedOlderPlace({ countryCode: 'NL', city: 'Amsterdam', role: 'home', sourceFactId: factId });
+
+    expect(await releaseCountryRow()).toBe(1);
+
+    expect((await counts()).country).toBe('NL');
   });
 
   it('saveCountryFact does nothing with no country on file', async () => {

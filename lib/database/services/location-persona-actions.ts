@@ -73,7 +73,8 @@ async function deleteUserLocationLocal(location: {
   countryCode: string;
 }): Promise<void> {
   await locationService.deleteLocation(location.id);
-  await locationService.setPlaceRemoved(location.countryCode, location.city, true);
+  // Keyed by the country: the sweep derives countries only.
+  await locationService.setPlaceRemoved(location.countryCode, null, true);
   await changeLogService.append({
     actionType: ACTION_NAMES.DELETE_LOCATION,
     action: { targetId: location.id, city: location.city, countryCode: location.countryCode },
