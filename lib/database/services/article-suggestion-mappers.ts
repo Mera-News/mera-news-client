@@ -347,6 +347,10 @@ export function toForYouSuggestion(
     eventType: row.eventType,
     storyKey: row.storyKey ?? null,
     readingScore: typeof row.readingScore === 'number' ? row.readingScore : null,
+    author: row.author ?? null,
+    topicPath: row.topicPath ?? null,
+    kind: row.kind ?? null,
+    imageCredit: row.imageCredit ?? null,
     // Same parse shape as `buildStageCandidateInput` above, so story-grouping's
     // entity edge and the scorer see byte-identical entity lists.
     entities: parseJsonArray<string>(row.entitiesJson).filter(

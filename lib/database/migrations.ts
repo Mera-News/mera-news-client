@@ -1649,5 +1649,30 @@ export default schemaMigrations({
         }),
       ],
     },
+    {
+      // Card metadata (byline, topic path, content kind, image credit) on the feed rows and
+      // their saved copies. Optional; no data step: older rows keep NULL. Roll-forward only; addColumns.
+      toVersion: 62,
+      steps: [
+        addColumns({
+          table: 'article_suggestions',
+          columns: [
+            { name: 'author', type: 'string', isOptional: true },
+            { name: 'topic_path', type: 'string', isOptional: true },
+            { name: 'kind', type: 'string', isOptional: true },
+            { name: 'image_credit', type: 'string', isOptional: true },
+          ],
+        }),
+        addColumns({
+          table: 'saved_article_suggestions',
+          columns: [
+            { name: 'author', type: 'string', isOptional: true },
+            { name: 'topic_path', type: 'string', isOptional: true },
+            { name: 'kind', type: 'string', isOptional: true },
+            { name: 'image_credit', type: 'string', isOptional: true },
+          ],
+        }),
+      ],
+    },
   ],
 });

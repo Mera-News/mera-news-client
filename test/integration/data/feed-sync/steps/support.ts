@@ -195,8 +195,8 @@ export const ids = (n: number, prefix = 'a'): string[] =>
  * answers every name one request can arrive under, and recordings count them under today's name.
  */
 export const PERSONA_OP = /^GetArticleIdsForPersona(ForLanguage)?$/;
-export const TOPICS_OP = /^GetArticlesForTopicsByIds(Scored)?$/;
-const baseOp = (op: string): string => op.replace(/(Scored|ForLanguage)$/, '');
+export const TOPICS_OP = /^GetArticlesForTopicsByIds(Scored|Bylined)?$/;
+const baseOp = (op: string): string => op.replace(/(Scored|Bylined|ForLanguage)$/, '');
 
 export interface PersonaServe {
   /** topic text -> article ids it matched, in the order the server lists them */
@@ -278,7 +278,7 @@ export function serveHydrate(serve: HydrateServe = {}) {
   const stats: HydrateStats = { inFlight: 0, maxInFlight: 0, requests: [] };
   const build = serve.article ?? ((id: string) => art(id));
   const handler = (op: 'GetArticlesForTopicsByIds' | 'GetArticlesForStories') =>
-    graphql.query(new RegExp(`^${op}Scored$|^${op}$`), async ({ variables }) => {
+    graphql.query(new RegExp(`^${op}(Scored|Bylined)?$`), async ({ variables }) => {
       const requested = (variables.articleIds ?? []) as string[];
       stats.requests.push({ op, ids: requested });
       serve.timeline?.push(`${op}:${requested.length}`);

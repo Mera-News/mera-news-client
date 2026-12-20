@@ -287,6 +287,10 @@ export async function persistAndLinkV2Suggestions(
         r.stableClusterId = stableId;
         r.storyKey = a.story_key ?? null;
         r.readingScore = validScore(a.readingScore);
+        r.author = a.creator ?? null;
+        r.topicPath = a.topic_path ?? null;
+        r.kind = a.content_kind ?? null;
+        r.imageCredit = a.image_credit ?? null;
         r.headlineScope = scope;
         r.headlineCountryCode = scopeCountry;
         r.matchedTopicsJson = personaMeta ? buildMatchedTopicsJson(matched) : null;

@@ -87,6 +87,10 @@ describe('saveSuggestion', () => {
       userTopicIds: s.userTopicIds,
       createdAt: new Date(s.createdAt).toISOString(),
       firstPubDate: new Date(s.firstPubDate).toISOString(),
+      author: s.author ?? null,
+      topicPath: s.topicPath ?? null,
+      kind: s.kind ?? null,
+      imageCredit: s.imageCredit ?? null,
       // The saved table has no column for the persona-v3 sectioning fields.
       rawScore: null,
       eventType: null,

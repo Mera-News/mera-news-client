@@ -705,6 +705,10 @@ function applySnapshot(
   r.articleUrl = s.article_url;
   r.imageUrl = s.image_url;
   r.matchedTopicTextsJson = JSON.stringify(s.userTopicIds ?? []);
+  r.author = s.author ?? null;
+  r.topicPath = s.topicPath ?? null;
+  r.kind = s.kind ?? null;
+  r.imageCredit = s.imageCredit ?? null;
   r.origin = 'suggestion';
   r.createdAt = parseDate(s.createdAt) ?? new Date();
   r.firstPubDate = parseDate(s.firstPubDate) ?? new Date();
@@ -732,6 +736,10 @@ function applyArticleSnapshot(
   r.articleUrl = a.article_url ?? a.source_uri ?? null;
   r.imageUrl = a.image_url ?? null;
   r.matchedTopicTextsJson = JSON.stringify([]);
+  r.author = a.creator ?? null;
+  r.topicPath = a.topic_path ?? null;
+  r.kind = a.content_kind ?? null;
+  r.imageCredit = a.image_credit ?? null;
   r.origin = 'article';
   r.createdAt = new Date();
   r.firstPubDate = parseDate(a.pubDate) ?? new Date();
@@ -749,6 +757,10 @@ function toNewsArticle(row: SavedArticleSuggestionModel): NewsArticle {
     description: row.descriptionEn ?? '',
     description_en: row.descriptionEn ?? undefined,
     image_url: row.imageUrl ?? undefined,
+    creator: row.author ?? undefined,
+    topic_path: row.topicPath ?? undefined,
+    content_kind: row.kind ?? undefined,
+    image_credit: row.imageCredit ?? undefined,
     original_language_code: row.languageCode ?? undefined,
     pubDate: row.firstPubDate.toISOString(),
     publicationSource:
@@ -786,6 +798,10 @@ function toForYouSuggestion(row: SavedArticleSuggestionModel): ForYouSuggestion 
     userTopicIds: parseStringArray(row.matchedTopicTextsJson),
     createdAt: row.createdAt.toISOString(),
     firstPubDate: row.firstPubDate.toISOString(),
+    author: row.author ?? null,
+    topicPath: row.topicPath ?? null,
+    kind: row.kind ?? null,
+    imageCredit: row.imageCredit ?? null,
     // The saved table predates persona-v3 sectioning fields and doesn't persist
     // them — saved cards render via the priority chip, not the sectioned feed.
     // `entities` is likewise absent (no column), so story-grouping's entity edge

@@ -105,6 +105,13 @@ export type ForYouSuggestion = {
     storyKey?: string | null;
     /** Publication phone reading score (schema v59); null or absent = unscored. */
     readingScore?: number | null;
+    /** Card metadata (schema v62), null or absent when the feed gave none: the byline,
+     *  a level-1 topic path such as `/Finance`, the raw content kind
+     *  (video, audio, podcast, live, opinion) and the image credit. */
+    author?: string | null;
+    topicPath?: string | null;
+    kind?: string | null;
+    imageCredit?: string | null;
     /** Server-tagged named entities (≤8, persisted as `entities_json`). Feeds
      *  story-grouping's entity-overlap DISPLAY edge, which is the only signal
      *  that collapses translated/rewritten coverage of one story whose titles

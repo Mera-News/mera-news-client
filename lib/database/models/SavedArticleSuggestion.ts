@@ -40,6 +40,11 @@ export default class SavedArticleSuggestion extends Model {
   @field('origin') origin!: string | null;
   // Which Saved list (schema v58): true is Archive, false or null is Read later.
   @field('archived') archived!: boolean | null;
+  // Card metadata snapshotted at save (schema v62); null when absent.
+  @field('author') author!: string | null;
+  @field('topic_path') topicPath!: string | null;
+  @field('kind') kind!: string | null;
+  @field('image_credit') imageCredit!: string | null;
   @date('created_at') createdAt!: Date;
   @date('first_pub_date') firstPubDate!: Date;
   @date('saved_at') savedAt!: Date;

@@ -142,6 +142,7 @@ const topicsByIds = (c: Ctx) => ({
 });
 query<'articlesForTopicsByIds'>('GetArticlesForTopicsByIds', topicsByIds);
 query<'articlesForTopicsByIds'>('GetArticlesForTopicsByIdsScored', topicsByIds);
+query<'articlesForTopicsByIds'>('GetArticlesForTopicsByIdsBylined', topicsByIds);
 
 // Quota-exempt sibling: never capped.
 const storiesByIds = (c: Ctx) => ({
@@ -153,6 +154,7 @@ const storiesByIds = (c: Ctx) => ({
 });
 query<'articlesForStories'>('GetArticlesForStories', storiesByIds);
 query<'articlesForStories'>('GetArticlesForStoriesScored', storiesByIds);
+query<'articlesForStories'>('GetArticlesForStoriesBylined', storiesByIds);
 
 // Pre-story_key documents, sent only after a server answered GRAPHQL_VALIDATION_FAILED.
 query<'articlesForTopicsByIds'>('GetArticlesForTopicsByIdsLegacy', (c) => ({
@@ -181,10 +183,12 @@ query<'clusterMembershipsForArticles'>('ClusterMembershipsForArticles', (c) => (
     })),
 }));
 
-query<'articleById'>('GetArticleById', (c) => {
+const articleByIdAnswer = (c: Ctx) => {
     const a = articleById(c.variables.id);
     return { articleById: a ? newsArticle(a, c) : null };
-});
+};
+query<'articleById'>('GetArticleById', articleByIdAnswer);
+query<'articleById'>('GetArticleByIdBylined', articleByIdAnswer);
 
 query<'recentArticleCount'>('GetRecentArticleCount', (c) => ({
     recentArticleCount: isEmpty(c) ? 0 : articles.length,

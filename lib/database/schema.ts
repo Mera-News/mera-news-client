@@ -1,7 +1,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 61,
+  version: 62,
   tables: [
     // ── On-Device Domain ──────────────────────────────────────────
 
@@ -109,6 +109,12 @@ export default appSchema({
         { name: 'story_key', type: 'string', isOptional: true },
         // The publication's phone reading score (0 to 100) at hydration; NULL when the server sent none (schema v59).
         { name: 'reading_score', type: 'number', isOptional: true },
+        // Card metadata from the feed item (schema v62): byline, level-1 topic path,
+        // content kind (video, audio, podcast, live, opinion) and image credit. NULL when the feed or server gave none.
+        { name: 'author', type: 'string', isOptional: true },
+        { name: 'topic_path', type: 'string', isOptional: true },
+        { name: 'kind', type: 'string', isOptional: true },
+        { name: 'image_credit', type: 'string', isOptional: true },
         // Deterministic engine raw score (pre-judge) — audit.
         { name: 'computed_score', type: 'number', isOptional: true },
         // Final post-judge raw score used for within-section ordering.
@@ -206,6 +212,12 @@ export default appSchema({
         // false or NULL is Read later, so every row older than v58 is Read later.
         // Meaningless on a retention row, and cleared when a save becomes one.
         { name: 'archived', type: 'boolean', isOptional: true },
+        // Card metadata from the feed item (schema v62): byline, level-1 topic path,
+        // content kind (video, audio, podcast, live, opinion) and image credit. Snapshotted at save; NULL when absent.
+        { name: 'author', type: 'string', isOptional: true },
+        { name: 'topic_path', type: 'string', isOptional: true },
+        { name: 'kind', type: 'string', isOptional: true },
+        { name: 'image_credit', type: 'string', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'first_pub_date', type: 'number' },
         { name: 'saved_at', type: 'number', isIndexed: true },

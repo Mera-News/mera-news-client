@@ -49,13 +49,28 @@ type ArticleWithClusters {
   category: String
   clusters: [ClusterMembership!]!
   content_categories: [String!]
+
+  """
+  What the item is, from its media type, link path, categories or title: video, audio, podcast, live or opinion. Null for an ordinary article.
+  """
+  content_kind: String
   country_code: String
+
+  """
+  The byline as the feed gives it, several authors joined with ", ". Null when the feed gives none.
+  """
+  creator: String
   description_en: String
   entities: [String!]
   event_type: String
   genre: String
   geo_scope: String
   geo_tags: [GeoTagDto!]
+
+  """
+  The image's credit as the feed gives it, normalised to "© Name". Null when the feed gives none.
+  """
+  image_credit: String
   image_url: String
   language_code: String
   maxClusterSize: Int
@@ -71,6 +86,11 @@ type ArticleWithClusters {
   title: String
   title_en: String!
   tone: String
+
+  """
+  Level-1 Google NLP content category path, such as /Finance, mapped from the feed item's categories. Null when no category maps.
+  """
+  topic_path: String
   vector_sidecar_packed: String
 }
 
@@ -190,6 +210,11 @@ type NewsArticle {
   clusterConfidence: Float
   content_categories: [String!]
   content_category: String
+
+  """
+  What the item is, from its media type, link path, categories or title: video, audio, podcast, live or opinion. Null for an ordinary article.
+  """
+  content_kind: String
   country: String
   createdAt: DateTime!
   creator: String
@@ -204,6 +229,11 @@ type NewsArticle {
   genre: String
   geo_scope: String
   geo_tags: [GeoTagDto!]
+
+  """
+  The image's credit as the feed gives it, normalised to "© Name". Null when the feed gives none.
+  """
+  image_credit: String
   image_url: String
   original_language_code: String
   processingStatus: ArticleProcessingStatus @deprecated(reason: "v1-only pipeline state; in v3 an article present in the DB is complete.")
@@ -216,6 +246,11 @@ type NewsArticle {
   title_en: String
   title_en_internal_only: String @deprecated(reason: "Use title_en instead. Superseded by the v3 pipeline.")
   tone: String
+
+  """
+  Level-1 Google NLP content category path, such as /Finance, mapped from the feed item's categories. Null when no category maps.
+  """
+  topic_path: String
   translation_attempts: Int
   translation_skip_reason: String
   translation_skipped: Boolean
@@ -463,7 +498,9 @@ enum PublisherArticleOrder {
   """
   NEWEST
 
-  """Last 24h ranked by largest cluster size (the original behaviour)."""
+  """
+  Last 24h, top stories first. A publisher: one article per story, ranked by how many publications carry it. A country: ranked by largest cluster size.
+  """
   TOP_HEADLINES
 }
 
@@ -504,7 +541,7 @@ type Query {
   articlesForPublicationSource(after: String, first: Int = 20, publicationSourceId: ID!): ArticlesForPublicationSourceResponse!
 
   """
-  A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h sorted by largest cluster size. order NEWEST: newest first over 48h.
+  A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h, one article per story, ranked by how many publications carry the story, then cluster size, then newest. order NEWEST: newest first over 48h.
   """
   articlesForPublisher(
     after: String
@@ -624,7 +661,7 @@ type Query {
     canonicalTopicIds: [ID!]
 
     """
-    The reader's countries as alpha-3 codes, at most 10. With a language, a story first shows its best report scored well enough from one of these countries, in the reader's language and then in a language phones translate on device (an image first), and such stories come first with the reader-language ones. Absent: no country preference.
+    The reader's countries as alpha-3 codes, at most 10. With a language, a report from one of these countries in the reader's language wins a near tie with another report of the same kind; language and reading score decide everything else. Absent: no country preference.
     """
     countries: [String!]
     countryCode: String

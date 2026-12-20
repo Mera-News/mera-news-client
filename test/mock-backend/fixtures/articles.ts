@@ -168,6 +168,13 @@ export function publicationSource(p: FixturePublication, ctx: BuildContext): Pub
     };
 }
 
+/** The card metadata every fixture article carries, on both article shapes. */
+export const CARD_META = {
+    topic_path: '/Finance',
+    content_kind: 'video',
+    image_credit: '© Sample Photo Desk',
+} as const;
+
 export function newsArticle(a: FixtureArticle, ctx: BuildContext): NewsArticle {
     const p = publications[a.publicationIndex];
     return {
@@ -183,6 +190,11 @@ export function newsArticle(a: FixtureArticle, ctx: BuildContext): NewsArticle {
         article_url: a.url,
         image_url: imageUrl(a, ctx),
         creator: 'Staff Writer',
+        topic_path: CARD_META.topic_path,
+        content_kind: CARD_META.content_kind,
+        image_credit: CARD_META.image_credit,
+        genre: null,
+        content_categories: null,
         source_uri: p.url,
         original_language_code: 'en',
         category: a.category,
@@ -221,6 +233,8 @@ export function articleWithClusters(a: FixtureArticle, ctx: BuildContext): Artic
         // Own id: every fixture article is its own story, so no dedup edge joins them.
         story_key: a.id,
         readingScore: a.readingScore ?? null,
+        creator: 'Staff Writer',
+        ...CARD_META,
     };
 }
 

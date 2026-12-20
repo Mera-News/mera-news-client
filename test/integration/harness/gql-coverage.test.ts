@@ -110,6 +110,9 @@ const PERSONA_QUERY = {
 const USER = '66e2e0000000000000000001';
 const VARIABLES: Record<string, Record<string, unknown>> = {
   GetArticleById: { id: ARTICLE_IDS[0] },
+  GetArticleByIdBylined: { id: ARTICLE_IDS[0] },
+  GetArticlesForTopicsByIdsBylined: { articleIds: [...ARTICLE_IDS] },
+  GetArticlesForStoriesBylined: { articleIds: [...ARTICLE_IDS] },
   GetArticleIdsForPersona: { query: PERSONA_QUERY },
   GetArticlesForTopicsByIds: { articleIds: [...ARTICLE_IDS] },
   GetArticlesForStories: { articleIds: [...ARTICLE_IDS] },

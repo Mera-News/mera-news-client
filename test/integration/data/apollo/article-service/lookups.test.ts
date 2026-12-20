@@ -3,7 +3,7 @@
 import ArticleService, { RELATED_FILTERS_LIVE } from '@/lib/article-service';
 import { __resetRelatedOriginalSupport } from '@/lib/article-service';
 import { mockGql, mockGqlError, server } from '@/test/helpers';
-import { ARTICLE_IDS } from '@/test/mock-backend/fixtures/articles';
+import { ARTICLE_IDS, CARD_META } from '@/test/mock-backend/fixtures/articles';
 import { expectNoServiceCapture, recordOps, resetServiceState, sentOf, spyLogger } from './kit';
 
 beforeEach(() => {
@@ -169,19 +169,19 @@ describe('getArticleById', () => {
         const first = await ArticleService.getArticleById(ARTICLE_IDS[0]);
         await ArticleService.getArticleById(ARTICLE_IDS[0]);
         expect(first?._id).toBe(ARTICLE_IDS[0]);
-        const calls = await sentOf(sent, 'GetArticleById');
+        const calls = await sentOf(sent, 'GetArticleByIdBylined');
         expect(calls).toHaveLength(2);
         expect(calls[0].variables).toEqual({ id: ARTICLE_IDS[0] });
     });
 
     it('returns null when the server has no such article (TTL expired)', async () => {
         expect(await ArticleService.getArticleById('not-a-fixture-id')).toBeNull();
-        server.use(mockGql('GetArticleById', { articleById: null }));
+        server.use(mockGql('GetArticleByIdBylined', { articleById: null }));
         expect(await ArticleService.getArticleById('art-1')).toBeNull();
     });
 
     it('returns null when the whole response is { data: null }', async () => {
-        server.use(mockGql('GetArticleById', null));
+        server.use(mockGql('GetArticleByIdBylined', null));
         expect(await ArticleService.getArticleById('art-1')).toBeNull();
     });
 
@@ -190,13 +190,13 @@ describe('getArticleById', () => {
     it('never selects a fact check on the article', async () => {
         const sent = recordOps();
         await ArticleService.getArticleById(ARTICLE_IDS[0]);
-        const [call] = await sentOf(sent, 'GetArticleById');
+        const [call] = await sentOf(sent, 'GetArticleByIdBylined');
         expect(call.query).not.toContain('factCheck');
     });
 
     it('rethrows with a breadcrumb that names the article, and no capture of its own', async () => {
         const logs = spyLogger();
-        server.use(mockGqlError('GetArticleById', 'INTERNAL_SERVER_ERROR', { message: 'article not found' }));
+        server.use(mockGqlError('GetArticleByIdBylined', 'INTERNAL_SERVER_ERROR', { message: 'article not found' }));
         await expect(ArticleService.getArticleById('art-x')).rejects.toThrow('article not found');
         expectNoServiceCapture(logs.capture);
         expect(logs.crumb).toHaveBeenCalledWith(
@@ -205,6 +205,38 @@ describe('getArticleById', () => {
             expect.objectContaining({ method: 'getArticleById', articleId: 'art-x' }),
             'warning',
         );
+    });
+
+    it('the bylined document carries the card metadata and the enrichment fallbacks', async () => {
+        const sent = recordOps();
+        const article = await ArticleService.getArticleById(ARTICLE_IDS[0]);
+        expect(article).toMatchObject({ creator: 'Staff Writer', ...CARD_META });
+        const [call] = await sentOf(sent, 'GetArticleByIdBylined');
+        expect(call.query).toMatch(/\bgenre\b/);
+        expect(call.query).toMatch(/\bcontent_categories\b/);
+    });
+
+    it.each(['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'])(
+        'on %s falls back to today\'s document in the same call, latches for the session, and captures nothing',
+        async (code) => {
+            const logs = spyLogger();
+            server.use(mockGqlError('GetArticleByIdBylined', code));
+            const sent = recordOps();
+            const article = await ArticleService.getArticleById(ARTICLE_IDS[0]);
+            await ArticleService.getArticleById(ARTICLE_IDS[0]);
+            expect(article?._id).toBe(ARTICLE_IDS[0]);
+            expect((await sentOf(sent)).map((c) => c.op)).toEqual(['GetArticleByIdBylined', 'GetArticleById', 'GetArticleById']);
+            expectNoServiceCapture(logs.capture);
+        },
+    );
+
+    it('any other error on the bylined document is rethrown and does not latch', async () => {
+        server.use(mockGqlError('GetArticleByIdBylined', 'INTERNAL_SERVER_ERROR'));
+        await expect(ArticleService.getArticleById(ARTICLE_IDS[0])).rejects.toThrow();
+        server.resetHandlers();
+        const sent = recordOps();
+        await ArticleService.getArticleById(ARTICLE_IDS[0]);
+        expect((await sentOf(sent)).map((c) => c.op)).toEqual(['GetArticleByIdBylined']);
     });
 });
 

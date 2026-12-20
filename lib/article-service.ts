@@ -64,6 +64,49 @@ const GET_ARTICLE_BY_ID = gql`
   }
 `;
 
+// GET_ARTICLE_BY_ID with the card metadata and the enrichment fallbacks the detail page reads; a server or pod
+// without them rejects the whole request (see articleByIdMetaUnsupported).
+const GET_ARTICLE_BY_ID_BYLINED = gql`
+  query GetArticleByIdBylined($id: ID!) {
+    articleById(id: $id) {
+      _id
+      title
+      title_en_internal_only
+      description
+      description_en_internal_only
+      pubDate
+      article_url
+      image_url
+      creator
+      source_uri
+      original_language_code
+      category
+      entities
+      event_type
+      topic_path
+      content_kind
+      image_credit
+      genre
+      content_categories
+      geo_tags {
+        city
+        region
+        countryCode
+      }
+      publicationSource {
+        _id
+        publication_name
+        publication_url
+        country_code
+        country_name
+        category
+        detected_language_code
+        feed_language_code
+      }
+    }
+  }
+`;
+
 // GraphQL Query for a country's "top headlines": last-24h articles across all
 // the country's sources, sorted by largest cluster size (server-side global
 // sort). A null/"GLOBAL" countryCode spans all countries.
@@ -629,6 +672,23 @@ const ARTICLE_HYDRATION_FIELDS = `
 `;
 
 // The same page with the publication's reading score; a server without it rejects the whole request (see readingScoreUnsupported).
+// The scored page with the card metadata; a server or pod without it rejects the whole request (see articleMetaUnsupported).
+const GET_ARTICLES_FOR_TOPICS_BY_IDS_BYLINED = gql`
+  query GetArticlesForTopicsByIdsBylined($articleIds: [ID!]!) {
+    articlesForTopicsByIds(articleIds: $articleIds) {
+      articles {
+        ${ARTICLE_HYDRATION_FIELDS}
+        story_key
+        readingScore
+        creator
+        topic_path
+        content_kind
+        image_credit
+      }
+    }
+  }
+`;
+
 const GET_ARTICLES_FOR_TOPICS_BY_IDS_SCORED = gql`
   query GetArticlesForTopicsByIdsScored($articleIds: [ID!]!) {
     articlesForTopicsByIds(articleIds: $articleIds) {
@@ -659,6 +719,23 @@ const GET_ARTICLES_FOR_TOPICS_BY_IDS_LEGACY = gql`
     articlesForTopicsByIds(articleIds: $articleIds) {
       articles {
         ${ARTICLE_HYDRATION_FIELDS}
+      }
+    }
+  }
+`;
+
+// GET_ARTICLES_FOR_STORIES_SCORED (below) with the card metadata (see articleMetaUnsupported).
+const GET_ARTICLES_FOR_STORIES_BYLINED = gql`
+  query GetArticlesForStoriesBylined($articleIds: [ID!]!) {
+    articlesForStories(articleIds: $articleIds) {
+      articles {
+        ${ARTICLE_HYDRATION_FIELDS}
+        story_key
+        readingScore
+        creator
+        topic_path
+        content_kind
+        image_credit
       }
     }
   }
@@ -862,13 +939,31 @@ let storyKeyUnsupported = false;
  */
 let readingScoreUnsupported = false;
 
+/**
+ * True once the server rejected the card metadata on `ArticleWithClusters`, or a paired pod
+ * refused the document (NOT_ALLOWED): hydrate with the scored documents for the session (rows
+ * then store null metadata, which only hides the byline, kind and topic on their cards).
+ */
+let articleMetaUnsupported = false;
+
+/** True once the server or a paired pod rejected GetArticleByIdBylined: today's detail document serves the session. */
+let articleByIdMetaUnsupported = false;
+
+/** A rejection meaning the server or pod does not know a newer document. NOT_ALLOWED: a paired pod whose installed client does not list it. */
+function isUnknownDocument(error: unknown): boolean {
+    const codes = graphQLErrorCodes(error);
+    return codes.includes('GRAPHQL_VALIDATION_FAILED') || codes.includes('NOT_ALLOWED');
+}
+
 /** True once the server rejected the articleIdsForPersona language argument: the persona document without it serves the session. */
 let personaLanguageUnsupported = false;
 
-/** Test seam: resets both hydration latches. */
+/** Test seam: resets the hydration latches and the detail document's. */
 export function __resetStoryKeySupport(): void {
     storyKeyUnsupported = false;
     readingScoreUnsupported = false;
+    articleMetaUnsupported = false;
+    articleByIdMetaUnsupported = false;
 }
 
 /** Test seam. */
@@ -907,12 +1002,28 @@ export const MAX_CLUSTER_MEMBERSHIP_IDS = 500;
 /** One hydration chunk. Concurrent workers that fail before the latch lands each fall back on their own, which is harmless. */
 async function hydrateBatch(
     field: 'articlesForTopicsByIds' | 'articlesForStories',
+    bylinedDoc: DocumentNode,
     scoredDoc: DocumentNode,
     doc: DocumentNode,
     legacyDoc: DocumentNode,
     articleIds: string[],
 ): Promise<ArticleWithClusters[]> {
     type Data = Partial<Record<typeof field, ArticlesForTopicsByIdsResponse>>;
+    if (!articleMetaUnsupported && !readingScoreUnsupported && !storyKeyUnsupported) {
+        try {
+            const { data } = await client.query<Data>({
+                query: bylinedDoc,
+                variables: { articleIds },
+                fetchPolicy: 'no-cache',
+                context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'] },
+            });
+            return data?.[field]?.articles ?? [];
+        } catch (error) {
+            if (!isUnknownDocument(error)) throw error;
+            articleMetaUnsupported = true;
+            logger.info('[ArticleService] server has no ArticleWithClusters card metadata; hydration without it this session');
+        }
+    }
     if (!readingScoreUnsupported && !storyKeyUnsupported) {
         try {
             const { data } = await client.query<Data>({
@@ -1114,6 +1225,7 @@ export class ArticleService {
                         const batch = batches[idx];
                         const rows = await hydrateBatch(
                             'articlesForTopicsByIds',
+                            GET_ARTICLES_FOR_TOPICS_BY_IDS_BYLINED,
                             GET_ARTICLES_FOR_TOPICS_BY_IDS_SCORED,
                             GET_ARTICLES_FOR_TOPICS_BY_IDS,
                             GET_ARTICLES_FOR_TOPICS_BY_IDS_LEGACY,
@@ -1184,6 +1296,7 @@ export class ArticleService {
                         const batch = batches[idx];
                         const rows = await hydrateBatch(
                             'articlesForStories',
+                            GET_ARTICLES_FOR_STORIES_BYLINED,
                             GET_ARTICLES_FOR_STORIES_SCORED,
                             GET_ARTICLES_FOR_STORIES,
                             GET_ARTICLES_FOR_STORIES_LEGACY,
@@ -1347,10 +1460,26 @@ export class ArticleService {
     /**
      * Fetch a single article by ID. Returns null if the server has TTL'd it
      * out or the ID is unknown — the caller treats that as the not-found
-     * state.
+     * state. Asks for the card metadata first; a server or pod without it
+     * latches today's document for the session.
      */
     static async getArticleById(articleId: string): Promise<NewsArticle | null> {
         try {
+            if (!articleByIdMetaUnsupported) {
+                try {
+                    const { data } = await client.query<{ articleById: NewsArticle | null }>({
+                        query: GET_ARTICLE_BY_ID_BYLINED,
+                        variables: { id: articleId },
+                        fetchPolicy: 'no-cache',
+                        context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'] },
+                    });
+                    return data?.articleById ?? null;
+                } catch (error) {
+                    if (!isUnknownDocument(error)) throw error;
+                    articleByIdMetaUnsupported = true;
+                    logger.info('[ArticleService] server has no articleById card metadata; today\'s document this session');
+                }
+            }
             const { data } = await client.query<{ articleById: NewsArticle | null }>({
                 query: GET_ARTICLE_BY_ID,
                 variables: { id: articleId },
