@@ -15,6 +15,7 @@ exports.getFactsForTopicTexts = getFactsForTopicTexts;
 exports.getPendingTopicFactIds = getPendingTopicFactIds;
 exports.getTopicsStatus = getTopicsStatus;
 exports.hasAnyFacts = hasAnyFacts;
+exports.isFactTopicsAuto = isFactTopicsAuto;
 exports.isNewsStopped = isNewsStopped;
 exports.isRemovableEmptyFact = isRemovableEmptyFact;
 exports.markFactPlacesWrong = void 0;
@@ -32,7 +33,7 @@ exports.rescueStalePendingTopicFacts = rescueStalePendingTopicFacts;
 exports.restoreFactPlaces = restoreFactPlaces;
 exports.setFactFeedLevel = setFactFeedLevel;
 exports.setFactNewsStopped = setFactNewsStopped;
-exports.setFactPlaces = void 0;
+exports.setFactTopicsAuto = exports.setFactPlaces = void 0;
 exports.stampPlacesTopicsFor = stampPlacesTopicsFor;
 exports.updateFact = exports.stopNewsForFact = void 0;
 var _watermelondb = require("@nozbe/watermelondb");
@@ -700,18 +701,12 @@ async function patchMetadataLocal(factId, patch) {
   });
 }
 const patchMetadata = exports.patchMetadata = (0, _command.command)('patchMetadata', patchMetadataLocal);
-async function residenceReaderPlaces() {
+async function readOwnCountry() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const {
-    getAll
+    readOwnCountry: read
   } = require("./location-service");
-  const rows = await getAll();
-  return rows.filter(l => _factPlaces.RESIDENCE_ROLES.has(l.role)).map(l => ({
-    countryCode: l.countryCode,
-    region: l.region,
-    city: l.city,
-    role: l.role
-  }));
+  return read();
 }
 let warnedNoRescore = false;
 async function rescoreLocationCaught(factId) {
@@ -754,7 +749,7 @@ const LOG_SOURCE = {
  * place set writes nothing else. A sweep never overwrites a user's choice.
  */
 async function setFactPlacesLocal(factId, places, by, opts) {
-  const next = (0, _factPlaces.normalizePlaces)(places);
+  const next = (0, _factPlaces.collapseToCountries)(places);
   let record;
   try {
     record = await factsCollection.find(factId);
@@ -763,7 +758,7 @@ async function setFactPlacesLocal(factId, places, by, opts) {
       applied: false
     };
   }
-  const source = (0, _factPlaces.placesSourceHash)(record.statement, await residenceReaderPlaces());
+  const source = (0, _factPlaces.placesSourceHash)(record.statement, await readOwnCountry());
   const current = {
     metadata: record.metadata,
     statement: record.statement
@@ -878,6 +873,25 @@ async function setFactNewsStopped(factId, stopped) {
 function isNewsStopped(fact) {
   return fact.metadata?.news_stopped === true;
 }
+
+/** "Mera manages topics": absent means on. Off, no automatic writer adds, retires or regenerates the fact's topics. */
+function isFactTopicsAuto(fact) {
+  return fact.metadata?.topics_auto !== false;
+}
+
+/** On clears the key (null crosses the pod wire). Turning it back on regenerates that fact's topics once. */
+async function setFactTopicsAutoLocal(factId, on) {
+  const before = await patchMetadataLocal(factId, {
+    topics_auto: on ? null : false
+  });
+  if (!on || !before || before.topics_auto !== false) return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const {
+    regenerateFactTopics
+  } = require("./topic-regeneration-service");
+  await regenerateFactTopics(factId);
+}
+const setFactTopicsAuto = exports.setFactTopicsAuto = (0, _command.command)('setFactTopicsAuto', setFactTopicsAutoLocal);
 /** The lowest relevance band a fact's stories show at in the Feed. */
 const FEED_LEVEL_FLOOR = exports.FEED_LEVEL_FLOOR = {
   low: 0,

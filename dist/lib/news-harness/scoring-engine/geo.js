@@ -5,6 +5,7 @@ Object.defineProperty(exports, "__esModule", {
 });
 exports.resolveGeoMatch = resolveGeoMatch;
 var _personaContext = require("./persona-context");
+var _placeOrder = require("../../algorithms/place-order");
 // scoring-engine — geo alignment + wrong-location detection.
 //
 // The on-device geo scorer is AUTHORITATIVE: it has the full role-tagged
@@ -12,7 +13,7 @@ var _personaContext = require("./persona-context");
 // only a cross-check). resolveGeoMatch() answers two things:
 //   (1) geoComp / alignment — how well the article's places align with any
 //       persona location (CITY > REGION > COUNTRY > NONE), scaled by the
-//       matched location's weight; and
+//       one place weight every place shares; and
 //   (2) wrongLocationFlag — the "asked for Chhindwara, got Dindori" guard.
 
 /** An article geo tag (mirrors the server's normalized {city?,region?,countryCode}
@@ -78,7 +79,7 @@ function resolveGeoMatch(articleGeoTags, locations, config, anchoredLocationIds 
         align = 'COUNTRY';
         mult = config.GEO_COUNTRY;
       }
-      const score = mult * loc.weight;
+      const score = mult * _placeOrder.PLACE_WEIGHT;
       // Prefer higher score; break ties toward the stronger alignment tier.
       if (score > bestScore || score === bestScore && rank[align] > rank[bestAlignment]) {
         bestScore = score;
@@ -92,7 +93,8 @@ function resolveGeoMatch(articleGeoTags, locations, config, anchoredLocationIds 
   //     the article isn't about any city the user actually follows.
   let wrongLocationFlag = 0;
   if (anchoredLocationIds.size > 0 && bestAlignment !== 'CITY') {
-    const anchored = locations.filter(l => anchoredLocationIds.has(l.id));
+    // A place with no city (every live place: places are countries) names no sibling city.
+    const anchored = locations.filter(l => anchoredLocationIds.has(l.id) && !!l.city);
     for (const L of anchored) {
       const articleNamesLCity = tags.some(t => cityEq(t.city, L.city));
       if (articleNamesLCity) continue; // article is about L's city → fine

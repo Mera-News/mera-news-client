@@ -419,15 +419,16 @@ function headlineSectionIdOf(rep) {
   return cc ? (0, _ownership.countryHeadlineSectionId)(cc) : null;
 }
 
-/** Strongest weight among the user's locations in `countryCode`, or null when
- *  the persona has none there (the scope can outlive a deleted location). */
-function countryLocationWeight(locations, countryCode) {
-  let best = null;
+/** Each country's place in the reader's order, which the snapshot map keeps
+ *  (own country first, then as added). A country with no place left (the
+ *  scope can outlive a deleted location) has no entry and sorts after these. */
+function countryPlaceRanks(locations) {
+  const ranks = new Map();
   for (const loc of locations.values()) {
-    if (normalizeCountryCode(loc.countryCode) !== countryCode) continue;
-    if (best == null || loc.weight > best) best = loc.weight;
+    const cc = normalizeCountryCode(loc.countryCode);
+    if (cc && !ranks.has(cc)) ranks.set(cc, ranks.size);
   }
-  return best;
+  return ranks;
 }
 
 // Representative election (`makeRepCompare`) lives in
@@ -674,7 +675,7 @@ opts = {}) {
       kind: isGlobal ? 'headline-global' : 'headline-country',
       countryCode,
       headlineReadCount: readCount,
-      weight: isGlobal ? (0, _ownership.headlineSectionWeight)('GLOBAL', null, config) : (0, _ownership.headlineSectionWeight)('COUNTRY', countryCode ? countryLocationWeight(snapshots.locations, countryCode) : null, config),
+      weight: (0, _ownership.headlineSectionWeight)(isGlobal ? 'GLOBAL' : 'COUNTRY', config),
       // Localized in the UI layer from `kind` + `countryCode` — see FactRow.
       statement: '',
       factStatement: null,
@@ -772,8 +773,8 @@ opts = {}) {
 
   // Section order (Dashboard live resort): section WEIGHT desc first — the one
   // axis on which synthetic headline sections are comparable with real fact
-  // sections (a default-weight fact is 1.0, a full-weight home country 0.55,
-  // GLOBAL 0.35; see `headlineSectionWeight`) — then unread count desc (a
+  // sections (a default-weight fact is 1.0, GLOBAL 0.35, a country 0.275; see
+  // `headlineSectionWeight`) — then country sections in place order, then unread count desc (a
   // fully-read section sinks below any section with at least one unread story),
   // then by group count desc, ties broken by factId asc for determinism.
   return {
@@ -828,13 +829,16 @@ function sortTier(row) {
  * every empty section, new interests included (owner decision: a section
  * with nothing to read never sits above one with stories). Within the populated tier:
  * section WEIGHT desc (the one axis on which headline sections compare with
- * fact sections: a default-weight fact is 1.0, a full-weight home country
- * 0.55, GLOBAL 0.35; see `headlineSectionWeight`), then unread count desc (a
+ * fact sections: a default-weight fact is 1.0, GLOBAL 0.35, a country 0.275;
+ * see `headlineSectionWeight`), then two country sections by the reader's place
+ * order (own country first, then as added), then unread count desc (a
  * fully-read section sinks below any with at least one unread story), then
  * group count desc, then factId asc for determinism. Within the empty tier:
  * newest fact first, then factId.
  */
 function sortRows(rows, snapshots) {
+  const placeRanks = countryPlaceRanks(snapshots?.locations ?? new Map());
+  const placeRank = r => placeRanks.get(normalizeCountryCode(r.countryCode) ?? '') ?? Infinity;
   return rows.sort((a, b) => {
     const ta = sortTier(a);
     const tb = sortTier(b);
@@ -848,6 +852,11 @@ function sortRows(rows, snapshots) {
     const wa = a.weight ?? 1;
     const wb = b.weight ?? 1;
     if (wa !== wb) return wb - wa;
+    if (a.kind === 'headline-country' && b.kind === 'headline-country') {
+      const pa = placeRank(a);
+      const pb = placeRank(b);
+      if (pa !== pb) return pa - pb;
+    }
     if (a.unreadCount !== b.unreadCount) return b.unreadCount - a.unreadCount;
     if (a.groups.length !== b.groups.length) return b.groups.length - a.groups.length;
     return a.factId < b.factId ? -1 : a.factId > b.factId ? 1 : 0;

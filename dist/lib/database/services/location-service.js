@@ -7,17 +7,17 @@ exports.deleteLocation = deleteLocation;
 exports.getAll = getAll;
 exports.getRemovedPlaceKeys = getRemovedPlaceKeys;
 exports.observeAll = observeAll;
-exports.setPinnedForWeather = setPinnedForWeather;
+exports.readOwnCountry = readOwnCountry;
 exports.setPlaceRemoved = setPlaceRemoved;
 exports.setRole = void 0;
-exports.setWeight = setWeight;
 exports.upsertLocation = upsertLocation;
 var _watermelondb = require("@nozbe/watermelondb");
 var _index = _interopRequireDefault(require("../index"));
-var _normalizeKey = require("../../algorithms/normalize-key");
 var _command = require("../../sync/command");
 var _geoDerivation = require("../../news-harness/persona-management/geo-derivation");
 var _settingService = require("./setting-service");
+var _placeOrder = require("../../algorithms/place-order");
+var _factPlaces = require("../../news-harness/persona-management/fact-places");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Location Service — WatermelonDB adapter for persona-v3 `locations`.
 //
@@ -26,31 +26,40 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 
 const locationsCollection = _index.default.get('locations');
 /**
- * Creates a location, deduping on normalized (city, country_code, role). An
- * existing match is updated in place (weight/region/valid_until/source fact
- * refreshed) instead of duplicated. Returns the created-or-updated record.
+ * Creates a country row, or refreshes the row that already holds the country
+ * (a city-less row first, else an older city row). New rows store no city or
+ * region and the neutral role. A derived upsert never links a reader's own row
+ * to a fact: Clear profile deletes linked rows. A reader's add turns the row it
+ * lands on into their own country row (provenance user, no city or region). Returns the created-or-updated record.
  */
 async function upsertLocation(input) {
-  const candidates = await locationsCollection.query(_watermelondb.Q.where('country_code', input.countryCode)).fetch();
-  const existing = candidates.find(l => (0, _normalizeKey.normalizeKeyOrEmpty)(l.city) === (0, _normalizeKey.normalizeKeyOrEmpty)(input.city) && l.role === input.role);
+  const candidates = await locationsCollection.query(_watermelondb.Q.where('country_code', input.countryCode), _watermelondb.Q.sortBy('created_at', _watermelondb.Q.asc)).fetch();
+  const byUser = input.provenance === 'user';
+  const existing = (byUser ? candidates.find(_placeOrder.isOwnCountryRow) : undefined) ?? candidates.find(l => !l.city) ?? candidates[0];
   return _index.default.write(async () => {
     const now = new Date();
     if (existing) {
+      const keepUserRow = existing.provenance === 'user' && !byUser;
       await existing.update(l => {
-        if (input.region !== undefined) l.region = input.region ?? null;
-        if (input.weight !== undefined) l.weight = input.weight;
         if (input.validUntil !== undefined) l.validUntil = input.validUntil ?? null;
-        if (input.sourceFactId !== undefined) l.sourceFactId = input.sourceFactId ?? null;
+        if (input.sourceFactId !== undefined && !keepUserRow) l.sourceFactId = input.sourceFactId ?? null;
+        if (byUser) {
+          // The reader gave this country: the row becomes their own country row.
+          l.provenance = 'user';
+          l.role = _placeOrder.PLACE_ROLE;
+          l.city = null;
+          l.region = null;
+        }
         l.updatedAt = now;
       });
       return existing;
     }
     return locationsCollection.create(l => {
-      l.city = input.city ?? null;
-      l.region = input.region ?? null;
+      l.city = null;
+      l.region = null;
       l.countryCode = input.countryCode;
-      l.role = input.role;
-      l.weight = input.weight ?? 0.5;
+      l.role = _placeOrder.PLACE_ROLE;
+      l.weight = _placeOrder.PLACE_WEIGHT; // a required column nothing reads
       l.validUntil = input.validUntil ?? null;
       l.pinnedForWeather = input.pinnedForWeather ?? false;
       l.provenance = input.provenance ?? 'user';
@@ -72,87 +81,46 @@ async function getRemovedPlaceKeys() {
   }
 }
 
-/** Remember (`removed`) or forget a place by city and country. */
+/** Remember (`removed`) a place by city and country, or forget every key of its country. */
 async function setPlaceRemoved(countryCode, city, removed) {
   const keys = await getRemovedPlaceKeys();
   const key = (0, _geoDerivation.placeKey)(countryCode, city);
-  if (keys.has(key) === removed) return;
-  if (removed) keys.add(key);else keys.delete(key);
+  if (removed) {
+    if (keys.has(key)) return;
+    keys.add(key);
+  } else {
+    // Older builds also stored city keys ("GB|london"); each one blocks the country.
+    const country = (0, _geoDerivation.placeKey)(countryCode, null);
+    const gone = [...keys].filter(k => k.startsWith(country));
+    if (gone.length === 0) return;
+    for (const k of gone) keys.delete(k);
+  }
   await (0, _settingService.setSetting)(REMOVED_PLACES_KEY, JSON.stringify([...keys]));
 }
 
-/** All locations, weight desc (the canonical ordering). */
+/** All locations in the order they were added. */
 async function getAll() {
-  return locationsCollection.query(_watermelondb.Q.sortBy('weight', _watermelondb.Q.desc)).fetch();
+  return locationsCollection.query(_watermelondb.Q.sortBy('created_at', _watermelondb.Q.asc)).fetch();
 }
 
-/** Reactive query of all locations, weight desc. */
+/** Reactive query of all locations, in the `getAll` order. */
 function observeAll() {
-  // observe() alone re-emits only when rows come or go, so a relabel would leave a reader of `role` stale.
-  return locationsCollection.query(_watermelondb.Q.sortBy('weight', _watermelondb.Q.desc)).observeWithColumns(['city', 'region', 'country_code', 'role', 'weight', 'valid_until', 'pinned_for_weather']);
-}
-async function setWeight(locationId, weight) {
-  const clamped = Math.max(0, Math.min(1, weight));
-  const record = await locationsCollection.find(locationId);
-  await _index.default.write(async () => {
-    await record.update(l => {
-      l.weight = clamped;
-      l.updatedAt = new Date();
-    });
-  });
+  return locationsCollection.query(_watermelondb.Q.sortBy('created_at', _watermelondb.Q.asc)).observeWithColumns(['city', 'region', 'country_code', 'valid_until', 'source_fact_id', 'provenance']);
 }
 
-/**
- * Pins exactly one location for the (future) weather widget — unpins any
- * currently-pinned rows in the same write.
- */
-async function setPinnedForWeather(locationId) {
-  const target = await locationsCollection.find(locationId);
-  const pinned = await locationsCollection.query(_watermelondb.Q.where('pinned_for_weather', true)).fetch();
-  await _index.default.write(async () => {
-    const now = new Date();
-    const batch = pinned.filter(l => l.id !== locationId).map(l => l.prepareUpdate(r => {
-      r.pinnedForWeather = false;
-      r.updatedAt = now;
-    }));
-    batch.push(target.prepareUpdate(r => {
-      r.pinnedForWeather = true;
-      r.updatedAt = now;
-    }));
-    await _index.default.batch(batch);
-  });
+/** The reader's own country (alpha-2) from their facts and places, or null (`ownCountry`). */
+async function readOwnCountry() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const {
+    getFacts
+  } = require("./fact-service");
+  const [facts, rows] = await Promise.all([getFacts(), getAll()]);
+  return (0, _factPlaces.ownCountry)(facts, rows);
 }
 
-/**
- * Relabels a place (Places ••• > Relabel). (city, country, role) stays unique:
- * when the new role already has a twin for the same place, this row goes and
- * the twin stays, taking over the weather pin if this row held it. Not a
- * change-log row (owner: unlogged relabel).
- */
-async function setRoleLocal(locationId, role) {
-  const record = await locationsCollection.find(locationId);
-  if (record.role === role) return;
-  const twin = (await locationsCollection.query(_watermelondb.Q.where('country_code', record.countryCode)).fetch()).find(l => l.id !== locationId && l.role === role && l.countryCode === record.countryCode && (0, _normalizeKey.normalizeKeyOrEmpty)(l.city) === (0, _normalizeKey.normalizeKeyOrEmpty)(record.city));
-  await _index.default.write(async () => {
-    const now = new Date();
-    if (!twin) {
-      await record.update(l => {
-        l.role = role;
-        l.provenance = 'user'; // the reader's word now: the sweep leaves it alone
-        l.updatedAt = now;
-      });
-      return;
-    }
-    const ops = [record.prepareDestroyPermanently()];
-    if (record.pinnedForWeather && !twin.pinnedForWeather) {
-      ops.push(twin.prepareUpdate(l => {
-        l.pinnedForWeather = true;
-        l.updatedAt = now;
-      }));
-    }
-    await _index.default.batch(ops);
-  });
-}
+/** Places carry no role. Kept registered because older builds still send it;
+ *  it changes nothing. */
+async function setRoleLocal(_locationId, _role) {}
 const setRole = exports.setRole = (0, _command.command)('setRole', setRoleLocal);
 async function deleteLocation(locationId) {
   const record = await locationsCollection.find(locationId);

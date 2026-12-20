@@ -6,7 +6,7 @@ Object.defineProperty(exports, "__esModule", {
 exports.default = void 0;
 var _watermelondb = require("@nozbe/watermelondb");
 var _default = exports.default = (0, _watermelondb.appSchema)({
-  version: 60,
+  version: 61,
   tables: [
   // ── On-Device Domain ──────────────────────────────────────────
 
@@ -1099,6 +1099,19 @@ var _default = exports.default = (0, _watermelondb.appSchema)({
     // The language `llm_headline` is written in. Null on older rows.
     {
       name: 'label_language',
+      type: 'string',
+      isOptional: true
+    },
+    // ── Keep setting and check gaps (schema v61) ───────────────────
+    // keep_for: '2d' | '1w' | '1m' | 'always'; NULL reads as 'always'
+    // (lib/tracking/story-keep.ts). check_gaps_json: [{fromMs, toMs}]
+    // stretches the device could not check the story.
+    {
+      name: 'keep_for',
+      type: 'string',
+      isOptional: true
+    }, {
+      name: 'check_gaps_json',
       type: 'string',
       isOptional: true
     }, {

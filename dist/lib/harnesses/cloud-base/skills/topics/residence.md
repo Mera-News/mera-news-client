@@ -13,7 +13,7 @@ outputs:
   - "one SAFETY topic at the city the user lives in, always"
   - "[] when the fact names no place to ladder"
 examples:
-  - "Alfama neighbourhood news"
+  - "Alfama news"
   - "Lisbon news"
   - "Portugal tax changes"
   - "EU migration policy"
@@ -101,7 +101,7 @@ city beats and the one safety topic. "Portugal healthcare reform" is excluded, s
 topic repeats it.
 
 ```json
-["Alfama neighbourhood news", "Lisbon news", "Portugal tax changes", "EU migration policy", "Portugal energy prices", "Bank of Portugal interest rates", "Portugal flu season", "Portugal cyberattacks", "Portugal terror threat level", "Portugal rail strikes", "Lisbon housing rules", "Lisbon metro disruptions", "Lisbon shootings stabbings incidents"]
+["Alfama news", "Lisbon news", "Portugal tax changes", "EU migration policy", "Portugal energy prices", "Bank of Portugal interest rates", "Portugal flu season", "Portugal cyberattacks", "Portugal terror threat level", "Portugal rail strikes", "Lisbon housing rules", "Lisbon metro disruptions", "Lisbon shootings stabbings incidents"]
 ```
 
 Twelve, with room under twenty for more.

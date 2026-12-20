@@ -42,7 +42,6 @@ var _feedOrderStore = require("../stores/feed-order-store");
 // Writers that are deliberately not registered:
 // - recordOpen, recordPublicationVisit, markSeen, advanceSeenWatermark and the feed card state are
 //   display marks. They write on the phone first and travel in one `marks` command (below).
-// - setWeight in location-service is only called inside registered writers, which run on the pod.
 // - replaceFact, removeEmptyFact, untrackStory, keepArticleForTrackedStory and removeArticleFeedback
 //   are only called inside registered writers or by tasks the pod runs itself.
 // - flushPendingDeletes is the pod's own timer closing the topic delete window.
@@ -109,10 +108,12 @@ const COMMANDS = exports.COMMANDS = {
   saveStandaloneArticle: _savedArticleSuggestionService.saveStandaloneArticle,
   saveSuggestion: _savedArticleSuggestionService.saveSuggestion,
   setFactPlaces: _factService.setFactPlaces,
+  setFactTopicsAuto: _factService.setFactTopicsAuto,
   setLocationWeightLogged: _locationPersonaActions.setLocationWeightLogged,
   setRole: _locationService.setRole,
   setSetting: _settingService.setSetting,
   setSourcePrefFromUi: _publicationPrefUiActions.setSourcePrefFromUi,
+  setStoryKeepFor: _trackActions.setStoryKeepFor,
   setWeight: _topicService.setWeight,
   stopNewsForFact: _factService.stopNewsForFact,
   trackStoryWithProposal: _trackActions.trackStoryWithProposal,

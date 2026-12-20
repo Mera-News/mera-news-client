@@ -7,6 +7,7 @@ exports.loadSectionSnapshots = loadSectionSnapshots;
 var _topicService = require("../database/services/topic-service");
 var _factService = require("../database/services/fact-service");
 var _locationService = require("../database/services/location-service");
+var _factPlaces = require("../news-harness/persona-management/fact-places");
 // section-snapshots — the small RN-coupled loader that reads the persona-v3
 // tables (topics / facts / locations) into the plain Map snapshots the pure
 // fact-ownership cores consume (`resolveOwnership` in feed-select/ownership,
@@ -21,7 +22,7 @@ var _locationService = require("../database/services/location-service");
  * consume. Small tables (topics/facts/locations) — one shot per rebuild.
  */
 async function loadSectionSnapshots() {
-  const [topicRows, factRows, locationRows, topicCount] = await Promise.all([(0, _topicService.getActiveTopicSnapshots)(), (0, _factService.getFactSectionSnapshots)(), (0, _locationService.getAll)(), (0, _topicService.countAllTopics)()]);
+  const [topicRows, factRows, locationRows, topicCount, own] = await Promise.all([(0, _topicService.getActiveTopicSnapshots)(), (0, _factService.getFactSectionSnapshots)(), (0, _locationService.getAll)(), (0, _topicService.countAllTopics)(), (0, _locationService.readOwnCountry)()]);
   const topics = new Map();
   for (const t of topicRows) {
     topics.set(t.id, {
@@ -43,13 +44,13 @@ async function loadSectionSnapshots() {
     factStatements.set(f.id, f.statement);
   }
   const locations = new Map();
-  for (const l of locationRows) {
+  // The reader's place order: their own country first, then as added.
+  for (const l of (0, _factPlaces.ownCountryFirst)(locationRows, own)) {
     locations.set(l.id, {
       city: l.city,
       region: l.region,
       countryCode: l.countryCode,
-      country: null,
-      weight: l.weight
+      country: null
     });
   }
   return {

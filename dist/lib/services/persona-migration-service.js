@@ -91,11 +91,7 @@ async function runPersonaMigrationIfNeeded() {
       const locationByFactId = new Map();
       for (const candidate of plan.locationCandidates) {
         const record = await (0, _locationService.upsertLocation)({
-          city: candidate.city,
-          region: candidate.region,
           countryCode: candidate.countryCode,
-          role: candidate.role,
-          weight: candidate.weight,
           validUntil: candidate.validUntil,
           provenance: 'migration',
           sourceFactId: candidate.sourceFactId

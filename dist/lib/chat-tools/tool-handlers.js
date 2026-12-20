@@ -235,6 +235,12 @@ function triggerTopicGeneration(savedFactEntries) {
   void startTopicGeneration(savedFactEntries);
 }
 
+/** False for a fact whose topics the reader manages. A fact not found (or a failed read) counts as on. */
+async function topicsAutoFor(factId) {
+  const fact = (await (0, _factService.getFacts)().catch(() => [])).find(f => f.id === factId);
+  return !fact || (0, _factService.isFactTopicsAuto)(fact);
+}
+
 /**
  * ONE QUEUED JOB PER FACT, cloud or on-device. Every run is ISOLATED:
  * the handler sees this fact alone, and combination topics come only from the
@@ -245,7 +251,8 @@ function triggerTopicGeneration(savedFactEntries) {
  * Resolves once the jobs are enqueued, not when generation is done: the cards
  * observe `topics_status`. Never rejects.
  */
-async function startTopicGeneration(savedFactEntries) {
+async function startTopicGeneration(savedFactEntries, /** The reader asked (Retry): runs even on a fact whose topics the reader manages. */
+opts = {}) {
   if (savedFactEntries.length === 0) return;
   if (!(0, _aiAccessGate.meraAiAllowed)()) return;
   const useCloud = _meraProtocolStore.useMeraProtocolStore.getState().processingMode === _graphqlTypes.ProcessingMode.Cloud;
@@ -253,7 +260,8 @@ async function startTopicGeneration(savedFactEntries) {
     if (enqueuingTopicGen.has(entry.id)) return;
     enqueuingTopicGen.add(entry.id);
     try {
-      if (await (0, _inferenceJobService.hasPendingJob)('topic_gen', 'factId', entry.id)) return;
+      const [pending, auto] = await Promise.all([(0, _inferenceJobService.hasPendingJob)('topic_gen', 'factId', entry.id), opts.asked ? true : topicsAutoFor(entry.id)]);
+      if (pending || !auto) return;
       await (0, _inferenceJobService.enqueueJob)('topic_gen', {
         factId: entry.id,
         factStatement: entry.statement,
@@ -314,7 +322,9 @@ async function retryTopicGenerationLocal(factId, factStatement, skillId) {
     id: factId,
     statement: factStatement,
     skillId
-  }]);
+  }], {
+    asked: true
+  });
 }
 const retryTopicGeneration = exports.retryTopicGeneration = (0, _command.command)('retryTopicGeneration', retryTopicGenerationLocal);
 

@@ -170,7 +170,7 @@ Mera is a project funded by its readers: subscriptions are what keep it going. A
 
 A fact is for something that touches your own life: where you live, your work, your money, your health, your family, a trip you are taking. Mera's AI reads the news against your profile to work out the impact on you, so "I'm going to Monaco" or "I work for a Formula 1 team" belongs there. Stories that change something for you reach your Feed, each with a reason.
 
-Everything else is better followed as a story: a sport, a team, an artist, a game, an election, anything you simply like or want to keep up with. "I like Formula 1" says nothing the news could change for you, so there is no impact to work out. New articles land in Followed stories.
+Everything else is better followed as a story: a sport, a team, an artist, a game, an election, anything you simply like or want to keep up with. "I like Formula 1" says nothing the news could change for you, so there is no impact to work out. New articles land in Followed stories. Each followed story keeps its articles for 2 days unless you pick 1 week, 1 month or Always under Keep articles for, when you follow it or on the story's page.
 
 Following is free and unlimited, and no AI reads followed stories, so they use none of your daily cloud reading. There is one overlap: an article that also matches a fact is read because of that fact, and that reading counts. When you ask to follow something in chat, the AI works with your own words to suggest what to follow and to name the story. It does not read the articles.
 

@@ -7,7 +7,6 @@ exports.applyPersonaActions = exports.applyPersonaAction = void 0;
 var topicService = _interopRequireWildcard(require("./topic-service"));
 var factService = _interopRequireWildcard(require("./fact-service"));
 var suppressionService = _interopRequireWildcard(require("./suppression-service"));
-var locationService = _interopRequireWildcard(require("./location-service"));
 var publicationPreferenceService = _interopRequireWildcard(require("./publication-preference-service"));
 var changeLogService = _interopRequireWildcard(require("./persona-change-log-service"));
 var mutationRailsService = _interopRequireWildcard(require("./mutation-rails-service"));
@@ -355,7 +354,7 @@ async function dispatch(action, source) {
         // change-log summary has to name the pattern (a bare id is useless in the
         // audit list), and the row's strength is what decides whether the
         // un-exclude sweep runs. The service exposes no getById, so this mirrors
-        // SET_LOCATION_WEIGHT's getAll + find.
+        // the getAll + find other services use.
         const all = await suppressionService.getAll();
         const existing = all.find(s => s.id === suppressionId);
         if (!existing) return {
@@ -391,36 +390,12 @@ async function dispatch(action, source) {
         };
       }
 
-    // -- Location weight ----------------------------------------------------
+    // -- Location weight: places carry none; older builds may still send it --
     case _actionNames.ACTION_NAMES.SET_LOCATION_WEIGHT:
-      {
-        if (!action.locationId) return skipped(action, 'missing locationId');
-        if (typeof action.weight !== 'number') return skipped(action, 'missing weight');
-        const all = await locationService.getAll();
-        const loc = all.find(l => l.id === action.locationId);
-        if (!loc) return {
-          applied: false,
-          summary: 'location not found'
-        };
-        const before = loc.weight;
-        const after = Math.max(0, Math.min(1, action.weight)); // location weights ∈ [0,1]
-        await locationService.setWeight(action.locationId, after);
-        const row = await changeLogService.append({
-          actionType: _actionNames.ACTION_NAMES.SET_LOCATION_WEIGHT,
-          action: {
-            targetId: action.locationId,
-            before,
-            after
-          },
-          source,
-          summary: `Adjusted location weight ${fmt(before)} → ${fmt(after)}`
-        });
-        return {
-          applied: true,
-          changeLogId: row.id,
-          summary: 'Adjusted location weight'
-        };
-      }
+      return {
+        applied: false,
+        summary: 'place weights are not used'
+      };
 
     // -- Publication preference ---------------------------------------------
     case _actionNames.ACTION_NAMES.SET_PUBLICATION_PREF:

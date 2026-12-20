@@ -30,7 +30,10 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 // ONE batched cloud call per run: this job's fact plus up to seven pending
 // siblings of the same pass (the gateway's batch concurrency). Each fact gets
 // its own call over itself plus up to 25 supporting facts, newest first, with
-// no location line. Results are deduped against every topic on the device, the
+// no location line. Only place facts (residence, family, origin) that share a
+// country pair; a place fact beside a job made topics like
+// "Nieuw-West AI news app regulation". A fact whose topics the reader manages
+// gets no call and no write. Results are deduped against every topic on the device, the
 // full declined list and each other, then written per fact as a diff by
 // `applyComboTopicsForFact`, which also marks that fact's job done.
 //
@@ -43,6 +46,26 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 /** Supporting facts per call, newest first. */
 const COMBO_MAX_SUPPORTING_FACTS = exports.COMBO_MAX_SUPPORTING_FACTS = 25;
 const COMBO_TEMPERATURE = 0.3;
+const PLACE_SKILLS = new Set(['topics/residence', 'topics/family', 'topics/origin']);
+const PLACE_OPENING = /^\s*(?:lives in|parents live in|from|grew up in)\b/i;
+
+/** Clearly about a place: a place skill by attribute, or a statement that opens like one. Work and interest facts never pair. */
+function pairable(fact) {
+  if (PLACE_SKILLS.has((0, _meraHarness.topicSkillForAttribute)(fact.questionnaireAttribute))) return true;
+  // A chat-made fact carries no attribute: only a place opening counts, since work is worded too many ways to list.
+  return PLACE_OPENING.test(fact.statement);
+}
+function countriesOf(fact) {
+  return new Set((0, _factPlaces.factPlaces)(fact).map(p => (0, _factPlaces.parsePlace)(p)?.country).filter(c => !!c));
+}
+
+/** The facts a combination for `fact` may draw on: both pairable, sharing at least one country. */
+function comboPartners(fact, facts) {
+  if (!pairable(fact)) return [];
+  const mine = countriesOf(fact);
+  if (mine.size === 0) return [];
+  return facts.filter(f => f.id !== fact.id && pairable(f) && [...countriesOf(f)].some(c => mine.has(c)));
+}
 /** Four topics plus JSON is well under this; thinking is off. */
 const COMBO_MAX_TOKENS = 400;
 async function handleTopicComboJob(payload, ctx) {
@@ -68,10 +91,11 @@ async function handleTopicComboJob(payload, ctx) {
     let applied = 0;
     for (const w of work) {
       const fact = byId.get(w.factId);
-      const supporting = fact ? facts.filter(f => f.id !== fact.id).slice(0, COMBO_MAX_SUPPORTING_FACTS).map(f => f.statement) : [];
+      const supporting = fact && (0, _factService.isFactTopicsAuto)(fact) ? comboPartners(fact, facts).slice(0, COMBO_MAX_SUPPORTING_FACTS).map(f => f.statement) : [];
       if (!fact || supporting.length === 0) {
-        // Deleted since the pass was queued, or nothing to combine with: an
-        // empty apply clears any stale combo rows and settles the job.
+        // Deleted since the pass was queued, managed by the reader, or nothing to
+        // combine with: an empty apply clears any stale combo rows (never on a
+        // fact the reader manages) and settles the job.
         await (0, _comboPassService.applyComboTopicsForFact)(w.factId, [], w.jobId);
         outstanding.delete(w.jobId);
         continue;

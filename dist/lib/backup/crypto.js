@@ -4,10 +4,12 @@ Object.defineProperty(exports, "__esModule", {
   value: true
 });
 exports.BACKUP_KEY_BYTES = void 0;
+exports.backupKeyTag = backupKeyTag;
 exports.decodeRecoveryCode = decodeRecoveryCode;
 exports.encodeRecoveryCode = encodeRecoveryCode;
 exports.generateBackupKey = generateBackupKey;
 var _utils = require("@noble/ciphers/utils.js");
+var _sha = require("@noble/hashes/sha2.js");
 // Backup crypto: the key and the recovery code the user writes down.
 //
 // The key model was decided with the user: a device-generated 32-byte key,
@@ -48,6 +50,19 @@ const CHECK_ALPHABET = `${ALPHABET}*~$=U`;
 /** The 32-byte key that actually encrypts a blob. */
 function generateBackupKey() {
   return (0, _utils.randomBytes)(BACKUP_KEY_BYTES);
+}
+const KEY_TAG_DOMAIN = new TextEncoder().encode('mera-backup-key-tag-v1');
+
+/**
+ * 16 hex digits naming a key, for backup file names: the first 8 bytes of
+ * SHA-256(domain ‖ key). One-way, so it reveals nothing of a random 32-byte key,
+ * and 64 bits keep two keys from sharing a tag in practice.
+ */
+function backupKeyTag(key) {
+  const input = new Uint8Array(KEY_TAG_DOMAIN.length + key.length);
+  input.set(KEY_TAG_DOMAIN);
+  input.set(key, KEY_TAG_DOMAIN.length);
+  return Array.from((0, _sha.sha256)(input).subarray(0, 8), b => b.toString(16).padStart(2, '0')).join('');
 }
 
 /**

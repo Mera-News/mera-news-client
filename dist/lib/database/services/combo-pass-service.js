@@ -257,7 +257,8 @@ function observeActiveComboJobCount() {
  *   FULL declined list and every normalized text on the device veto them.
  * - `fact.metadata.topics` is pruned and appended in the same batch.
  * - Non-combo rows are never read into the diff, so never touched.
- * - A deleted fact is a no-op that still marks the job done.
+ * - A deleted fact, or one whose topics the reader manages, is a no-op that
+ *   still marks the job done.
  */
 async function applyComboTopicsForFact(factId, texts, jobId) {
   const result = {
@@ -274,7 +275,8 @@ async function applyComboTopicsForFact(factId, texts, jobId) {
     };
   })] : [];
   const fact = await factsCollection.find(factId).catch(() => null);
-  if (!fact) {
+  // A fact whose topics the reader manages is never written: the job only settles.
+  if (!fact || !(0, _factService.isFactTopicsAuto)(fact)) {
     if (job) {
       await _index.default.write(async () => {
         await _index.default.batch(markDone(result));
@@ -471,13 +473,14 @@ async function finishComboPassIfDrained() {
 }
 
 /**
- * Turn the pending flag into a pass. Cloud: one job per fact, then wake the
- * queue. On-device, or no facts left: no pass, clear the flag and refresh.
+ * Turn the pending flag into a pass. Cloud: one job per fact where Mera manages
+ * topics, then wake the queue. On-device, or no such fact left: no pass, clear
+ * the flag and refresh.
  */
 async function runPendingComboPass() {
   if (!(await isComboPending())) return 'none';
   const mode = await readProcessingModeSetting();
-  const facts = await (0, _factService.getFacts)();
+  const facts = (await (0, _factService.getFacts)()).filter(_factService.isFactTopicsAuto);
   if (mode !== _graphqlTypes.ProcessingMode.Cloud || facts.length === 0) {
     await clearComboPending();
     await runEndOfPassRefresh();

@@ -129,13 +129,11 @@ async function loadPersonaScoringContext(nowMs = Date.now()) {
       locationId: t.locationId ?? undefined
     });
   }
-  const personaLocations = locations.filter(l => l.validUntil == null || l.validUntil > nowMs).map(l => (0, _personaContext.normalizeLocation)({
+  const personaLocations = locations.filter(l => l.validUntil == null || l.validUntil > nowMs).map(l =>
+  // A place names a country only: older rows' city and region are not read.
+  (0, _personaContext.normalizeLocation)({
     id: l.id,
-    city: l.city ?? undefined,
-    region: l.region ?? undefined,
     countryCode: l.countryCode,
-    role: l.role,
-    weight: l.weight,
     validUntilMs: l.validUntil ?? undefined
   }));
   const pubPrefs = (0, _personaContext.buildPubPrefs)(pubPrefRows.map(p => ({

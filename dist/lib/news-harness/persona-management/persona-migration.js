@@ -3,11 +3,8 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.MIGRATION_TOPIC_SEED_WEIGHT = exports.MIGRATION_ROLE_WEIGHTS = exports.MIGRATION_FACT_WEIGHT = void 0;
+exports.MIGRATION_TOPIC_SEED_WEIGHT = exports.MIGRATION_FACT_WEIGHT = void 0;
 exports.buildPersonaMigrationPlan = buildPersonaMigrationPlan;
-exports.inferLocationRole = inferLocationRole;
-exports.namesOtherPerson = namesOtherPerson;
-exports.namesRelative = namesRelative;
 exports.normalizeTopicText = normalizeTopicText;
 exports.parseLocationFromStatement = parseLocationFromStatement;
 exports.resolveCountryCode = resolveCountryCode;
@@ -40,6 +37,8 @@ const MIGRATION_TOPIC_SEED_WEIGHT = exports.MIGRATION_TOPIC_SEED_WEIGHT = 0.75;
 const MIGRATION_FACT_WEIGHT = exports.MIGRATION_FACT_WEIGHT = 1.0;
 
 // ── Input / output shapes (plain data; no DB, no RN) ─────────────────────
+
+/** A country row the migration derives. `city` only links the fact's topics; the row stores none. */
 
 // ── Normalization ────────────────────────────────────────────────────────
 
@@ -154,17 +153,6 @@ const COUNTRY_CODES = {
   'australia': 'AU',
   'new zealand': 'NZ'
 };
-
-/** Seed location weights per inferred role (migration defaults; user-tunable
- *  later). Home anchors the persona; interest is weakest. */
-const MIGRATION_ROLE_WEIGHTS = exports.MIGRATION_ROLE_WEIGHTS = {
-  home: 1.0,
-  work: 0.8,
-  family: 0.7,
-  partner_family: 0.6,
-  travel: 0.6,
-  interest: 0.4
-};
 function normalizePlace(s) {
   // Strip trailing punctuation and parentheticals like "Europe (EU)".
   return s.replace(/\([^)]*\)/g, '').replace(/[.!?]+$/g, '').trim().replace(/\s+/g, ' ');
@@ -185,35 +173,6 @@ function isContinent(segment) {
  */
 function resolveCountryCode(segment) {
   return COUNTRY_CODES[normalizePlace(segment).toLowerCase()] ?? null;
-}
-
-/**
- * Role inference from the fact statement. Order matters: partner-family
- * keywords ("girlfriend's parents") must win over plain family ("parents"),
- * and family ("parents live in") must win over home ("lives in"). Work ("works
- * in", "job at") is checked last, so a statement that also says where the
- * person lives or travels keeps that stronger or more specific role.
- */
-/** A friend, colleague or neighbour's place is never the reader's own home or work. */
-function namesOtherPerson(statement) {
-  return /\b(friends?|colleagues?|co-?workers?|neighbou?rs?|acquaintances?|classmates?|roommates?|flatmates?)\b/i.test(statement);
-}
-
-/** A relative or partner: the only other people whose place is Family. */
-function namesRelative(statement) {
-  return /(girlfriend|boyfriend|partner|in-law|parent|family|mother|father|\bmom\b|\bdad\b|brother|sister|grand|\b(?:son|daughter|wife|husband|children|kids?|cousins?|aunt|uncle)\b)/i.test(statement);
-}
-function inferLocationRole(statement) {
-  const s = statement.toLowerCase();
-  if (/(girlfriend|boyfriend|partner|in-law)/.test(s)) return 'partner_family';
-  if (/(parent|family|mother|father|\bmom\b|\bdad\b|brother|sister|grand)/.test(s)) return 'family';
-  if (namesOtherPerson(s)) return 'interest';
-  if (/(travell|traveling|\btravel\b|\btrip\b|visit|vacation|holiday)/.test(s)) return 'travel';
-  if (/\blives?\s+(in|at|near)\b|\bliving\s+(in|at|near)\b|\bmoved\s+to\b|\bresides?\b|\bbased\s+in\b|\bhome\s+in\b/.test(s)) {
-    return 'home';
-  }
-  if (/\b(works?|working|worked|employed|job)\s+(in|at|for|near)\b/.test(s)) return 'work';
-  return 'interest';
 }
 
 /**
@@ -274,7 +233,7 @@ function parseLocationFromStatement(statement, resolveCountry = resolveCountryCo
  * Builds the full write plan for a set of facts that have NOT yet been
  * migrated (the runner pre-filters). Pure and deterministic:
  *  - topic rows deduped per fact on normalized text;
- *  - location candidates deduped across facts on (city, country, role);
+ *  - location candidates deduped across facts on (city, country);
  *  - one change-log entry per fact.
  */
 function buildPersonaMigrationPlan(facts) {
@@ -315,17 +274,13 @@ function buildPersonaMigrationPlan(facts) {
     let locationsDerived = 0;
     const parsed = parseLocationFromStatement(fact.statement);
     if (parsed) {
-      const role = inferLocationRole(fact.statement);
-      const key = `${(parsed.city ?? '').toLowerCase()}|${parsed.countryCode}|${role}`;
+      const key = `${(parsed.city ?? '').toLowerCase()}|${parsed.countryCode}`;
       if (!seenLocationKeys.has(key)) {
         seenLocationKeys.add(key);
         locationCandidates.push({
           sourceFactId: fact.id,
           city: parsed.city,
-          region: parsed.region,
           countryCode: parsed.countryCode,
-          role,
-          weight: MIGRATION_ROLE_WEIGHTS[role],
           validUntil: null
         });
         locationsDerived += 1;

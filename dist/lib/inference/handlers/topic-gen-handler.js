@@ -244,7 +244,7 @@ async function finishRegenerate(factId, generated, ownTopics, declined, skillId)
   });
   _floatingChatStore.useFloatingChatStore.getState().notifyFactMutation();
   if (fresh.length > 0) followWithFeedSync();
-  await (0, _topicRegenerationService.maybeFinishTopicRegeneration)();
+  await (0, _topicRegenerationService.afterFactRegenerated)();
   return {
     topics: fresh,
     outcome: fresh.length > 0 ? 'added' : 'nothing-new'
@@ -258,6 +258,14 @@ async function runTopicGen(payload) {
     topics: [],
     outcome: 'nothing-new'
   };
+  // The reader took this fact's topics over after the job was queued: an automatic run writes nothing.
+  if ((payload.mode === 'regenerate' || payload.background === true) && !(0, _factService.isFactTopicsAuto)(fact)) {
+    if (payload.mode === 'regenerate') await (0, _topicRegenerationService.maybeFinishTopicRegeneration)();
+    return {
+      topics: [],
+      outcome: 'nothing-new'
+    };
+  }
   const {
     ownTopics,
     keptTopics,

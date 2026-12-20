@@ -17,6 +17,7 @@ exports.resolveOwnership = resolveOwnership;
 exports.resolveOwningFact = resolveOwningFact;
 exports.resolveOwningFactLenient = resolveOwningFactLenient;
 var _config = require("../core/config");
+var _placeOrder = require("../../algorithms/place-order");
 // feed-select/ownership — PURE, RN-free fact-ownership + display-bucket cores.
 //
 // No imports of lib/database, lib/stores, expo, react-native, or watermelondb.
@@ -228,18 +229,17 @@ function isHeadlineSectionId(id) {
  * `fact.weight` — this is what lets synthetic headline sections be ordered
  * against real fact sections without a second sort dimension.
  *
- * COUNTRY = `HEADLINE_SECTION_BASE` × the strongest weight among the user's
- * locations in that country (absent ⇒ 1.0); GLOBAL = the fixed
- * `GLOBAL_SECTION_WEIGHT`. Both constants are pre-existing
- * (`scoringEngine`, pinned by config.test.ts) and are used here at their
- * documented meaning: a full-weight home country (0.55) outranks a
- * down-weighted fact while default-weight (1.0) fact sections stay above every
- * headline section, and GLOBAL (0.35) sits below every country section.
+ * COUNTRY = `HEADLINE_SECTION_BASE` × `PLACE_WEIGHT` (0.275) for every country,
+ * since places carry no weight; GLOBAL = the fixed `GLOBAL_SECTION_WEIGHT`
+ * (0.35), so GLOBAL sits above every country section, as it always did for a
+ * place at the default weight. Default-weight (1.0) fact sections stay above
+ * both. Country sections among themselves follow the reader's place order (the
+ * selector's `sortRows`).
  */
-function headlineSectionWeight(scope, locationWeight, config = _config.DEFAULT_HARNESS_CONFIG) {
+function headlineSectionWeight(scope, config = _config.DEFAULT_HARNESS_CONFIG) {
   const e = config.scoringEngine;
   if (scope === 'GLOBAL') return e.GLOBAL_SECTION_WEIGHT;
-  return e.HEADLINE_SECTION_BASE * (locationWeight ?? 1);
+  return e.HEADLINE_SECTION_BASE * _placeOrder.PLACE_WEIGHT;
 }
 
 // --- Input projections (plain; no DB/RN) ----------------------------------
@@ -259,7 +259,9 @@ function headlineSectionWeight(scope, locationWeight, config = _config.DEFAULT_H
 
 /** Facts snapshot entry (id → this). */
 
-/** Location snapshot entry (id → this), for headline-section titles/weights. */
+/** Location snapshot entry (id → this), for headline-section titles and order.
+ *  The map holds the places in the reader's order: their own country first,
+ *  then as added. */
 
 // --- Ownership resolution -------------------------------------------------
 

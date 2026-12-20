@@ -29,7 +29,7 @@ const NO_ANSWERS = {
   at: 0
 };
 function countryOf(locations) {
-  const row = locations.find(_progress.isCountryRow) ?? locations.find(l => l.role === 'home');
+  const row = locations.find(_progress.isCountryRow);
   return row ? {
     code: row.countryCode.toUpperCase(),
     createdAt: row.createdAt.getTime()
@@ -38,7 +38,7 @@ function countryOf(locations) {
 function useAnswers() {
   const [answers, setAnswers] = (0, _react.useState)(NO_ANSWERS);
   (0, _react.useEffect)(() => {
-    const sub = (0, _rxjs.combineLatest)([(0, _locationService.observeAll)(), (0, _factService.observeFacts)(), (0, _trackedStoryService.observeActive)()]).subscribe(([locations, facts, stories]) => {
+    const sub = (0, _rxjs.combineLatest)([(0, _locationService.observeAll)(), (0, _factService.observeFacts)(), (0, _trackedStoryService.observeActive)(['last_checked_at'])]).subscribe(([locations, facts, stories]) => {
       const country = countryOf(locations);
       setAnswers({
         country,
@@ -54,7 +54,8 @@ function useAnswers() {
           label: s.llmHeadline || s.topicText || s.fallbackTitle,
           topicId: s.topicId,
           memberIds: s.memberArticleIds ?? [],
-          createdAt: s.createdAt.getTime()
+          createdAt: s.createdAt.getTime(),
+          checkedAt: s.lastCheckedAt?.getTime() ?? null
         })),
         at: Date.now()
       });

@@ -7,6 +7,7 @@ var _notificationService = require("../../database/services/notification-service
 var _factCheckRecordService = require("../../database/services/fact-check-record-service");
 var _savedArticleSuggestionService = require("../../database/services/saved-article-suggestion-service");
 var _SuggestionSyncService = require("../../services/SuggestionSyncService");
+var _trackActions = require("../../tracking/track-actions");
 var _AppScheduler = require("../AppScheduler");
 var _backgroundIdle = require("../background-idle");
 var _schedulerPersistence = require("../scheduler-persistence");
@@ -65,6 +66,12 @@ _AppScheduler.AppScheduler.register({
     const factCheckCount = await (0, _factCheckRecordService.deleteExpiredFactChecks)(Date.now() - FACT_CHECK_UNATTRIBUTED_TTL_MS, Date.now() - FACT_CHECK_MAX_TTL_MS);
     if (factCheckCount > 0) {
       ctx.log(`pruned ${factCheckCount} fact checks (unattributed >7d, any >90d)`);
+    }
+
+    // Followed stories drop the articles past their keep window, before the sweep below.
+    const keepCount = await (0, _trackActions.pruneAllStoriesByKeep)();
+    if (keepCount > 0) {
+      ctx.log(`dropped ${keepCount} followed-story articles past their keep window`);
     }
 
     // After the fact-check sweep: drop retention snapshots in

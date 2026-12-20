@@ -51,12 +51,13 @@ async function saveOnboardingCountry(alpha2) {
   const code = alpha2.trim().toUpperCase();
   const rows = (await (0, _locationService.getAll)()).filter(_progress.isCountryRow);
   if (!(rows.length === 1 && rows[0].countryCode.toUpperCase() === code)) {
-    for (const row of rows) await (0, _locationPersonaActions.deleteUserLocation)(row);
+    for (const row of rows) {
+      await (0, _locationPersonaActions.deleteUserLocation)(row);
+      // A corrected answer is not a removed place: facts may still bring that country back.
+      await (0, _locationService.setPlaceRemoved)(row.countryCode, null, false);
+    }
     await (0, _locationPersonaActions.addUserLocation)({
-      city: null,
-      region: null,
-      countryCode: code,
-      role: 'home'
+      countryCode: code
     });
   }
   // A place alone drives a sync: the country's headlines start downloading and being read now.

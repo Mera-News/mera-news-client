@@ -55,6 +55,7 @@ function textNamesPlaces(text, places, inBloc) {
     if (!cc) continue;
     if (named.has(cc)) return true;
     if (blocs.some(b => inBloc(b).includes(cc))) return true;
+    // Region and city come only from places stored before the sweep kept countries only.
     if (p.region && wordRe(p.region).test(text)) return true;
     if (p.city && wordRe(p.city).test(text)) return true;
   }

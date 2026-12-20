@@ -12,6 +12,7 @@ var _loggerAdapter = require("../../news-harness-app/logger-adapter");
 var _topicTopup = require("../../news-harness/persona-management/topic-topup");
 var _topicGeneration = require("../../news-harness/persona-management/topic-generation");
 var _factService = require("./fact-service");
+var _factHygiene = require("../../news-harness/persona-management/fact-hygiene");
 var _factPlaces = require("../../news-harness/persona-management/fact-places");
 var _graphqlTypes = require("../../generated/graphql-types");
 var _topicService = require("./topic-service");
@@ -104,7 +105,9 @@ shouldCommit) {
       });
       return FAILED;
     }
-    const texts = (0, _topicGeneration.parseTopicsFromOutput)(result.output, target.statement, _loggerAdapter.appHarnessLogger);
+
+    // The prompt asks for at most requestCount; a model that sends more must not overfill the fact.
+    const texts = (0, _topicGeneration.parseTopicsFromOutput)(result.output, target.statement, _loggerAdapter.appHarnessLogger).slice(0, candidate.requestCount);
     if (shouldCommit && !(await shouldCommit())) return FAILED;
     const planned = (0, _topicTopup.planTopupTopicRows)(globalTexts, texts, _topicService.normalizeTopicText);
     const res = await (0, _topicService.replaceTopicsForFact)(factId, planned, retireTopicIds);
@@ -131,10 +134,11 @@ shouldCommit) {
 const samePlaces = (a, b) => a.length === b.length && a.every(p => b.includes(p));
 
 /**
- * Rebuild a fact's topics for its current places: retire the active non-tracked
- * ones and generate replacements (the existing floor applies). Cloud only;
- * skipped for a fact whose news is stopped. Discarded when the places change
- * while the call runs. Never throws.
+ * Rebuild a fact's topics for its current places: retire the active ones Mera
+ * made (llm, combo, migration) and generate replacements (the existing floor
+ * applies). The reader's own topics stay. Cloud only; skipped for a fact whose
+ * news is stopped or whose topics the reader manages. Discarded when the places
+ * change while the call runs. Never throws.
  */
 async function regenerateTopicsForFact(factId) {
   if (!(0, _aiAccessGate.meraAiAllowed)()) return FAILED;
@@ -147,13 +151,13 @@ async function regenerateTopicsForFact(factId) {
     } = require("../../stores/mera-protocol-store");
     if (useMeraProtocolStore.getState().processingMode === _graphqlTypes.ProcessingMode.OnDevice) return FAILED;
     const fact = (await (0, _factService.getFacts)()).find(f => f.id === factId);
-    if (!fact || (0, _factService.isNewsStopped)(fact)) return FAILED;
+    if (!fact || (0, _factService.isNewsStopped)(fact) || !(0, _factService.isFactTopicsAuto)(fact)) return FAILED;
     const snapshot = (0, _factPlaces.factPlaces)(fact);
     const owned = (await (0, _topicService.getByFact)(factId)).filter(t => t.status === 'active');
-    const retireIds = owned.filter(t => t.provenance !== 'tracked').map(t => t.id);
+    const retireIds = owned.filter(t => _factHygiene.FACT_MADE_PROVENANCES.has(t.provenance)).map(t => t.id);
     const outcome = await generateAndReplace(factId, Math.max(1, owned.length), retireIds, async () => {
       const now = (await (0, _factService.getFacts)()).find(f => f.id === factId);
-      return !!now && !(0, _factService.isNewsStopped)(now) && samePlaces((0, _factPlaces.factPlaces)(now), snapshot);
+      return !!now && !(0, _factService.isNewsStopped)(now) && (0, _factService.isFactTopicsAuto)(now) && samePlaces((0, _factPlaces.factPlaces)(now), snapshot);
     });
     if (outcome.ok) await (0, _factService.stampPlacesTopicsFor)(factId, snapshot);
     return outcome;

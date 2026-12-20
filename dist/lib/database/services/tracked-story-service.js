@@ -10,11 +10,14 @@ exports.backfillSnapshotSource = backfillSnapshotSource;
 exports.bindTrackedTopic = bindTrackedTopic;
 exports.findActiveTrackedId = findActiveTrackedId;
 exports.getActiveForTopicReconcile = getActiveForTopicReconcile;
+exports.getActiveStoryIdsToPrune = getActiveStoryIdsToPrune;
 exports.getActiveWithUnstampedLabel = getActiveWithUnstampedLabel;
 exports.getLegacyTrackedForMigration = getLegacyTrackedForMigration;
 exports.getTrackedStoryById = getTrackedStoryById;
+exports.isTopicFollowedElsewhere = isTopicFollowedElsewhere;
 exports.isTracked = isTracked;
 exports.isTrackedStoryMember = isTrackedStoryMember;
+exports.listActiveMemberLedgers = listActiveMemberLedgers;
 exports.listTrackedMemberArticleIds = listTrackedMemberArticleIds;
 exports.markSeen = markSeen;
 exports.mergeMemberSnapshots = mergeMemberSnapshots;
@@ -22,6 +25,7 @@ exports.observeActive = observeActive;
 exports.observeTracked = observeTracked;
 exports.observeTrackedId = observeTrackedId;
 exports.observeUnseenTotal = observeUnseenTotal;
+exports.pruneStoryToKeep = pruneStoryToKeep;
 exports.removeMemberSnapshot = removeMemberSnapshot;
 exports.setLlmHeadline = setLlmHeadline;
 exports.sortTrackedStories = sortTrackedStories;
@@ -33,8 +37,10 @@ var _watermelondb = require("@nozbe/watermelondb");
 var _rxjs = require("rxjs");
 var _index = _interopRequireDefault(require("../index"));
 var _logger = _interopRequireDefault(require("../../logger"));
+var _followSearchText = require("../../tracking/follow-search-text");
 var _storyFoldKey = require("../../tracking/story-fold-key");
 var _marks = require("../../sync/marks");
+var _storyKeep = require("../../tracking/story-keep");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Tracked-Story Service — WatermelonDB adapter for `tracked_stories` (schema
 // v39). Long-lived, user-owned "follow this story" state. Pure CRUD: this file
@@ -147,6 +153,7 @@ async function trackStory(input) {
       m.topicId = topicId;
       m.topicText = topicText;
       m.memberSnapshots = initialSnapshot;
+      m.keepFor = input.keepFor ?? _storyKeep.DEFAULT_KEEP_FOR;
     });
   });
   return created;
@@ -208,6 +215,20 @@ async function listTrackedMemberArticleIds() {
   }
 }
 
+/** Each active followed topic's member ledgers, one per story on it: articles the device already
+ *  took into a story, even after their suggestion row was pruned. */
+async function listActiveMemberLedgers() {
+  const rows = await collection.query(_watermelondb.Q.where('status', 'active')).fetch();
+  const byTopic = new Map();
+  for (const r of rows) {
+    if (!r.topicId) continue;
+    const ledgers = byTopic.get(r.topicId) ?? [];
+    ledgers.push(new Set(r.memberArticleIds ?? []));
+    byTopic.set(r.topicId, ledgers);
+  }
+  return byTopic;
+}
+
 /**
  * Unfollow a story (hard delete). Never throws.
  *
@@ -236,6 +257,13 @@ async function untrackStory(id) {
     });
     return false;
   }
+}
+
+/** Does another active followed story search with this topic? Follows whose search texts differ
+ *  only by filler words ("Utrecht", "Utrecht news") share one topic row. */
+async function isTopicFollowedElsewhere(topicId, exceptId) {
+  const rows = await collection.query(_watermelondb.Q.where('status', 'active'), _watermelondb.Q.where('topic_id', topicId)).fetch();
+  return rows.some(r => r.id !== exceptId);
 }
 
 /**
@@ -271,7 +299,8 @@ async function untrackAndRetireTopic(id, topicId) {
  */
 /** Identity keys that decide whether a story is "the one" being asked about. */
 
-const normalizeScopeText = text => (text ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+// Without filler words, as the follow's topic is: "Bhopal news" and "Bhopal" are one follow.
+const normalizeScopeText = text => (0, _followSearchText.followSearchText)(text ?? '').toLowerCase().replace(/\s+/g, ' ');
 
 /** Trimmed, non-empty form of a {@link TrackedMatchQuery}; null when no key
  *  (id or search text) carries a usable value (nothing can match). */
@@ -348,8 +377,8 @@ function observeTrackedId(query) {
  * Reactive active-story set. Re-emits when the columns that affect ordering /
  * the badge change. Sorted via `sortTrackedStories` (unseen first, newest next).
  */
-function observeActive() {
-  return collection.query(_watermelondb.Q.where('status', 'active')).observeWithColumns(['unseen_count', 'last_update_at', 'llm_headline']).pipe((0, _rxjs.map)(rows => sortTrackedStories(rows)));
+function observeActive(extraColumns = []) {
+  return collection.query(_watermelondb.Q.where('status', 'active')).observeWithColumns(['unseen_count', 'last_update_at', 'llm_headline', ...extraColumns]).pipe((0, _rxjs.map)(rows => sortTrackedStories(rows)));
 }
 
 /** Reactive total unseen count across active stories — drives the tab badge. */
@@ -397,7 +426,9 @@ async function applyUpdates(id, updates) {
     await _index.default.write(async () => {
       await record.update(m => {
         const existing = m.memberArticleIds ?? [];
-        m.memberArticleIds = [...newIds, ...existing].slice(0, MAX_MEMBER_IDS);
+        m.memberArticleIds = [...newIds, ...(updates.ledgerOnlyIds ?? []), ...existing].slice(0, MAX_MEMBER_IDS);
+        // Only older ids recorded: nothing new to show, count or date.
+        if (newIds.length === 0 && (updates.ledgerOnlyIds?.length ?? 0) > 0) return;
         const snapshots = updates.newSnapshots;
         const watermark = m.seenPubWatermarkMs;
         if (snapshots && snapshots.length > 0 && watermark != null) {
@@ -670,7 +701,8 @@ async function getActiveForTopicReconcile() {
   .map(r => ({
     id: r.id,
     topicId: r.topicId,
-    memberArticleIds: r.memberArticleIds ?? []
+    memberArticleIds: r.memberArticleIds ?? [],
+    keepFor: r.keepFor ?? null
   }));
 }
 
@@ -732,13 +764,19 @@ async function bindTrackedTopic(id, topicId, topicText) {
   }
 }
 
-/** Stamp a story as just-checked by the reconcile. Never throws. */
+/** Stamp a story as just-checked by the reconcile. When the previous check is older than the
+ *  server's lookback, the stretch in between is recorded as a gap first. Never throws. */
 async function stampChecked(id) {
   try {
     const record = await collection.find(id);
     await _index.default.write(async () => {
       await record.update(m => {
-        m.lastCheckedAt = new Date();
+        const now = Date.now();
+        const prev = m.lastCheckedAt instanceof Date ? m.lastCheckedAt.getTime() : null;
+        const gaps = m.checkGaps ?? [];
+        const next = (0, _storyKeep.gapsAfterCheck)(gaps, prev, now);
+        if (next !== gaps) m.checkGaps = next;
+        m.lastCheckedAt = new Date(now);
       });
     });
   } catch (err) {
@@ -746,5 +784,52 @@ async function stampChecked(id) {
       id,
       error: String(err)
     });
+  }
+}
+
+/** Active stories that keep less than everything: the daily prune's work list. */
+async function getActiveStoryIdsToPrune() {
+  const rows = await collection.query(_watermelondb.Q.where('status', 'active')).fetch();
+  return rows.filter(r => (0, _storyKeep.readKeepFor)(r.keepFor) !== 'always').map(r => r.id);
+}
+
+/**
+ * Drop a story's snapshots older than its keep window (see `planStoryPrune`), keeping every member
+ * id. With `keepFor` the setting is written in the same write first. Writes nothing when nothing
+ * changes. Returns the article ids whose snapshots went, or null when the write failed (the caller
+ * then releases nothing). Never throws.
+ */
+async function pruneStoryToKeep(id, exemptIds, opts = {}) {
+  try {
+    const record = (await collection.query(_watermelondb.Q.where('id', id)).fetch()).find(r => r.id === id);
+    if (!record) return [];
+    let removed = [];
+    // Plan INSIDE the writer, so a reconcile queued before it cannot put back what it drops.
+    await _index.default.write(async () => {
+      const setting = opts.keepFor && opts.keepFor !== record.keepFor ? opts.keepFor : null;
+      const cutoff = (0, _storyKeep.keepCutoffMs)(setting ?? (0, _storyKeep.readKeepFor)(record.keepFor), Date.now());
+      const plan = cutoff == null ? null : (0, _storyKeep.planStoryPrune)({
+        snapshots: record.memberSnapshots ?? [],
+        unseenCount: record.unseenCount ?? 0,
+        gaps: record.checkGaps ?? []
+      }, cutoff, exemptIds);
+      if (!setting && !plan) return;
+      await record.update(m => {
+        if (setting) m.keepFor = setting;
+        if (plan) {
+          m.memberSnapshots = plan.snapshots;
+          m.unseenCount = plan.unseenCount;
+          m.checkGaps = plan.gaps;
+        }
+      });
+      removed = plan?.removedIds ?? [];
+    });
+    return removed;
+  } catch (err) {
+    _logger.default.warn('[tracked-story] pruneStoryToKeep failed', {
+      id,
+      error: String(err)
+    });
+    return null;
   }
 }

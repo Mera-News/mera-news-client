@@ -21,11 +21,11 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 // trending headlines mostly don't concern the user, so the tab no longer
 // leads with them.
 //
-// Order is `[World, primary country?, ...remaining countries weight-desc]`:
+// Order is `[World, primary country?, ...remaining countries as added]`:
 // World is ALWAYS present and ALWAYS FIRST, and no country is ever dropped.
 // The primary country is elected by
-// {@link electPrimaryCountry} (highest-weight `role: 'home'` row, else
-// highest-weight row overall, else the device country) and de-duped out of
+// {@link electPrimaryCountry} (the reader's own country, else the first
+// row overall, else the device country) and de-duped out of
 // the tail so it never appears twice. Cold-mount lands on the first chip,
 // which is now World.
 //
@@ -41,14 +41,6 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 //     `country_code`, which is ISO alpha-3.
 // So a scope carries BOTH: alpha-2 (for the on-device geo-tag filter) and
 // alpha-3 (the fetch argument). World fetches with the 'GLOBAL' sentinel.
-
-/**
- * Role tags a `locations` row can carry. Deliberately a LOCAL string union
- * rather than an import of `LocationRole` from lib/database/models/Location.ts
- * — that file imports `@nozbe/watermelondb`, and this module is decoupled from
- * the model (see {@link ScopeLocationInput}) so it stays pure and testable.
- * Structurally identical to `LocationRole`, so model rows assign directly.
- */
 
 /** Minimal shape the derivation needs (decoupled from the WatermelonDB model). */
 
@@ -84,13 +76,13 @@ function countryScope(alpha2, alpha3) {
  * the row, so this is the second chip overall).
  *
  * Rule, in order:
- *   1. The highest-weight `role: 'home'` location with a mappable country.
- *   2. Failing that, the highest-weight location with a mappable country.
+ *   1. The reader's own country (`ownCountry`, alpha-2) when it maps.
+ *   2. Failing that, the first location with a mappable country.
  *   3. Failing that, the device-locale country.
  *   4. Failing that, null.
  *
- * `locations` arrives pre-sorted weight-desc (the `location-service` query
- * sorts on `weight`), so "highest-weight" is just "first match".
+ * `locations` arrives in the order added (`location-service` `getAll`), so
+ * "first" is the earliest added.
  *
  * This is the same precedence `loadUserGeoLanguageContext` applies, so the
  * Explore landing chip and the retrieval profile agree on which country is
@@ -98,17 +90,16 @@ function countryScope(alpha2, alpha3) {
  * `getDeviceCountryAlpha2()` hard-falls-back to 'US' and never returns null,
  * so only a caller passing an explicit null/unmappable code reaches step 4.
  */
-function electPrimaryCountry(locations, deviceCountryAlpha2) {
+function electPrimaryCountry(locations, deviceCountryAlpha2, ownCountryAlpha2 = null) {
   const toScope = loc => {
     const alpha3 = alpha2ToAlpha3(loc.countryCode);
     if (!alpha3) return null;
     return countryScope(loc.countryCode.trim().toUpperCase(), alpha3);
   };
-  for (const loc of locations) {
-    if (loc.role !== 'home') continue;
-    const scope = toScope(loc);
-    if (scope) return scope;
-  }
+  const own = ownCountryAlpha2 ? toScope({
+    countryCode: ownCountryAlpha2
+  }) : null;
+  if (own) return own;
   for (const loc of locations) {
     const scope = toScope(loc);
     if (scope) return scope;
@@ -127,14 +118,14 @@ function electPrimaryCountry(locations, deviceCountryAlpha2) {
  *   1. World — always present, always FIRST.
  *   2. The primary country (see {@link electPrimaryCountry}). Omitted only
  *      when neither the locations nor the device country resolve.
- *   3. The remaining location-derived country scopes (weight-desc, the
+ *   3. The remaining location-derived country scopes (in the given order, the
  *      primary excluded so it never appears twice). City/region scopes are no
  *      longer derived — see the module header.
  *   4. `browseCountries` (alpha-2, from lib/explore/browse-countries.ts) —
  *      countries the user added via Sources' "+", in array order. Appended
  *      LAST and deduped against everything above, so a country already
  *      reachable via a location never appears twice. This is display-only:
- *      browse countries carry no location/weight and never affect
+ *      browse countries carry no location and never affect
  *      {@link electPrimaryCountry} — a browse country can never become the
  *      primary chip.
  *
@@ -142,8 +133,8 @@ function electPrimaryCountry(locations, deviceCountryAlpha2) {
  * countries first, so Sources showed a country as added while Explore had no
  * chip for it. The row scrolls, and a scope only fetches when selected.
  */
-function deriveExploreScopes(locations, deviceCountryAlpha2, browseCountries = []) {
-  const primary = electPrimaryCountry(locations, deviceCountryAlpha2);
+function deriveExploreScopes(locations, deviceCountryAlpha2, browseCountries = [], ownCountryAlpha2 = null) {
+  const primary = electPrimaryCountry(locations, deviceCountryAlpha2, ownCountryAlpha2);
   const countryScopes = [];
   const seenAlpha3 = new Set();
   if (primary) {

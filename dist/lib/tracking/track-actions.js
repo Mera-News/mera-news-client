@@ -9,7 +9,9 @@ exports.ensureEnglishStoryLabels = ensureEnglishStoryLabels;
 exports.isSubjectTracked = isSubjectTracked;
 exports.migrateLegacyTrackedStories = migrateLegacyTrackedStories;
 exports.observeSubjectTrackedId = observeSubjectTrackedId;
+exports.pruneAllStoriesByKeep = pruneAllStoriesByKeep;
 exports.retainStoryMember = retainStoryMember;
+exports.setStoryKeepFor = void 0;
 exports.syncFollowedStoryNow = syncFollowedStoryNow;
 exports.trackStoryWithProposal = void 0;
 var _trackedStoryService = require("../database/services/tracked-story-service");
@@ -25,6 +27,8 @@ var _meraProtocolStore = require("../stores/mera-protocol-store");
 var _graphqlTypes = require("../generated/graphql-types");
 var _logger = _interopRequireDefault(require("../logger"));
 var _command = require("../sync/command");
+var _followSearchText = require("./follow-search-text");
+var _storyKeep = require("./story-keep");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Track-flow helper — the single entry point card/detail surfaces call to
 // follow (or unfollow) a story from a FeedbackSubject.
@@ -108,11 +112,12 @@ async function trackStoryWithProposalLocal(subject, scope, opts = {}) {
   }
 
   // 1. Mint the topic keyed on the SEARCH text. Continue even if this fails; the
-  //    story still tracks locally against its origin article.
+  //    story still tracks locally against its origin article. The topic drops
+  //    filler words; the story row keeps the scope as given, so lookups by it hold.
   let topicId = null;
   try {
     const [topic] = await (0, _topicService.createTopics)([{
-      text: searchText,
+      text: (0, _followSearchText.followSearchText)(searchText),
       weight: TRACKED_TOPIC_WEIGHT,
       status: 'active',
       provenance: 'tracked',
@@ -317,7 +322,8 @@ async function deleteTrackedStoryByIdLocal(id) {
     // active story still holds each article, so it needs the list from a row
     // that no longer exists to know what to ask about.
     memberIds = (row?.memberSnapshots ?? []).map(s => s.articleId);
-    const topicId = row?.topicId ?? null;
+    // A topic another active story still searches with stays active.
+    const topicId = row?.topicId && !(await (0, _trackedStoryService.isTopicFollowedElsewhere)(row.topicId, id)) ? row.topicId : null;
     // One write for both, so a failure cannot leave the topic active with no story row.
     if (topicId && (await (0, _trackedStoryService.untrackAndRetireTopic)(id, topicId))) topicRetiredWithRow = true;else if (topicId) await (0, _topicService.retire)(topicId);
   } catch (err) {
@@ -340,6 +346,58 @@ async function deleteTrackedStoryByIdLocal(id) {
   return true;
 }
 const deleteTrackedStoryById = exports.deleteTrackedStoryById = (0, _command.command)('deleteTrackedStoryById', deleteTrackedStoryByIdLocal);
+
+/** Prune one story to its keep window, then release the retention of each article that went,
+ *  one at a time and only after the snapshot write landed (a release reads the snapshots, and
+ *  declines an article a bookmark or a live fact check still holds). Null when the write failed. */
+async function pruneAndRelease(id, exempt, keepFor) {
+  const removed = await (0, _trackedStoryService.pruneStoryToKeep)(id, exempt, {
+    keepFor
+  });
+  if (removed === null) return null;
+  for (const articleId of removed) await (0, _savedArticleSuggestionService.releaseTrackedStoryRetention)(articleId);
+  return removed.length;
+}
+
+/**
+ * Set how long a followed story keeps its articles. A shorter window drops the older articles at
+ * once (the reader's bookmarks stay). False when the write failed. Never throws.
+ */
+async function setStoryKeepForLocal(id, keepFor) {
+  if (!id || !(0, _storyKeep.isStoryKeepFor)(keepFor)) return false;
+  try {
+    return (await pruneAndRelease(id, await (0, _savedArticleSuggestionService.listSavedArticleIds)(), keepFor)) !== null;
+  } catch (err) {
+    _logger.default.warn('[track-actions] keep setting failed', {
+      id,
+      error: String(err)
+    });
+    return false;
+  }
+}
+const setStoryKeepFor = exports.setStoryKeepFor = (0, _command.command)('setStoryKeepFor', setStoryKeepForLocal);
+
+/**
+ * The daily prune: every active story that keeps less than everything drops the articles past its
+ * window. Skipped on a paired phone (the pod prunes, and the snapshot carries the result). Returns
+ * how many snapshots went. Never throws.
+ */
+async function pruneAllStoriesByKeep() {
+  try {
+    if ((0, _platform.platform)('lib/tracking/track-actions').podCommand) return 0;
+    const ids = await (0, _trackedStoryService.getActiveStoryIdsToPrune)();
+    if (ids.length === 0) return 0;
+    const exempt = await (0, _savedArticleSuggestionService.listSavedArticleIds)();
+    let count = 0;
+    for (const id of ids) count += (await pruneAndRelease(id, exempt)) ?? 0;
+    return count;
+  } catch (err) {
+    _logger.default.warn('[track-actions] keep prune failed', {
+      error: String(err)
+    });
+    return 0;
+  }
+}
 
 /** Is the story described by `subject` already followed (active only)? */
 async function isSubjectTracked(subject) {

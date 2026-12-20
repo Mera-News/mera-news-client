@@ -4,10 +4,12 @@ Object.defineProperty(exports, "__esModule", {
   value: true
 });
 exports.TOPIC_GENERATION_VERSION_KEY = exports.TOPIC_GENERATION_VERSION = exports.REGEN_MAX_ATTEMPTS = exports.FACT_TOPIC_GEN_VERSION = exports.FACT_TOPIC_GEN_ATTEMPTS = void 0;
+exports.afterFactRegenerated = afterFactRegenerated;
 exports.ensureTopicsRegenerated = ensureTopicsRegenerated;
 exports.maybeFinishTopicRegeneration = maybeFinishTopicRegeneration;
 exports.noteRegenerateFailure = noteRegenerateFailure;
 exports.readTopicGenerationVersion = readTopicGenerationVersion;
+exports.regenerateFactTopics = regenerateFactTopics;
 exports.retireReplacedFactTopics = retireReplacedFactTopics;
 var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _watermelondb = require("@nozbe/watermelondb");
@@ -15,7 +17,6 @@ var _index = _interopRequireDefault(require("../index"));
 var _logger = _interopRequireDefault(require("../../logger"));
 var _platform = require("../../platform");
 var _actionNames = require("../../news-harness/persona-management/action-names");
-var _factHygiene = require("../../news-harness/persona-management/fact-hygiene");
 var _InferenceQueue = require("../../inference/InferenceQueue");
 var _meraProtocolStore = require("../../stores/mera-protocol-store");
 var _graphqlTypes = require("../../generated/graphql-types");
@@ -29,19 +30,26 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 // One-time regeneration of fact-made topics after the topic-generation algorithm changes.
 //
 // Bump TOPIC_GENERATION_VERSION in the release that changes how topics are made. Every device then
-// regenerates its fact-made topics (provenance llm, combo, migration) once, after the update applies.
-// The reader's own topics (user, tracked, feedback) and declines are never touched.
+// regenerates its fact-made topics (provenance llm, combo, migration) once, after the update applies,
+// on every fact where Mera manages topics (metadata topics_auto not false), a fact that holds no
+// fact-made topic included. The reader's own topics (user, tracked, feedback) and declines are never
+// touched, and a fact whose news is stopped is left alone.
 //
 // The feed never goes empty: a fact's old topics are retired only after that fact's new topics have
 // landed, in the same write that stamps the fact. A failure or an empty answer keeps the old topics
 // and the next launch retries only the facts still missing. Combo topics are rebuilt once, by the
 // combo pass, after every fact is done.
+//
+// Turning "Mera manages topics" back on runs the same regeneration for one fact, then a combo pass.
+// When it cannot be queued yet the fact is marked owed and a later launch's sweep queues it.
 
 /** Bump when topic generation changes. A device with no row reads as 1. */
-const TOPIC_GENERATION_VERSION = exports.TOPIC_GENERATION_VERSION = 2;
+const TOPIC_GENERATION_VERSION = exports.TOPIC_GENERATION_VERSION = 3;
 const TOPIC_GENERATION_VERSION_KEY = exports.TOPIC_GENERATION_VERSION_KEY = 'topic_generation_version';
 /** Fact metadata key: the version that last regenerated this fact's topics. */
 const FACT_TOPIC_GEN_VERSION = exports.FACT_TOPIC_GEN_VERSION = 'topic_gen_version';
+/** FACT_TOPIC_GEN_VERSION value for a fact owed a one-fact regeneration that could not be queued yet. */
+const FACT_OWED = 0;
 /** Fact metadata key: failed regenerate runs so far. */
 const FACT_TOPIC_GEN_ATTEMPTS = exports.FACT_TOPIC_GEN_ATTEMPTS = 'topic_gen_attempts';
 /** After this many failed runs a fact keeps its old topics and is stamped, so the rest can finish. */
@@ -51,22 +59,39 @@ const FEED_WINDOW_MS = 48 * 60 * 60 * 1000;
 const topicsCollection = _index.default.get('topics');
 const factsCollection = _index.default.get('facts');
 const storiesCollection = _index.default.get('tracked_stories');
+const jobsCollection = _index.default.get('inference_jobs');
 async function readTopicGenerationVersion() {
   const n = Number.parseInt((await (0, _settingService.getSetting)(TOPIC_GENERATION_VERSION_KEY)) ?? '', 10);
   return Number.isFinite(n) && n > 0 ? n : 1;
 }
+const factGenVersion = f => Number(f.metadata?.[FACT_TOPIC_GEN_VERSION]);
 
-/** Ids of facts that own at least one active fact-made topic. */
-async function factIdsWithFactMadeTopics() {
-  const rows = await topicsCollection.query(_watermelondb.Q.where('status', 'active'), _watermelondb.Q.where('provenance', _watermelondb.Q.oneOf([..._factHygiene.FACT_MADE_PROVENANCES])), _watermelondb.Q.where('pending_delete_at', null)).fetch();
-  return new Set(rows.map(r => r.factId).filter(id => !!id));
+/** Facts still waiting for this version's regeneration (a fact marked owed included). */
+async function factsStillOwed() {
+  return (await (0, _factService.getFacts)()).filter(f => (0, _factService.isFactTopicsAuto)(f) && !(0, _factService.isNewsStopped)(f) && factGenVersion(f) !== TOPIC_GENERATION_VERSION);
 }
 
-/** Facts whose fact-made topics still wait for this version's regeneration. */
-async function factsStillOwed() {
-  const withTopics = await factIdsWithFactMadeTopics();
-  const facts = (await (0, _factService.getFacts)()).filter(f => withTopics.has(f.id));
-  return facts.filter(f => Number(f.metadata?.[FACT_TOPIC_GEN_VERSION]) !== TOPIC_GENERATION_VERSION);
+/** Facts marked owed a one-fact regeneration, once the version itself is done. */
+async function factsMarkedOwed() {
+  return (await (0, _factService.getFacts)()).filter(f => (0, _factService.isFactTopicsAuto)(f) && !(0, _factService.isNewsStopped)(f) && factGenVersion(f) === FACT_OWED);
+}
+
+/** Marks the fact owed, so a regeneration that cannot be queued now is queued by a later sweep. */
+async function markFactOwed(factId) {
+  await _index.default.write(async () => {
+    let fact;
+    try {
+      fact = await factsCollection.find(factId);
+    } catch {
+      return;
+    }
+    await fact.update(f => {
+      f.metadata = {
+        ...(f.metadata ?? {}),
+        [FACT_TOPIC_GEN_VERSION]: FACT_OWED
+      };
+    });
+  });
 }
 
 /**
@@ -166,12 +191,71 @@ async function maybeFinishTopicRegeneration() {
     return false;
   }
 }
+
+/**
+ * After a regenerate run landed. During a version sweep: finish the version once every fact is done.
+ * Otherwise it was a one-fact regeneration, and its combinations are rebuilt the same way. Never throws.
+ */
+async function afterFactRegenerated() {
+  if ((await readTopicGenerationVersion()) < TOPIC_GENERATION_VERSION) {
+    await maybeFinishTopicRegeneration();
+    return;
+  }
+  try {
+    await (0, _comboPassService.markComboPending)();
+    await (0, _comboPassService.runPendingComboPass)();
+  } catch (err) {
+    _logger.default.warn('[topic-regen] combo pass failed', {
+      error: String(err)
+    });
+  }
+}
+
+/** One regenerate-mode topic_gen job, unless one is already waiting for the fact. A first-run job does not count: it retires nothing. */
+async function queueRegenerate(fact) {
+  const active = await jobsCollection.query(_watermelondb.Q.where('job_type', 'topic_gen'), _watermelondb.Q.where('status', _watermelondb.Q.oneOf(['pending', 'running']))).fetch();
+  if (active.some(j => {
+    const p = j.payload;
+    return p.factId === fact.id && p.mode === 'regenerate';
+  })) return false;
+  return !!(await (0, _inferenceJobService.enqueueJob)('topic_gen', {
+    factId: fact.id,
+    factStatement: fact.statement,
+    useCloud: true,
+    mode: 'regenerate',
+    background: true
+  }));
+}
+
+/**
+ * The version regeneration for one fact: queued when Mera manages its topics again. Cloud only and
+ * with Mera AI access, like the sweep; a stopped fact is left alone. The fact is marked owed first, so
+ * when no job can be queued now (no access, on-device mode) a later sweep queues it. Returns whether a
+ * job was queued.
+ */
+async function regenerateFactTopics(factId) {
+  try {
+    const fact = (await (0, _factService.getFacts)()).find(f => f.id === factId);
+    if (!fact || !(0, _factService.isFactTopicsAuto)(fact) || (0, _factService.isNewsStopped)(fact)) return false;
+    await markFactOwed(factId);
+    if (!(0, _aiAccessGate.meraAiAllowed)()) return false;
+    if (_meraProtocolStore.useMeraProtocolStore.getState().processingMode !== _graphqlTypes.ProcessingMode.Cloud) return false;
+    const queued = await queueRegenerate(fact);
+    if (queued) _InferenceQueue.inferenceQueue.notify();
+    return queued;
+  } catch (err) {
+    _logger.default.warn('[topic-regen] one fact failed', {
+      error: String(err)
+    });
+    return false;
+  }
+}
 let sweep = null;
 
 /**
  * Queue one regenerate-mode topic_gen job for every fact owing it. Runs from startClient after
  * hydration; skipped on a paired phone (the pod regenerates). A fresh install, which has no
- * fact-made topics, is only stamped. Returns the number of jobs queued. Never throws.
+ * fact-made topics, is only stamped. Once the version is done it queues only facts marked owed. Returns the number of jobs queued. Never throws.
  */
 function ensureTopicsRegenerated() {
   if (sweep) return sweep;
@@ -180,29 +264,19 @@ function ensureTopicsRegenerated() {
       if ((0, _platform.platform)('lib/database/services/topic-regeneration-service').podCommand) return 0;
       // Left unstamped: the version finishes after Mera AI access begins.
       if (!(0, _aiAccessGate.meraAiAllowed)()) return 0;
-      if ((await readTopicGenerationVersion()) >= TOPIC_GENERATION_VERSION) return 0;
-      const owed = await factsStillOwed();
+      const versionDone = (await readTopicGenerationVersion()) >= TOPIC_GENERATION_VERSION;
+      const owed = versionDone ? await factsMarkedOwed() : await factsStillOwed();
       if (owed.length === 0) {
-        // Nothing to rebuild (a fresh install): stamp, no model call and no combo pass.
+        if (versionDone) return 0;
+        // Nothing to rebuild (no facts, or the reader manages every one): stamp, no model call, no combo pass.
         await (0, _settingService.setSetting)(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
         return 0;
       }
       // Only cloud generation changed: on-device prompts are the same, so rebuilding would only churn.
       // The version stays unstamped, so a later switch to cloud regenerates.
       if (_meraProtocolStore.useMeraProtocolStore.getState().processingMode !== _graphqlTypes.ProcessingMode.Cloud) return 0;
-      const useCloud = true;
       let queued = 0;
-      for (const fact of owed) {
-        if (await (0, _inferenceJobService.hasPendingJob)('topic_gen', 'factId', fact.id)) continue;
-        await (0, _inferenceJobService.enqueueJob)('topic_gen', {
-          factId: fact.id,
-          factStatement: fact.statement,
-          useCloud,
-          mode: 'regenerate',
-          background: true
-        });
-        queued++;
-      }
+      for (const fact of owed) if (await queueRegenerate(fact)) queued++;
       if (queued > 0) _InferenceQueue.inferenceQueue.notify();
       _logger.default.info('[topic-regen] queued', {
         facts: owed.length,

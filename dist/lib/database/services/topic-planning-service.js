@@ -182,7 +182,7 @@ async function sweepTopicLifecycle({
     let ladders = 0;
     for (const fact of clocked) {
       const meta = fact.metadata;
-      if (meta.news_stopped === true || Number(meta[_topicGenerationStatusService.TOPICS_UNREADABLE_RUNS] ?? 0) >= _topicGenerationStatusService.MAX_UNREADABLE_RUNS) continue;
+      if (meta.news_stopped === true || !(0, _factService.isFactTopicsAuto)(fact) || Number(meta[_topicGenerationStatusService.TOPICS_UNREADABLE_RUNS] ?? 0) >= _topicGenerationStatusService.MAX_UNREADABLE_RUNS) continue;
       // Waiting on the reader's tap: a ladder is a model call.
       if (meta[_topicGenerationStatusService.TOPICS_ASK_REMOVAL] === true) continue;
       const since = Number(meta[_topicGenerationStatusService.TOPICS_EMPTY_SINCE]);

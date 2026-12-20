@@ -102,7 +102,8 @@ const BACKUP_SETTING_KEYS = exports.BACKUP_SETTING_KEYS = ['app_language', 'them
 
 /**
  * Dynamic key families carried by prefix. `headline_depth:<scopeKey>` is one
- * row per country the user has tuned, so it cannot be enumerated statically.
+ * row per country an older build let the user tune. Nothing reads it any more;
+ * it still travels so a restore keeps what the device held.
  */
 const BACKUP_SETTING_KEY_PREFIXES = exports.BACKUP_SETTING_KEY_PREFIXES = ['headline_depth:'];
 

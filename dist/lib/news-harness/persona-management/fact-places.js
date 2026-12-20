@@ -3,8 +3,9 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.RESIDENCE_ROLES = exports.PLACE_GLOBAL = exports.DEMONYMS = void 0;
+exports.PLACE_GLOBAL = exports.DEMONYMS = void 0;
 exports.blocNamedIn = blocNamedIn;
+exports.collapseToCountries = collapseToCountries;
 exports.countriesNamedIn = countriesNamedIn;
 exports.describeFactPlaces = describeFactPlaces;
 exports.describePlace = describePlace;
@@ -12,7 +13,10 @@ exports.factLineWithPlaces = factLineWithPlaces;
 exports.factPlaceParts = factPlaceParts;
 exports.factPlaces = factPlaces;
 exports.factPlacesBy = factPlacesBy;
+exports.hasSubCountryPlace = hasSubCountryPlace;
 exports.normalizePlaces = normalizePlaces;
+exports.ownCountry = ownCountry;
+exports.ownCountryFirst = ownCountryFirst;
 exports.parsePlace = parsePlace;
 exports.placeFromNames = placeFromNames;
 exports.placeLabel = placeLabel;
@@ -20,10 +24,13 @@ exports.placesCoverCountry = placesCoverCountry;
 exports.placesCoverageKey = placesCoverageKey;
 exports.placesSourceHash = placesSourceHash;
 exports.suggestFactPlaceOptions = suggestFactPlaceOptions;
+exports.toCountryLevel = toCountryLevel;
 var _i18nIsoCountries = _interopRequireDefault(require("i18n-iso-countries"));
 var _en = _interopRequireDefault(require("i18n-iso-countries/langs/en.json"));
 var _countryUtils = require("../../algorithms/country-utils");
+var _placeOrder = require("../../algorithms/place-order");
 var _personaMigration = require("./persona-migration");
+var _combinedFact = require("../../mera-harness/core/combined-fact");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // news-harness — fact places (PURE, RN-free).
 //
@@ -31,8 +38,9 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 //   GLOBAL                 anywhere
 //   <Bloc value>           EU, Asia, North America, ... (lib/mera-harness Bloc)
 //   CC                     a country, ISO alpha-2
-//   CC|Region              a region of that country
-//   CC|Region|City         a city (region may be empty); the deepest level
+//   CC|Region, CC|R|City   older values only: new writes store countries
+//                          (`collapseToCountries`), and each fact's older
+//                          values are collapsed once by the geo sweep
 // plus `metadata.places_by` ('sweep' | 'user' | 'chat') and
 // `metadata.places_source` (placesSourceHash of what the sweep decided from).
 // These are NOT `locations` rows: those feed Places, World pages and headline
@@ -49,12 +57,9 @@ _i18nIsoCountries.default.registerLocale(_en.default);
 
 const PLACE_GLOBAL = exports.PLACE_GLOBAL = 'GLOBAL';
 
-/** A reader's place (a `locations` row), as the harness sees it. */
+/** A reader's place (a `locations` row), as the harness sees it: a country. */
 
 /** Anything with a statement and the fact's metadata (the Fact DTO fits). */
-
-/** The roles whose places decide a fact's place; travel/interest churn too much. */
-const RESIDENCE_ROLES = exports.RESIDENCE_ROLES = new Set(['home', 'work']);
 
 // ── Bloc vocabulary ───────────────────────────────────────────────────────
 
@@ -272,6 +277,22 @@ function normalizePlaces(places) {
   }
   return out.length > 1 ? out.filter(p => p !== PLACE_GLOBAL) : out;
 }
+
+/** A region or city as its country; any other value unchanged. */
+function toCountryLevel(place) {
+  const p = parsePlace(place);
+  return p && (p.level === 'region' || p.level === 'city') ? p.country : place;
+}
+
+/** Normalized places with every region and city replaced by its country, deduped. */
+function collapseToCountries(places) {
+  return normalizePlaces(normalizePlaces(places).map(toCountryLevel));
+}
+
+/** True when any stored value is finer than a country (an older region or city). */
+function hasSubCountryPlace(places) {
+  return normalizePlaces(places).some(p => toCountryLevel(p) !== p);
+}
 function factPlaces(fact) {
   const raw = fact.metadata?.places;
   return Array.isArray(raw) ? normalizePlaces(raw) : [];
@@ -410,14 +431,15 @@ function blocNamedIn(text) {
 
 // ── Sweep bookkeeping and matching ────────────────────────────────────────
 
-/** Bump to make every fact re-decide once (a prompt or decoder change). */
-const PLACES_SWEEP_VERSION = 'p1';
+/** Bump to make every fact re-decide once (a prompt or decoder change).
+ *  p2: places are countries only. */
+const PLACES_SWEEP_VERSION = 'p2';
 
 /** What the sweep decided a fact's place from: the statement plus the reader's
- *  residence places (home, work). Order-independent over the places. */
-function placesSourceHash(statement, locations) {
-  const tuples = [...new Set(locations.filter(l => RESIDENCE_ROLES.has(l.role)).map(l => [l.countryCode, l.region ?? '', l.city ?? ''].map(s => s.trim().toLowerCase()).join('|')))].sort();
-  const joined = `${PLACES_SWEEP_VERSION}\n${(statement ?? '').trim()}\n${tuples.join('\n')}`;
+ *  own country (`ownCountry`). */
+function placesSourceHash(statement, ownCountry) {
+  const own = (ownCountry ?? '').trim().toLowerCase();
+  const joined = `${PLACES_SWEEP_VERSION}\n${(statement ?? '').trim()}\n${own}`;
   let hash = 5381;
   for (let i = 0; i < joined.length; i++) hash = (hash << 5) + hash + joined.charCodeAt(i) | 0;
   return `${PLACES_SWEEP_VERSION}:${(hash >>> 0).toString(36)}`;
@@ -442,45 +464,20 @@ function placesCoverageKey(places) {
   });
   return [...new Set(keys)].sort().join(',');
 }
-const LEVEL_RANK = {
-  global: 1,
-  bloc: 1,
-  country: 1,
-  region: 2,
-  city: 3
-};
 
 /**
- * "Where should news for <fact> come from?" options: the reader's places at the
- * fact's current level and every level up to the country (a fact with no
- * places gets countries only), narrowest first, then GLOBAL last.
+ * "Where should news for <fact> come from?" options: the reader's countries in
+ * the order given, then GLOBAL last.
  */
-function suggestFactPlaceOptions(fact, locations) {
-  const depth = Math.max(1, ...factPlaces(fact).map(p => LEVEL_RANK[parsePlace(p)?.level ?? 'global']));
-  const byLevel = {
-    city: [],
-    region: [],
-    country: []
-  };
-  for (const l of locations) {
-    const cc = (l.countryCode ?? '').trim().toUpperCase();
-    if (!parsePlace(cc)) continue;
-    const region = cleanPart(l.region);
-    const city = cleanPart(l.city);
-    byLevel.country.push(cc);
-    if (depth >= 2 && region) byLevel.region.push(`${cc}|${region}`);
-    if (depth >= 3 && city) byLevel.city.push(`${cc}|${region}|${city}`);
-  }
+function suggestFactPlaceOptions(_fact, locations) {
   const options = [];
-  for (const level of ['city', 'region', 'country']) {
-    for (const place of normalizePlaces(byLevel[level])) {
-      if (options.some(o => o.place === place)) continue;
-      options.push({
-        place,
-        level,
-        label: placeLabel(place)
-      });
-    }
+  for (const place of normalizePlaces(locations.map(l => (l.countryCode ?? '').trim().toUpperCase()))) {
+    if (parsePlace(place)?.level !== 'country') continue;
+    options.push({
+      place,
+      level: 'country',
+      label: placeLabel(place)
+    });
   }
   options.push({
     place: PLACE_GLOBAL,
@@ -488,4 +485,62 @@ function suggestFactPlaceOptions(fact, locations) {
     label: 'Anywhere'
   });
   return options;
+}
+
+// ── The reader's own country ──────────────────────────────────────────────
+
+const LIVES_IN_RE = /^\s*lives in\b/i;
+function isResidenceFact(f) {
+  return f.questionnaireAttribute === _combinedFact.CANONICAL_LOCATION_KEY || LIVES_IN_RE.test(f.statement ?? '');
+}
+
+/** The country a statement names, by the geo sweep's text rules (no model).
+ *  shortcut: country names only ("Lives in Berlin, Germany"); a bare city needs the cloud sweep. */
+function countryInStatement(fact) {
+  // Lazy: geo-derivation imports this module.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const {
+    deriveCountriesFromFacts
+  } = require("./geo-derivation");
+  return deriveCountriesFromFacts([{
+    id: fact.id,
+    statement: fact.statement ?? ''
+  }]).resolved[0]?.countryCode ?? null;
+}
+const timeOf = f => f.createdAt == null ? 0 : new Date(f.createdAt).getTime() || 0;
+
+/**
+ * The reader's own country (alpha-2), or null. There is no marked home: the
+ * newest residence fact decides (its first country place, else the place row it
+ * made, else the country its statement names), else the onboarding country (a
+ * city-less row the reader typed, `isOwnCountryRow`).
+ */
+function ownCountry(facts, places) {
+  const residence = facts.filter(isResidenceFact).sort((a, b) => timeOf(b) - timeOf(a));
+  for (const fact of residence) {
+    const raw = fact.metadata?.places;
+    for (const p of Array.isArray(raw) ? raw : []) {
+      const country = typeof p === 'string' ? parsePlace(p)?.country : undefined;
+      if (country) return country;
+    }
+    const row = places.find(l => l.sourceFactId === fact.id && l.countryCode);
+    if (row) return row.countryCode.toUpperCase();
+    // On-device or with Mera AI off a fact gets no places, and a country another
+    // row already holds gets no row of its own: read the statement itself.
+    const parsed = countryInStatement(fact);
+    if (parsed) return parsed;
+  }
+  const typed = places.find(l => (0, _placeOrder.isOwnCountryRow)(l) && l.countryCode);
+  return typed ? typed.countryCode.toUpperCase() : null;
+}
+
+/**
+ * The reader's places in their one order: rows of the reader's own country
+ * first, then the rest in the order given, which callers keep as the order the
+ * places were added. Stable.
+ */
+function ownCountryFirst(places, own) {
+  if (!own) return [...places];
+  const isOwn = p => (p.countryCode ?? '').toUpperCase() === own;
+  return [...places.filter(isOwn), ...places.filter(p => !isOwn(p))];
 }

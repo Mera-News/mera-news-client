@@ -33,11 +33,11 @@ var _publicationTags = require("../feed-ordering/publication-tags");
 /**
  * Resolve the user's geo/language context from on-device state:
  *
- *   • home     — the first `locations` row with `role === 'home'` (rows arrive
- *                weight-desc from `getAll()`), converted to alpha-3; falls back
- *                to the device country when there is no home row (or its code
- *                is unmappable), and to null when even that fails.
- *   • others   — the remaining location countries (all roles, weight order),
+ *   • home     — the reader's own country (`readOwnCountry`: the residence fact,
+ *                else the onboarding country), converted to alpha-3; falls back
+ *                to the device country when there is none (or its code is
+ *                unmappable), and to null when even that fails.
+ *   • others   — the remaining location countries (in the order added),
  *                converted to alpha-3, dropping conversion failures, deduped,
  *                and with the home country excluded so it never appears twice.
  *   • language — the app-UI language base tag (`useAppLanguageStore` state).
@@ -53,11 +53,11 @@ var _publicationTags = require("../feed-ordering/publication-tags");
  */
 async function loadUserGeoLanguageContext() {
   try {
-    const locations = await (0, _locationService.getAll)(); // weight-desc (canonical ordering)
+    const locations = await (0, _locationService.getAll)(); // in the order added
     const pubPrefs = await (0, _publicationPreferenceService.getActive)();
     const subscribedNames = await (0, _userPublicationSubscriptionService.getSubscribedSourceNameSet)();
-    const homeLoc = locations.find(l => l.role === 'home');
-    let homeCountryAlpha3 = homeLoc ? (0, _scopes.alpha2ToAlpha3)(homeLoc.countryCode) : null;
+    const own = await (0, _locationService.readOwnCountry)();
+    let homeCountryAlpha3 = own ? (0, _scopes.alpha2ToAlpha3)(own) : null;
     if (homeCountryAlpha3 === null) {
       homeCountryAlpha3 = (0, _scopes.alpha2ToAlpha3)((0, _deviceCountry.getDeviceCountryAlpha2)());
     }

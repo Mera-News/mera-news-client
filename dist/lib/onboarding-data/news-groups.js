@@ -75,14 +75,20 @@ function headlineGroup(key, page, createdAt, subject) {
 }
 function followGroup(story, rows, now, syncedFrom) {
   const members = new Set(story.memberIds);
-  const cards = onePerStory(rows.filter(s => !isTerminal(s)).filter(s => story.topicId != null ? s.matchedTopics.some(m => m.topicId === story.topicId) : members.has(s.articleId)).sort(newestFirst)).slice(0, GROUP_CARD_CAP).map(toRow);
+  const cards = onePerStory(rows.filter(s => !isTerminal(s))
+  // A row already on the phone when the story was followed never stores its new topic id, but the
+  // follow's own sync grows the story's member ids from the server's answer: match either.
+  .filter(s => members.has(s.articleId) || story.topicId != null && s.matchedTopics.some(m => m.topicId === story.topicId)).sort(newestFirst)).slice(0, GROUP_CARD_CAP).map(toRow);
+  // Searched only once that sync's reconcile has grown the story: member ids land after the sync ends, so a
+  // finished sync alone read empty and then flipped to the cards.
+  const checked = syncedFrom !== null && story.checkedAt != null && story.checkedAt >= syncedFrom ? syncedFrom : null;
   return {
     key: `follow:${story.id}`,
     kind: 'follow',
     storyId: story.id,
     subject: story.label,
     // A follow's topic exists the moment it is saved.
-    status: cards.length ? 'ready' : noRowsStatus(story.createdAt, story.createdAt, syncedFrom, now),
+    status: cards.length ? 'ready' : noRowsStatus(story.createdAt, story.createdAt, checked, now),
     cards,
     createdAt: story.createdAt
   };

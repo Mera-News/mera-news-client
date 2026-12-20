@@ -98,6 +98,9 @@ function topicSkillForAttribute(attribute) {
   return FALLBACK_SKILL;
 }
 
+/** A statement about where the user themselves lives. */
+const RESIDENCE_OPENING = /^\s*lives\s+in\b/i;
+
 /** The place as the USER said it: the first rung after "live(s) in", with a
  *  canonical name in brackets dropped ("Porto Santo (Vila Baleira)" gives
  *  "Porto Santo"). Null when the statement names no home. */
@@ -310,11 +313,15 @@ async function generateTopicsForFact(params) {
   // THE USER'S OWN PLACE TERM: "Porto Santo" resolved to Vila
   // Baleira, and without a topic in the user's words no Porto Santo news is
   // ever found. The guideline asks for it; this makes sure of it.
+  // A residence fact always carries "<smallest rung> news", whatever skill ran and whatever else
+  // names that rung: a neighbourhood topic of another shape retrieves too little to stand for it.
   let topics = capitalizePlaceNames(deduped.kept.slice(0, ceiling), params.fact.places);
-  const term = params.skillId === 'topics/residence' || params.skillId === 'topics/family' ? userPlaceTerm(params.fact.statement) : null;
-  if (term && !topics.some(t => t.toLowerCase().includes(term.toLowerCase()))) {
+  const residence = params.skillId === 'topics/residence' || RESIDENCE_OPENING.test(params.fact.statement);
+  const term = residence || params.skillId === 'topics/family' ? userPlaceTerm(params.fact.statement) : null;
+  if (term) {
     const added = `${term} news`;
-    if (!declined.has(normalizeTopicText(added))) {
+    const covered = residence ? topics.some(t => normalizeTopicText(t) === normalizeTopicText(added)) : topics.some(t => t.toLowerCase().includes(term.toLowerCase()));
+    if (!covered && !declined.has(normalizeTopicText(added))) {
       topics = [added, ...topics].slice(0, ceiling);
     }
   }

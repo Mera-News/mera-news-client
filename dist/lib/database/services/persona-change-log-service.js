@@ -16,7 +16,6 @@ exports.wasFactRemoved = wasFactRemoved;
 var _watermelondb = require("@nozbe/watermelondb");
 var _index = _interopRequireDefault(require("../index"));
 var topicService = _interopRequireWildcard(require("./topic-service"));
-var locationService = _interopRequireWildcard(require("./location-service"));
 var suppressionService = _interopRequireWildcard(require("./suppression-service"));
 var publicationPreferenceService = _interopRequireWildcard(require("./publication-preference-service"));
 var _actionNames = require("../../news-harness/persona-management/action-names");
@@ -202,7 +201,8 @@ async function retireMintedTopic(row, topicId) {
  * articles gone for the rest of the 48h window.
  *
  * Implemented inversions:
- *   set_topic_weight / set_fact_weight / set_location_weight → restore `before`
+ *   set_topic_weight / set_fact_weight → restore `before`
+ *   set_location_weight → nothing to restore (places carry no weight), only marked reverted
  *   add_topic          → retire the created topic (unless another unreverted mint names it)
  *   retire_topic       → reactivate the topic
  *   set_high_priority  → restore the prior boolean flag
@@ -258,11 +258,7 @@ async function revertChangeLocal(changeLogId) {
         break;
       }
     case 'set_location_weight':
-      {
-        const targetId = requireTargetId(action, row.id);
-        await locationService.setWeight(targetId, requireNumericBefore(action, row.id));
-        break;
-      }
+      break;
     case 'add_topic':
       {
         // Inverse of creation is retirement, not deletion — retired rows keep

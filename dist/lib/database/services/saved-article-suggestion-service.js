@@ -14,6 +14,7 @@ exports.isSuggestionSaved = isSuggestionSaved;
 exports.keepArticleForFactCheck = keepArticleForFactCheck;
 exports.keepArticleForRetention = keepArticleForRetention;
 exports.keepArticleForTrackedStory = keepArticleForTrackedStory;
+exports.listSavedArticleIds = listSavedArticleIds;
 exports.loadSavedItems = loadSavedItems;
 exports.loadSavedSuggestions = loadSavedSuggestions;
 exports.moveSavedToList = void 0;
@@ -205,6 +206,13 @@ const moveSavedToList = exports.moveSavedToList = (0, _command.command)('moveSav
 async function isSuggestionSaved(serverId) {
   const row = await findRow(serverId);
   return row !== null && !isRetentionOrigin(row.origin);
+}
+
+/** The article id of every row the reader saved (a bookmark, not retention). Read from the
+ *  article_id column: a save keyed by its suggestion has a row id that is not the article's. */
+async function listSavedArticleIds() {
+  const rows = await savedSuggestionsCol.query().fetch();
+  return new Set(rows.filter(r => !isRetentionOrigin(r.origin)).map(r => r.articleId));
 }
 
 /** The list a save sits in; null when the reader has not saved it. */

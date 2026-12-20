@@ -629,7 +629,7 @@ function getArticleFeedbackToolDefinitions(mode = 'CLOUD', webSearchEnabled = fa
                     properties: {
                       level: {
                         type: 'string',
-                        enum: ['anywhere', 'bloc', 'country', 'region', 'city']
+                        enum: ['anywhere', 'bloc', 'country']
                       },
                       bloc: {
                         type: 'string',
@@ -637,15 +637,7 @@ function getArticleFeedbackToolDefinitions(mode = 'CLOUD', webSearchEnabled = fa
                       },
                       country: {
                         type: 'string',
-                        description: 'country, region and city levels: the country name, e.g. "India".'
-                      },
-                      region: {
-                        type: 'string',
-                        description: 'region and city levels: e.g. "Madhya Pradesh".'
-                      },
-                      city: {
-                        type: 'string',
-                        description: 'city level: e.g. "Bhopal".'
+                        description: 'country level: the country name, e.g. "India". A city or a region is its country.'
                       }
                     },
                     required: ['level']
@@ -1062,7 +1054,7 @@ function validateAction(raw, factIds, corroborable, filtersById) {
             error: 'set_fact_places needs places written as names (e.g. {"level":"country","country":"India"}); a code or an unknown name is refused'
           };
         }
-        const places = (0, _factPlaces.normalizePlaces)(decoded);
+        const places = (0, _factPlaces.collapseToCountries)(decoded);
         if (places.includes(_factPlaces.PLACE_GLOBAL) && decoded.length > 1) {
           return {
             error: 'set_fact_places: "anywhere" stands alone'

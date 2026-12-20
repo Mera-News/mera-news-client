@@ -49,7 +49,7 @@ _AppScheduler.AppScheduler.register({
     }
     const result = await (0, _geoDerivationService.runGeoDerivationSweep)();
     if (result.ran) {
-      ctx.log(`geo derivation complete — ${result.added} added, ${result.reweighted} reweighted, ` + `${result.placed} placed, ${result.regenerated} regenerated`);
+      ctx.log(`geo derivation complete — ${result.added} added, ` + `${result.placed} placed, ${result.regenerated} regenerated`);
     } else {
       ctx.log(`geo derivation skipped — ${result.reason ?? 'not-eligible'}`);
     }

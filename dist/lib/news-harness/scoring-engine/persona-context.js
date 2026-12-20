@@ -27,8 +27,9 @@ function normCountry(v) {
   return (v ?? '').trim().toUpperCase();
 }
 
-/** A role-tagged place entity the scorer needs (subset of the WMDB `locations`
- *  row — no provenance/timestamps). city/region are normalized keys. */
+/** A place the scorer needs (subset of the WMDB `locations` row). The live
+ *  loader sends the country only; city/region (normalized keys) stay for pure
+ *  callers and fixtures. */
 
 /** What a suppression matches against. Mirrors `SUPPRESSION_KINDS` in
  *  `lib/database/models/PersonaSuppression` (duplicated here so the engine

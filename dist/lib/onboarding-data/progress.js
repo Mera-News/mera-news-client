@@ -7,7 +7,6 @@ exports.ONBOARDING_STEP_SETTING_KEY = void 0;
 exports.clearOnboardingStep = clearOnboardingStep;
 exports.countryFactStatement = countryFactStatement;
 exports.countsOf = countsOf;
-exports.homeCountryOf = homeCountryOf;
 exports.isCountryRow = isCountryRow;
 exports.isCountryStepFact = isCountryStepFact;
 exports.observeOnboardingCounts = observeOnboardingCounts;
@@ -24,6 +23,8 @@ var _publicationPreferenceService = require("../database/services/publication-pr
 var _publisherSourceNames = require("../database/services/publisher-source-names");
 var _settingService = require("../database/services/setting-service");
 var _homeStatement = require("../home-statement");
+var _placeOrder = require("../algorithms/place-order");
+var _factPlaces = require("../news-harness/persona-management/fact-places");
 var _combinedFact = require("../mera-harness/core/combined-fact");
 var _trackedStoryService = require("../database/services/tracked-story-service");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
@@ -50,18 +51,10 @@ async function clearOnboardingStep() {
   await (0, _settingService.deleteSetting)(ONBOARDING_STEP_SETTING_KEY);
 }
 
-/** The country step's own row: home, no city, typed by the reader. */
+/** The country step's own row: no city, typed by the reader, never an older family or travel row. */
 function isCountryRow(l) {
-  return l.role === 'home' && !l.city && l.provenance === 'user';
+  return (0, _placeOrder.isOwnCountryRow)(l);
 }
-
-/** Home country: the country step's row first, else any home place (a reader from the old wizard). */
-
-function homeCountryOf(locations) {
-  const home = locations.find(isCountryRow) ?? locations.find(l => l.role === 'home');
-  return home ? home.countryCode.toUpperCase() : null;
-}
-
 /** Named publications marked preferred, one group per publication. */
 function preferredSourceGroups(prefs) {
   return (0, _publisherSourceNames.groupPrefRowsByPublication)(prefs.filter(p => p.scopeKind == null && p.weight > 0));
@@ -78,7 +71,8 @@ function isCountryStepFact(fact, country) {
   return !!country && fact.questionnaireAttribute === _combinedFact.CANONICAL_LOCATION_KEY && fact.statement === countryFactStatement(country);
 }
 function countsOf(facts, stories, locations, prefs) {
-  const country = homeCountryOf(locations);
+  // The reader's own country: the newest residence fact's, else the country step's row.
+  const country = (0, _factPlaces.ownCountry)(facts, locations);
   return {
     country,
     follows: stories.length,

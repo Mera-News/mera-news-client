@@ -11,10 +11,13 @@ function _initializerDefineProperty(e, i, r, l) { r && Object.defineProperty(e, 
 function _applyDecoratedDescriptor(i, e, r, n, l) { var a = {}; return Object.keys(n).forEach(function (i) { a[i] = n[i]; }), a.enumerable = !!a.enumerable, a.configurable = !!a.configurable, ("value" in a || a.initializer) && (a.writable = !0), a = r.slice().reverse().reduce(function (r, n) { return n(i, e, r) || r; }, a), l && void 0 !== a.initializer && (a.value = a.initializer ? a.initializer.call(l) : void 0, a.initializer = void 0), void 0 === a.initializer ? (Object.defineProperty(i, e, a), null) : a; }
 function _initializerWarningHelper(r, e) { throw Error("Decorating class property failed. Please ensure that transform-class-properties is enabled and runs after the decorators transform."); }
 /**
- * Persona v3 role-tagged place entity. Long-lived, user-owned. Never sent in
- * retrieval (privacy-lean) — all geo matching happens on-device. Ordered by
- * `weight` desc. `pinned_for_weather` is reserved for a future WeatherKit
- * widget and unused by scoring.
+ * A reader's place. Long-lived, user-owned. Never sent in retrieval
+ * (privacy-lean). A place exists only to name a country: new rows store no city
+ * or region and the neutral role `place`; older rows keep theirs, unread.
+ * Ordered as added (`location-service` `getAll`). `weight` is a required
+ * column nothing reads: writers store `PLACE_WEIGHT`, older rows keep theirs.
+ * `pinned_for_weather` is reserved for a future WeatherKit widget and unused
+ * by scoring.
  */
 let Location = exports.default = (_dec = (0, _decorators.text)('city'), _dec2 = (0, _decorators.text)('region'), _dec3 = (0, _decorators.field)('country_code'), _dec4 = (0, _decorators.field)('role'), _dec5 = (0, _decorators.field)('weight'), _dec6 = (0, _decorators.field)('valid_until'), _dec7 = (0, _decorators.field)('pinned_for_weather'), _dec8 = (0, _decorators.field)('provenance'), _dec9 = (0, _decorators.field)('source_fact_id'), _dec0 = (0, _decorators.date)('created_at'), _dec1 = (0, _decorators.date)('updated_at'), _class = (_Location = class Location extends _watermelondb.Model {
   constructor(...args) {

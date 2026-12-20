@@ -8,6 +8,7 @@ var _watermelondb = require("@nozbe/watermelondb");
 var _database = _interopRequireDefault(require("../../database"));
 var _trackedStoryService = require("../../database/services/tracked-story-service");
 var _trackActions = require("../../tracking/track-actions");
+var _storyKeep = require("../../tracking/story-keep");
 var _topicService = require("../../database/services/topic-service");
 var _platform = require("../../platform");
 var _logger = _interopRequireDefault(require("../../logger"));
@@ -106,10 +107,18 @@ async function reconcileByTopic(serverMatches) {
         matched: candidates.length,
         fresh: fresh.length
       });
+
+      // The server answers a followed search further back than a short keep window: an older
+      // match goes in the ledger only (never added again), with no card and no retention.
+      const cutoff = (0, _storyKeep.keepCutoffMs)((0, _storyKeep.readKeepFor)(story.keepFor), Date.now());
+      const snapshots = fresh.map(snapshotFromSuggestion);
+      const inWindow = s => cutoff == null || !s.pubDateMs || s.pubDateMs >= cutoff;
+      const kept = fresh.filter((_, i) => inWindow(snapshots[i]));
       if (fresh.length > 0) {
         await (0, _trackedStoryService.applyUpdates)(story.id, {
-          newMemberIds: fresh.map(r => r.id),
-          newSnapshots: fresh.map(snapshotFromSuggestion)
+          newMemberIds: kept.map(r => r.id),
+          ledgerOnlyIds: fresh.filter((_, i) => !inWindow(snapshots[i])).map(r => r.id),
+          newSnapshots: snapshots.filter(inWindow)
         });
         // Retain each new member on device, the way a save does. This is the
         // moment the full row is in hand: `article_suggestions` is pruned at
@@ -117,7 +126,7 @@ async function reconcileByTopic(serverMatches) {
         // retained now becomes unopenable the day after tomorrow — on a story
         // the reader explicitly asked to follow.
         // Bounded per story per cycle, and already off the UI path.
-        for (const row of fresh) {
+        for (const row of kept) {
           await (0, _trackActions.retainStoryMember)(row.id, {
             title: row.titleEn,
             publicationName: row.publicationName
@@ -165,7 +174,9 @@ async function rebuildOrphanedFollows() {
         llmHeadline: topic.text,
         // A followed topic's text is the English search query.
         labelLanguage: 'en',
-        initialSnapshot: null
+        initialSnapshot: null,
+        // A rebuilt follow was the reader's before; never shrink what it keeps.
+        keepFor: 'always'
       });
       rebuilt++;
     }
