@@ -10,13 +10,11 @@
 //     (NOT invertible — destroyPermanently, nothing to restore)
 
 import * as locationService from './location-service';
-import { normalizeKeyOrEmpty } from '@/lib/algorithms/normalize-key';
 import type { UpsertLocationInput } from './location-service';
 import { applyPersonaAction } from './persona-action-executor';
 import * as changeLogService from './persona-change-log-service';
 import { ACTION_NAMES } from '../../news-harness/persona-management/action-names';
 import type LocationModel from '../models/Location';
-import type { LocationRole } from '../models/Location';
 import { command } from '../../sync/command';
 
 /** Human label for change-log summaries (English only — summaries are stored raw). */
@@ -27,44 +25,39 @@ function labelFor(city: string | null | undefined, countryCode: string): string 
 
 export interface AddLocationResult {
   readonly location: LocationModel;
-  /** True when an existing (city, country, role) row was updated, not created. */
+  /** True when a row already held the country and was updated, not created. */
   readonly updated: boolean;
 }
 
 /**
- * Add (or dedupe-update) a user location, change-logged. Dedupe mirrors
- * `upsertLocation` (normalized city + country_code + role). On a match the row is
- * refreshed in place, unlogged; on a fresh insert an `add_location` audit row is
- * appended.
+ * Add (or dedupe-update) a reader's country, change-logged. Dedupe mirrors
+ * `upsertLocation` (any row of the country). On a match the row is refreshed in
+ * place, unlogged; on a fresh insert an `add_location` audit row is appended.
  */
 async function addUserLocationLocal(
   input: UpsertLocationInput,
 ): Promise<AddLocationResult> {
   const all = await locationService.getAll();
-  const existing = all.find(
-    (l) =>
-      l.countryCode === input.countryCode &&
-      normalizeKeyOrEmpty(l.city) === normalizeKeyOrEmpty(input.city) &&
-      l.role === input.role,
-  );
+  const existing = all.find((l) => l.countryCode === input.countryCode);
 
   if (existing) {
     // A hand-add over a derived row makes the place the reader's: dropping the
     // link keeps it through Clear profile.
     const location = await locationService.upsertLocation({
       ...input,
+      provenance: 'user',
       sourceFactId: input.sourceFactId ?? null,
     });
     return { location, updated: true };
   }
 
-  await locationService.setPlaceRemoved(input.countryCode, input.city ?? null, false);
+  await locationService.setPlaceRemoved(input.countryCode, null, false);
   const location = await locationService.upsertLocation({ ...input, provenance: 'user' });
   await changeLogService.append({
     actionType: ACTION_NAMES.ADD_LOCATION,
-    action: { targetId: location.id, city: input.city ?? null, countryCode: input.countryCode, role: input.role },
+    action: { targetId: location.id, city: null, countryCode: input.countryCode },
     source: 'user',
-    summary: `Added location: ${labelFor(input.city, input.countryCode)}`,
+    summary: `Added location: ${labelFor(null, input.countryCode)}`,
   });
   return { location, updated: false };
 }
@@ -78,13 +71,12 @@ async function deleteUserLocationLocal(location: {
   id: string;
   city: string | null;
   countryCode: string;
-  role: LocationRole;
 }): Promise<void> {
   await locationService.deleteLocation(location.id);
   await locationService.setPlaceRemoved(location.countryCode, location.city, true);
   await changeLogService.append({
     actionType: ACTION_NAMES.DELETE_LOCATION,
-    action: { targetId: location.id, city: location.city, countryCode: location.countryCode, role: location.role },
+    action: { targetId: location.id, city: location.city, countryCode: location.countryCode },
     source: 'user',
     summary: `Removed location: ${labelFor(location.city, location.countryCode)}`,
   });

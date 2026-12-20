@@ -4,7 +4,6 @@ import {
   MIGRATION_FACT_WEIGHT,
   MIGRATION_TOPIC_SEED_WEIGHT,
   buildPersonaMigrationPlan,
-  inferLocationRole,
   parseLocationFromStatement,
   type FactSnapshot,
 } from '@/lib/news-harness/persona-management/persona-migration';
@@ -76,42 +75,6 @@ describe('parseLocationFromStatement', () => {
   });
 });
 
-describe('inferLocationRole', () => {
-  it("prefers partner_family over family ('girlfriend's parents')", () => {
-    expect(
-      inferLocationRole("Girlfriend's parents live in Porto, Portugal, Europe"),
-    ).toBe('partner_family');
-  });
-
-  it("prefers family over home ('parents live in')", () => {
-    expect(
-      inferLocationRole('Parents live in Brooklyn, New York, United States, North America'),
-    ).toBe('family');
-  });
-
-  it('detects travel', () => {
-    expect(inferLocationRole('Planning a trip to Madeira, Portugal, Europe')).toBe('travel');
-    expect(inferLocationRole('Visiting Tokyo, Japan, Asia next month')).toBe('travel');
-  });
-
-  it('detects work, after every other role', () => {
-    expect(inferLocationRole('Works in Rotterdam, Netherlands, Europe')).toBe('work');
-    expect(inferLocationRole('Job at a hospital in Lyon, France, Europe')).toBe('work');
-    expect(inferLocationRole('Lives in Utrecht and works in Rotterdam, Netherlands')).toBe('home');
-    expect(inferLocationRole('Works at a museum, visits Rome often')).toBe('travel');
-    expect(inferLocationRole('Network engineer in Oslo, Norway')).toBe('interest');
-  });
-
-  it('detects home', () => {
-    expect(inferLocationRole('Lives in Amsterdam, Netherlands, Europe')).toBe('home');
-    expect(inferLocationRole('Moved to Berlin, Germany, Europe')).toBe('home');
-  });
-
-  it('falls back to interest', () => {
-    expect(inferLocationRole('Follows news about Kyiv, Ukraine, Europe')).toBe('interest');
-  });
-});
-
 describe('buildPersonaMigrationPlan', () => {
   it('creates a topic row per metadata topic with migration seeds', () => {
     const plan = buildPersonaMigrationPlan([
@@ -153,14 +116,7 @@ describe('buildPersonaMigrationPlan', () => {
       fact('f3', 'Works in AI', ['AI news']),
     ]);
     expect(plan.locationCandidates).toEqual([
-      {
-        sourceFactId: 'f1',
-        city: 'Jordaan',
-        region: 'Amsterdam',
-        countryCode: 'NL',
-        role: 'home',
-        validUntil: null,
-      },
+      { sourceFactId: 'f1', city: 'Jordaan', countryCode: 'NL', validUntil: null },
     ]);
     // Every fact still gets a weight update + change-log entry.
     expect(plan.factWeightUpdates).toHaveLength(3);

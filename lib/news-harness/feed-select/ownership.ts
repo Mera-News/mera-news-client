@@ -315,14 +315,14 @@ export interface FactSnapshot {
 }
 
 /** Location snapshot entry (id → this), for headline-section titles and order.
- *  The map holds the places in the order they were added. */
+ *  The map holds the places in the reader's order: their own country first,
+ *  then as added. */
 export interface LocationSnapshot {
   city?: string | null;
   region?: string | null;
   countryCode?: string | null;
   /** Display country name (fallback to countryCode when absent). */
   country?: string | null;
-  role: string;
 }
 
 // --- Ownership resolution -------------------------------------------------

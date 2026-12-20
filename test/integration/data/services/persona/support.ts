@@ -5,7 +5,7 @@
 import database from '@/lib/database';
 import type PersonaChangeLogModel from '@/lib/database/models/PersonaChangeLog';
 import { addFact } from '@/lib/database/services/fact-service';
-import { upsertLocation } from '@/lib/database/services/location-service';
+import { seedOlderPlace } from '@/test/helpers/older-place';
 import { createTopics } from '@/lib/database/services/topic-service';
 import logger from '@/lib/logger';
 import { seedArticles, suggestionRows, type SeedArticle } from '@/test/integration/core/sync/seed'; // core's seeder (read-only cross-area import)
@@ -83,18 +83,14 @@ export async function seedInterest(statement: string, topics: (string | { text: 
   return { fact, topics: rows };
 }
 
+/** A place row as older builds wrote it (city, role, a stored weight); new writers store a country only. */
 export async function seedPlace(
   countryCode: string,
   city: string | null,
   role: 'home' | 'work' | 'travel' = 'home',
-  /** A stored weight, as rows already on phones carry; nothing writes one any more. */
   weight?: number,
 ) {
-  const row = await upsertLocation({ city, countryCode, role });
-  if (weight !== undefined) {
-    await database.write(() => row.update((l) => { l.weight = weight; }));
-  }
-  return row;
+  return seedOlderPlace({ countryCode, city, role, weight });
 }
 
 export { seedArticles, suggestionRows, type SeedArticle };

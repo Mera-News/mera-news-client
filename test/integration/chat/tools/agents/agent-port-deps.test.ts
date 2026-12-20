@@ -311,8 +311,8 @@ describe('buildAgentPersona pins the app language', () => {
 
 // A trip leaves from the home's city as the place data names it, never from a rewrite of the
 // statement, which keeps the reader's own words ("Lives in Canary Wharf").
-describe('buildAgentPersona carries place names by level', () => {
-  it('gives each fact the city and country of its places', async () => {
+describe('buildAgentPersona carries place names', () => {
+  it('gives each fact the country of its places: a new write stores a city as its country', async () => {
     const { buildAgentPersona } = require('@/lib/chat-tools/agent-device-port') as typeof import('@/lib/chat-tools/agent-device-port');
     const { setFactPlaces } = require('@/lib/database/services/fact-service') as typeof import('@/lib/database/services/fact-service');
     const [home] = await seedFacts([{ statement: 'Lives in Canary Wharf', attribute: 'location: neighborhood/area, city, and country (preserve specifics)' }]);
@@ -322,8 +322,19 @@ describe('buildAgentPersona carries place names by level', () => {
 
     expect(persona.facts[0]).toMatchObject({
       statement: 'Lives in Canary Wharf',
-      placeParts: [{ city: 'London', country: 'United Kingdom' }],
+      placeParts: [{ city: null, country: 'United Kingdom' }],
     });
+  });
+
+  it('an older city place still reads its city until the geo sweep collapses it', async () => {
+    const { buildAgentPersona } = require('@/lib/chat-tools/agent-device-port') as typeof import('@/lib/chat-tools/agent-device-port');
+    const { patchMetadata } = require('@/lib/database/services/fact-service') as typeof import('@/lib/database/services/fact-service');
+    const [home] = await seedFacts([{ statement: 'Lives in Canary Wharf', attribute: 'location: neighborhood/area, city, and country (preserve specifics)' }]);
+    await patchMetadata(home.id, { places: ['GB|England|London'], places_by: 'sweep' });
+
+    const persona = await buildAgentPersona('persona-CONFIG');
+
+    expect(persona.facts[0].placeParts).toEqual([{ city: 'London', country: 'United Kingdom' }]);
   });
 });
 

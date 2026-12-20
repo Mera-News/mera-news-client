@@ -40,7 +40,7 @@ it('addUserLocation answers the result with the location replaced by the model',
     return { location: { id: 'pod-loc' }, updated: false };
   };
 
-  const result = await addUserLocation({ countryCode: 'NO', city: 'Oslo', role: 'home' });
+  const result = await addUserLocation({ countryCode: 'NO' });
 
   expect(result.updated).toBe(false);
   expect(result.location.id).toBe('pod-loc');

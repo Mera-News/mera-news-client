@@ -29,28 +29,22 @@
 //
 //   • TIER 2 — batched LLM calls over the facts whose PLACE is due
 //     (`selectFactsForPlaces`) plus whatever tier 1 could not resolve. Names in,
-//     names out: each answer is a fact place (level + names), and, when the fact
-//     names the place itself, a `locations` candidate whose country must be in
-//     the server's allowed-country enum, so the model cannot invent a country
-//     we have no feeds for.
+//     names out: each answer is a fact place (anywhere, a bloc or a country),
+//     and, when the fact names the place itself, a `locations` candidate whose
+//     country must be in the server's allowed-country enum, so the model cannot
+//     invent a country we have no feeds for.
+//
+// A place exists only to name a country: candidates, rows and fact places are
+// countries (or blocs, or anywhere), never a region or a city, and carry no role.
 //
 // Reconciliation is ADDITIVE ONLY: it never emits a delete and never emits any
 // op against a row the user owns (`provenance` 'user' or 'feedback').
 //
-// RN-free by contract: no react-native, no @nozbe/watermelondb, no expo imports
-// (roles are typed with `MigrationLocationRole`, NOT the WatermelonDB model's
-// `LocationRole`).
+// RN-free by contract: no react-native, no @nozbe/watermelondb, no expo imports.
 
 import countries from 'i18n-iso-countries';
 import enCountryNames from 'i18n-iso-countries/langs/en.json';
-import {
-  inferLocationRole,
-  namesOtherPerson,
-  namesRelative,
-  parseLocationFromStatement,
-  resolveCountryCode,
-  type MigrationLocationRole,
-} from './persona-migration';
+import { parseLocationFromStatement, resolveCountryCode } from './persona-migration';
 import {
   DEMONYMS,
   describePlace,
@@ -59,17 +53,13 @@ import {
   parsePlace,
   placeFromNames,
   placesSourceHash,
+  toCountryLevel,
   type FactPlacesInput,
-  type ReaderPlace,
 } from './fact-places';
 
 countries.registerLocale(enCountryNames);
 
 // ── Public shapes ─────────────────────────────────────────────────────────
-
-/** Role union for derived places. Deliberately the harness's own union — the
- *  WatermelonDB `LocationRole` lives behind a `@nozbe/watermelondb` import. */
-export type GeoRole = MigrationLocationRole;
 
 export interface GeoFactSnapshot {
   id: string;
@@ -79,17 +69,12 @@ export interface GeoFactSnapshot {
 export interface GeoCandidate {
   /** ISO 3166-1 alpha-2, upper-cased. */
   countryCode: string;
-  city: string | null;
-  region: string | null;
-  role: GeoRole;
   sourceFactId: string;
 }
 
 export interface ExistingGeoRow {
   id: string;
   countryCode: string;
-  city: string | null;
-  role: GeoRole;
   provenance: 'llm' | 'user' | 'feedback' | 'migration';
 }
 
@@ -142,16 +127,6 @@ const CLAUSE_BREAK_RE = /[,;:.!?]/;
 
 /** Longest curated / demonym key is 4 words ("united states of america"). */
 const MAX_NGRAM_WORDS = 4;
-
-/** Role → precedence when two facts name the same country differently. */
-const ROLE_PRIORITY: Record<GeoRole, number> = {
-  home: 6,
-  work: 5,
-  family: 4,
-  partner_family: 3,
-  travel: 2,
-  interest: 1,
-};
 
 // ── Resolvers ─────────────────────────────────────────────────────────────
 
@@ -252,32 +227,15 @@ export function deriveCountriesFromFacts(facts: GeoFactSnapshot[]): {
     const statement = (fact.statement ?? '').trim();
     if (!statement) continue;
 
-    const role = inferLocationRole(statement);
-
-    // 1. Comma chain — reuses the migration's chain walk with the wider
-    //    resolver injected (terminal-segment position is unambiguous).
-    const chained = parseLocationFromStatement(statement, resolveChainSegment);
-    if (chained) {
-      resolved.push({
-        countryCode: chained.countryCode.toUpperCase(),
-        city: chained.city,
-        region: chained.region,
-        role,
-        sourceFactId: fact.id,
-      });
-      continue;
-    }
-
-    // 2 + 3. Country-only candidates from the anchored, then free, scans.
-    const code = scanAnchored(statement) ?? scanFree(statement);
+    // 1. Comma chain (reuses the migration's chain walk with the wider resolver
+    //    injected; the terminal-segment position is unambiguous), then the
+    //    anchored, then the free scan. Only the country is kept.
+    const code =
+      parseLocationFromStatement(statement, resolveChainSegment)?.countryCode ??
+      scanAnchored(statement) ??
+      scanFree(statement);
     if (code) {
-      resolved.push({
-        countryCode: code.toUpperCase(),
-        city: null,
-        region: null,
-        role,
-        sourceFactId: fact.id,
-      });
+      resolved.push({ countryCode: code.toUpperCase(), sourceFactId: fact.id });
       continue;
     }
 
@@ -289,10 +247,10 @@ export function deriveCountriesFromFacts(facts: GeoFactSnapshot[]): {
 
 // ── Tier 2 — one LLM call that places every due fact (names only) ─────────
 //
-// The call decides, per fact, WHERE its news should come from and at which
-// level (fact places), and, when the fact itself names a place, how that place
-// relates to the reader (a `locations` candidate, the old tier 2). Names in,
-// names out: the model never sees or writes a code; `placeFromNames` decodes.
+// The call decides, per fact, WHERE its news should come from (fact places),
+// and whether the fact itself names that place (then it is also a `locations`
+// candidate). Names in, names out: the model never sees or writes a code;
+// `placeFromNames` decodes.
 
 /** One fact sent to the model. `rejected` are places the reader called wrong. */
 export interface FactPlacesBatchFact {
@@ -309,17 +267,17 @@ export interface DecodedFactPlace {
 }
 
 /** Facts whose place must be (re)decided: never a user's choice; a changed
- *  statement or residence (places_source), or a wrong-place mark. */
+ *  statement or own country (places_source), or a wrong-place mark. */
 export function selectFactsForPlaces(
   facts: readonly (FactPlacesInput & { id: string })[],
-  locations: readonly ReaderPlace[],
+  ownCountry: string | null,
 ): string[] {
   return facts
     .filter((f) => factPlacesBy(f) !== 'user')
     .filter(
       (f) =>
         f.metadata?.places_wrong !== undefined ||
-        f.metadata?.places_source !== placesSourceHash(f.statement, locations),
+        f.metadata?.places_source !== placesSourceHash(f.statement, ownCountry),
     )
     .map((f) => f.id);
 }
@@ -335,58 +293,43 @@ const MAX_CONTEXT_CHARS = 160;
 
 const FACT_PLACES_SYSTEM_PROMPT = [
   'You decide where the news for each of a reader\'s interests should come from.',
-  'You get the places the reader lives and works, everything they told Mera, and a numbered list of facts.',
+  'You get the countries in the reader\'s places (the one they live in first), everything they told Mera, and a numbered list of facts.',
   'For each fact pick ONE place and its level:',
   '  • "anywhere": the subject is the same news wherever you read it: a science, a technology, a field or',
   '    profession followed for its own sake, a hobby, a cuisine, world markets. "Follows climate science": anywhere.',
   '  • "bloc": a group of countries: European Union, Europe, Asia, Africa, North America, South America or Oceania.',
   '    A part of a continent ("West Africa", "Southeast Asia") is a bloc too. "Works in EU trade law": European Union.',
-  '  • "country": the subject is decided by one country: its laws, taxes, prices, wages, pensions, benefits,',
-  '    schools, health care, visas, national industries and jobs whose pay and rules the country sets, a national league.',
-  '    "Pensioner" for a reader in Bhopal: India.',
-  '  • "region": decided by a state, province or county government. "State government jobs" for a reader in Bhopal:',
-  '    Madhya Pradesh. A region is always a subdivision INSIDE the country, never part of a continent.',
-  '  • "city": the subject physically happens in one town: its water, power, transport, traffic, rents, weather,',
-  '    a local club. "Worried about water cuts" for a reader in Bhopal: Bhopal.',
+  '  • "country": the subject is decided by one country or happens inside it: its laws, taxes, prices, wages, pensions,',
+  '    benefits, schools, health care, visas, national industries and jobs whose pay and rules the country sets, a national',
+  '    league, and anything local to a town or state in it. "Pensioner" for a reader living in India: India.',
   'How to choose:',
-  '  1. A place the fact names itself wins: "Daughter studies in London" is London even when the reader lives elsewhere.',
+  '  1. A place the fact names itself wins: "Daughter studies in London" is the United Kingdom even when the reader lives elsewhere.',
   '  2. Otherwise first ask whether the subject is the same news everywhere. If so, answer anywhere, wherever the reader lives.',
-  '  3. If it is local to the reader, use the reader\'s own place at the level where the subject is DECIDED, not where the',
-  '     reader happens to live: a job, a farm, a school, a visa or a shop is decided by the country unless the fact says more.',
-  '     When unsure between two levels, pick the wider one.',
+  '  3. If it is local to the reader, use the country the reader lives in. When unsure between a bloc and a country, pick the wider one.',
   '  4. A nationality or cuisine used as an adjective ("Greek cooking", "Japanese films") does not name a place. Working',
   '     for a foreign or remote employer does not move the subject.',
-  '  5. A team, league or competition is news where it plays: a club\'s city, a league\'s country, a contest between',
+  '  5. A team, league or competition is news where it plays: a club\'s or a league\'s country; a contest between',
   '     countries of one bloc is that bloc.',
   'Never pick a place the reader said was wrong for that fact.',
-  'Write every place as its English name, never as a code. Fill "country" for city and region; "region" may be null for a city.',
-  '"role" only when the fact itself names the place: "home", "work", "family", "partner_family", "travel" or "interest". Otherwise null.',
+  'Write every place as its English name, never as a code. Never answer a city, a state or a region: answer its country.',
+  '"named" is true only when the fact itself names the place, otherwise false.',
   'Answer every fact once and reuse the given ids exactly.',
   '',
   'Respond with STRICT JSON only, no prose:',
-  '{"facts":[{"id":"<id>","level":"city","bloc":null,"country":"India","region":"Madhya Pradesh","city":"Bhopal","role":null}]}',
+  '{"facts":[{"id":"<id>","level":"country","bloc":null,"country":"India","named":false}]}',
 ].join('\n');
-
-function readerPlaceName(l: ReaderPlace): string | null {
-  const cc = (l.countryCode ?? '').trim().toUpperCase();
-  const city = (l.city ?? '').trim();
-  const region = (l.region ?? '').trim();
-  const code = city ? `${cc}|${region}|${city}` : region ? `${cc}|${region}` : cc;
-  return describePlace(code);
-}
 
 /** The single batched request. Places travel as names; ids are fact ids. */
 export function buildFactPlacesRequest(input: {
   batch: readonly FactPlacesBatchFact[];
   otherFacts: readonly string[];
-  readerPlaces: readonly ReaderPlace[];
+  /** Alpha-2 codes, the reader's own country first. */
+  readerCountries: readonly string[];
 }): { systemPrompt: string; prompt: string } {
-  const placeLines = input.readerPlaces
-    .map((l) => {
-      const name = readerPlaceName(l);
-      return name ? `- ${name} (${l.role})` : null;
-    })
-    .filter((l): l is string => !!l);
+  const placeLines = [...new Set(input.readerCountries.map((c) => (c ?? '').trim().toUpperCase()))]
+    .map((c) => describePlace(c))
+    .filter((n): n is string => !!n)
+    .map((n) => `- ${n}`);
   const contextLines = input.otherFacts
     .slice(0, MAX_CONTEXT_FACTS)
     .map((s) => `- ${s.trim().slice(0, MAX_CONTEXT_CHARS)}`);
@@ -398,7 +341,7 @@ export function buildFactPlacesRequest(input: {
   return {
     systemPrompt: FACT_PLACES_SYSTEM_PROMPT,
     prompt: [
-      'Reader\'s places:',
+      'Reader\'s countries:',
       ...(placeLines.length > 0 ? placeLines : ['- none known']),
       '',
       'Everything the reader told Mera:',
@@ -410,10 +353,6 @@ export function buildFactPlacesRequest(input: {
   };
 }
 
-const VALID_ROLES: ReadonlySet<string> = new Set<GeoRole>([
-  'home', 'work', 'travel', 'family', 'partner_family', 'interest',
-]);
-
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === 'object' && !Array.isArray(v)
     ? (v as Record<string, unknown>)
@@ -423,8 +362,8 @@ function asRecord(v: unknown): Record<string, unknown> | null {
 /**
  * Decodes the model's JSON. A malformed reply → []. Rows with an id outside the
  * batch, a repeated id, or names that do not resolve are dropped. A rejected
- * place decodes to `places: []`. A `locations` candidate needs a named role and
- * a country inside `allowedAlpha2`.
+ * place decodes to `places: []`. A region or city answer reads as its country.
+ * A `locations` candidate needs `named` and a country inside `allowedAlpha2`.
  */
 export function decodeFactPlaces(
   raw: string,
@@ -449,23 +388,15 @@ export function decodeFactPlaces(
     const id = typeof rec?.id === 'string' ? rec.id : null;
     const fact = id ? byId.get(id) : undefined;
     if (!rec || !id || !fact || out.some((o) => o.factId === id)) continue;
-    const place = placeFromNames(rec);
-    if (!place) continue;
-    const rejected = normalizePlaces(fact.rejected).includes(place);
+    const named = placeFromNames(rec);
+    if (!named) continue;
+    const place = toCountryLevel(named);
+    const rejected = normalizePlaces(fact.rejected).map(toCountryLevel).includes(place);
 
     let location: GeoCandidate | null = null;
-    const parsed = parsePlace(place);
-    let role = typeof rec.role === 'string' ? rec.role.trim().toLowerCase() : '';
-    // A friend is not family, whatever role the model returns; a relative keeps its own.
-    if (namesOtherPerson(fact.statement) && !namesRelative(fact.statement)) role = 'interest';
-    if (!rejected && parsed?.country && VALID_ROLES.has(role) && allowedAlpha2.has(parsed.country)) {
-      location = {
-        countryCode: parsed.country,
-        city: parsed.city ?? null,
-        region: parsed.region ?? null,
-        role: role as GeoRole,
-        sourceFactId: id,
-      };
+    const country = parsePlace(place)?.country;
+    if (!rejected && country && rec.named === true && allowedAlpha2.has(country)) {
+      location = { countryCode: country, sourceFactId: id };
     }
     out.push({ factId: id, places: rejected ? [] : [place], location });
   }
@@ -477,19 +408,12 @@ export function decodeFactPlaces(
 const placeKey = (countryCode: string, city: string | null): string =>
   `${(countryCode ?? '').toUpperCase()}|${(city ?? '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
 
-/** Collapse candidates to one per place (country, city): strongest role wins, then the first.
- *  A country-only candidate yields to a city candidate of the same country, so two facts
- *  about one country still make one pill. */
+/** One candidate per country: the first. */
 function collapseByCountry(candidates: GeoCandidate[]): GeoCandidate[] {
-  const withCity = new Set(candidates.filter((c) => c.city).map((c) => c.countryCode.toUpperCase()));
   const best = new Map<string, GeoCandidate>();
   for (const c of candidates) {
-    if (!c.city && withCity.has(c.countryCode.toUpperCase())) continue;
-    const key = placeKey(c.countryCode, c.city);
-    const current = best.get(key);
-    if (!current || ROLE_PRIORITY[c.role] > ROLE_PRIORITY[current.role]) {
-      best.set(key, { ...c, countryCode: c.countryCode.toUpperCase() });
-    }
+    const cc = c.countryCode.toUpperCase();
+    if (!best.has(cc)) best.set(cc, { ...c, countryCode: cc });
   }
   return Array.from(best.values());
 }
@@ -511,14 +435,9 @@ export function reconcileGeoPlan(
 ): GeoOp[] {
   const ops: GeoOp[] = [];
   for (const candidate of collapseByCountry(candidates)) {
-    if (removed.has(placeKey(candidate.countryCode, candidate.city))) continue;
-    // A city candidate meets only rows of that city, so a hand-added country row never hides it;
-    // a country-only candidate meets every row of its country.
-    const held = existing.some((r) =>
-      candidate.city
-        ? placeKey(r.countryCode, r.city) === placeKey(candidate.countryCode, candidate.city)
-        : (r.countryCode ?? '').toUpperCase() === candidate.countryCode,
-    );
+    if (removed.has(placeKey(candidate.countryCode, null))) continue;
+    // A candidate meets every row of its country, an older city row included.
+    const held = existing.some((r) => (r.countryCode ?? '').toUpperCase() === candidate.countryCode);
     if (!held) ops.push({ kind: 'add', candidate });
   }
   return ops;

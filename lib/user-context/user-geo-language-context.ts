@@ -15,7 +15,7 @@
 // `deriveExploreScopes`).
 
 import { useEffect, useState } from 'react';
-import { getAll } from '@/lib/database/services/location-service';
+import { getAll, readOwnCountry } from '@/lib/database/services/location-service';
 import {
     getActive as getActivePublicationPreferences,
     observeActive as observeActivePublicationPreferences,
@@ -42,11 +42,11 @@ import { weightToPrefKind } from '@/lib/database/services/publication-preference
 /**
  * Resolve the user's geo/language context from on-device state:
  *
- *   • home     — the first `locations` row with `role === 'home'` (rows arrive
- *                home first, then as added, from `getAll()`), converted to alpha-3; falls back
- *                to the device country when there is no home row (or its code
- *                is unmappable), and to null when even that fails.
- *   • others   — the remaining location countries (all roles, in the order added),
+ *   • home     — the reader's own country (`readOwnCountry`: the residence fact,
+ *                else the onboarding country), converted to alpha-3; falls back
+ *                to the device country when there is none (or its code is
+ *                unmappable), and to null when even that fails.
+ *   • others   — the remaining location countries (in the order added),
  *                converted to alpha-3, dropping conversion failures, deduped,
  *                and with the home country excluded so it never appears twice.
  *   • language — the app-UI language base tag (`useAppLanguageStore` state).
@@ -62,14 +62,12 @@ import { weightToPrefKind } from '@/lib/database/services/publication-preference
  */
 export async function loadUserGeoLanguageContext(): Promise<RankingContext | null> {
     try {
-        const locations = await getAll(); // home first, then as added (canonical ordering)
+        const locations = await getAll(); // in the order added
         const pubPrefs = await getActivePublicationPreferences();
         const subscribedNames = await getSubscribedSourceNameSet();
 
-        const homeLoc = locations.find((l) => l.role === 'home');
-        let homeCountryAlpha3: string | null = homeLoc
-            ? alpha2ToAlpha3(homeLoc.countryCode)
-            : null;
+        const own = await readOwnCountry();
+        let homeCountryAlpha3: string | null = own ? alpha2ToAlpha3(own) : null;
         if (homeCountryAlpha3 === null) {
             homeCountryAlpha3 = alpha2ToAlpha3(getDeviceCountryAlpha2());
         }

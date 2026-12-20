@@ -96,7 +96,6 @@ import { isMutedPublication } from '@/lib/feed-ordering/publication-tags';
 import { makeRepCompare } from '@/lib/algorithms/representative-compare';
 import { isReadStory, type ReadSnapshot } from '@/lib/feed-ordering/read-snapshot';
 import { isNoteHeld } from '@/lib/feed-ordering/note-hold';
-import { homeFirst } from '@/lib/algorithms/place-order';
 import type { ForYouSuggestion } from './for-you-store';
 
 /**
@@ -518,12 +517,12 @@ function headlineSectionIdOf(rep: ScoredSuggestionProjection): string | null {
   return cc ? countryHeadlineSectionId(cc) : null;
 }
 
-/** Each country's place in the reader's order: the home country first, then
- *  the rest in the order they were added. A country with no place left (the
+/** Each country's place in the reader's order, which the snapshot map keeps
+ *  (own country first, then as added). A country with no place left (the
  *  scope can outlive a deleted location) has no entry and sorts after these. */
 function countryPlaceRanks(locations: Map<string, LocationSnapshot>): Map<string, number> {
   const ranks = new Map<string, number>();
-  for (const loc of homeFirst([...locations.values()])) {
+  for (const loc of locations.values()) {
     const cc = normalizeCountryCode(loc.countryCode);
     if (cc && !ranks.has(cc)) ranks.set(cc, ranks.size);
   }
@@ -1000,7 +999,7 @@ function sortTier(row: FactRow): number {
  * section WEIGHT desc (the one axis on which headline sections compare with
  * fact sections: a default-weight fact is 1.0, GLOBAL 0.35, a country 0.275;
  * see `headlineSectionWeight`), then two country sections by the reader's place
- * order (home country first, then as added), then unread count desc (a
+ * order (own country first, then as added), then unread count desc (a
  * fully-read section sinks below any with at least one unread story), then
  * group count desc, then factId asc for determinism. Within the empty tier:
  * newest fact first, then factId.

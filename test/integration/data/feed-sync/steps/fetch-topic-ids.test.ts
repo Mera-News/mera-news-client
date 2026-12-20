@@ -428,8 +428,8 @@ describe('what the persona request carries', () => {
   it('never asks for top headlines, whatever places the reader has', async () => {
     await seedInterest('I follow racing', ['formula 1']);
     await seedTracked('Titan sub inquiry');
-    await seedLocation('FR', 'work');
-    await seedLocation('NL', 'home');
+    await seedLocation('FR');
+    await seedLocation('NL');
     const sent = recordOps();
 
     await stepFetchTopicIds('', makeCtx().ctx);

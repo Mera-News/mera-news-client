@@ -73,7 +73,7 @@ describe('the handler', () => {
 
     expect(await runTask(TASK)).toBe('ran');
 
-    expect(await places()).toEqual([{ countryCode: 'NL', city: 'Amsterdam', role: 'home' }]);
+    expect(await places()).toEqual([{ countryCode: 'NL', city: null, role: 'place' }]);
     expect(gatewayCalls()).toHaveLength(0);
     expect(await getSetting(LAST_RUN)).toBe(String(T0));
     expect(await jobStatuses(TASK)).toEqual(['completed']);
@@ -120,7 +120,7 @@ describe('the handler', () => {
 
     await runTask(TASK);
 
-    expect(await places()).toEqual([{ countryCode: 'NL', city: 'Amsterdam', role: 'home' }]);
+    expect(await places()).toEqual([{ countryCode: 'NL', city: null, role: 'place' }]);
     expect(lastRunInStore(TASK)).toBeGreaterThanOrEqual(T0 + 5_000);
   });
 });

@@ -2,9 +2,10 @@ import { Model } from '@nozbe/watermelondb';
 import { field, text, date } from '@nozbe/watermelondb/decorators';
 
 /**
- * Persona v3 role-tagged place entity. Long-lived, user-owned. Never sent in
- * retrieval (privacy-lean) — all geo matching happens on-device. Ordered home
- * first, then as added (`location-service` `getAll`). `weight` is a required
+ * A reader's place. Long-lived, user-owned. Never sent in retrieval
+ * (privacy-lean). A place exists only to name a country: new rows store no city
+ * or region and the neutral role `place`; older rows keep theirs, unread.
+ * Ordered as added (`location-service` `getAll`). `weight` is a required
  * column nothing reads: writers store `PLACE_WEIGHT`, older rows keep theirs.
  * `pinned_for_weather` is reserved for a future WeatherKit widget and unused
  * by scoring.
@@ -15,7 +16,8 @@ export type LocationRole =
   | 'travel'
   | 'family'
   | 'partner_family'
-  | 'interest';
+  | 'interest'
+  | 'place';
 export type LocationProvenance = 'llm' | 'user' | 'feedback' | 'migration';
 
 export default class Location extends Model {

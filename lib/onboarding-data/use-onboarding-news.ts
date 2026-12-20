@@ -30,7 +30,7 @@ type Answers = Pick<NewsGroupInput, 'facts' | 'stories'> & {
 const NO_ANSWERS: Answers = { country: null, facts: [], stories: [], at: 0 };
 
 function countryOf(locations: readonly LocationModel[]): Answers['country'] {
-    const row = locations.find(isCountryRow) ?? locations.find((l) => l.role === 'home');
+    const row = locations.find(isCountryRow);
     return row ? { code: row.countryCode.toUpperCase(), createdAt: row.createdAt.getTime() } : null;
 }
 

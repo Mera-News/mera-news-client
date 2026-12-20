@@ -20,14 +20,14 @@ export function normCountry(v: string | null | undefined): string {
   return (v ?? '').trim().toUpperCase();
 }
 
-/** A role-tagged place entity the scorer needs (subset of the WMDB `locations`
- *  row — no provenance/timestamps). city/region are normalized keys. */
+/** A place the scorer needs (subset of the WMDB `locations` row). The live
+ *  loader sends the country only; city/region (normalized keys) stay for pure
+ *  callers and fixtures. */
 export interface PersonaLocationSnapshot {
   id: string;
   city?: string;
   region?: string;
   countryCode: string;
-  role: string;
   /** Travel windows expire; a location past its window is dropped upstream. */
   validUntilMs?: number;
 }

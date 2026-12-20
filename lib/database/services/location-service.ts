@@ -5,22 +5,18 @@
 
 import { Q } from '@nozbe/watermelondb';
 import database from '../index';
-import { normalizeKeyOrEmpty } from '@/lib/algorithms/normalize-key';
 import type LocationModel from '../models/Location';
 import type { LocationProvenance, LocationRole } from '../models/Location';
 import { command } from '../../sync/command';
 import { placeKey } from '../../news-harness/persona-management/geo-derivation';
 import { getSetting, setSetting } from './setting-service';
-import { homeFirst, PLACE_WEIGHT } from '@/lib/algorithms/place-order';
-import { map } from 'rxjs/operators';
+import { PLACE_ROLE, PLACE_WEIGHT } from '@/lib/algorithms/place-order';
+import { ownCountry } from '../../news-harness/persona-management/fact-places';
 
 const locationsCollection = database.get<LocationModel>('locations');
 
 export interface UpsertLocationInput {
-  city?: string | null;
-  region?: string | null;
   countryCode: string;
-  role: LocationRole;
   validUntil?: number | null;
   pinnedForWeather?: boolean;
   provenance?: LocationProvenance;
@@ -28,36 +24,33 @@ export interface UpsertLocationInput {
 }
 
 /**
- * Creates a location, deduping on normalized (city, country_code, role). An
- * existing match is updated in place (region/valid_until/source fact
- * refreshed, its stored weight left alone) instead of duplicated. Returns the created-or-updated record.
+ * Creates a country row, or refreshes the row that already holds the country
+ * (a city-less row first, else an older city row). New rows store no city or
+ * region and the neutral role. A derived upsert never links a reader's own row
+ * to a fact: Clear profile deletes linked rows. Returns the created-or-updated record.
  */
 export async function upsertLocation(input: UpsertLocationInput): Promise<LocationModel> {
   const candidates = await locationsCollection
-    .query(Q.where('country_code', input.countryCode))
+    .query(Q.where('country_code', input.countryCode), Q.sortBy('created_at', Q.asc))
     .fetch();
-  const existing = candidates.find(
-    (l) =>
-      normalizeKeyOrEmpty(l.city) === normalizeKeyOrEmpty(input.city) &&
-      l.role === input.role,
-  );
+  const existing = candidates.find((l) => !l.city) ?? candidates[0];
 
   return database.write(async () => {
     const now = new Date();
     if (existing) {
+      const keepUserRow = existing.provenance === 'user' && input.provenance !== 'user';
       await existing.update((l) => {
-        if (input.region !== undefined) l.region = input.region ?? null;
         if (input.validUntil !== undefined) l.validUntil = input.validUntil ?? null;
-        if (input.sourceFactId !== undefined) l.sourceFactId = input.sourceFactId ?? null;
+        if (input.sourceFactId !== undefined && !keepUserRow) l.sourceFactId = input.sourceFactId ?? null;
         l.updatedAt = now;
       });
       return existing;
     }
     return locationsCollection.create((l) => {
-      l.city = input.city ?? null;
-      l.region = input.region ?? null;
+      l.city = null;
+      l.region = null;
       l.countryCode = input.countryCode;
-      l.role = input.role;
+      l.role = PLACE_ROLE;
       l.weight = PLACE_WEIGHT; // a required column nothing reads
       l.validUntil = input.validUntil ?? null;
       l.pinnedForWeather = input.pinnedForWeather ?? false;
@@ -91,48 +84,29 @@ export async function setPlaceRemoved(countryCode: string, city: string | null, 
   await setSetting(REMOVED_PLACES_KEY, JSON.stringify([...keys]));
 }
 
-/** All locations in the canonical order: home first, then the rest as added. */
+/** All locations in the order they were added. */
 export async function getAll(): Promise<LocationModel[]> {
-  return homeFirst(await locationsCollection.query(Q.sortBy('created_at', Q.asc)).fetch());
+  return locationsCollection.query(Q.sortBy('created_at', Q.asc)).fetch();
 }
 
 /** Reactive query of all locations, in the `getAll` order. */
 export function observeAll() {
-  // observe() alone re-emits only when rows come or go, so a relabel would leave a reader of `role` stale.
   return locationsCollection
     .query(Q.sortBy('created_at', Q.asc))
-    .observeWithColumns(['city', 'region', 'country_code', 'role', 'valid_until'])
-    .pipe(map(homeFirst));
+    .observeWithColumns(['city', 'region', 'country_code', 'valid_until', 'source_fact_id', 'provenance']);
 }
 
-/**
- * Relabels a place. (city, country, role) stays unique: when the new role
- * already has a twin for the same place, this row goes and the twin stays.
- * Not a change-log row (unlogged relabel).
- */
-async function setRoleLocal(locationId: string, role: LocationRole): Promise<void> {
-  const record = await locationsCollection.find(locationId);
-  if (record.role === role) return;
-  const twin = (await locationsCollection.query(Q.where('country_code', record.countryCode)).fetch()).find(
-    (l) =>
-      l.id !== locationId &&
-      l.role === role &&
-      l.countryCode === record.countryCode &&
-      normalizeKeyOrEmpty(l.city) === normalizeKeyOrEmpty(record.city),
-  );
-  await database.write(async () => {
-    const now = new Date();
-    if (!twin) {
-      await record.update((l) => {
-        l.role = role;
-        l.provenance = 'user'; // the reader's word now: the sweep leaves it alone
-        l.updatedAt = now;
-      });
-      return;
-    }
-    await record.destroyPermanently();
-  });
+/** The reader's own country (alpha-2) from their facts and places, or null (`ownCountry`). */
+export async function readOwnCountry(): Promise<string | null> {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { getFacts } = require('./fact-service') as typeof import('./fact-service');
+  const [facts, rows] = await Promise.all([getFacts(), getAll()]);
+  return ownCountry(facts, rows);
 }
+
+/** Places carry no role. Kept registered because older builds still send it;
+ *  it changes nothing. */
+async function setRoleLocal(_locationId: string, _role: LocationRole): Promise<void> {}
 
 export const setRole = command('setRole', setRoleLocal);
 

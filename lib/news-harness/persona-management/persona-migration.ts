@@ -46,20 +46,11 @@ export interface MigrationTopicRow {
   highPriority: false;
 }
 
-export type MigrationLocationRole =
-  | 'home'
-  | 'work'
-  | 'travel'
-  | 'family'
-  | 'partner_family'
-  | 'interest';
-
+/** A country row the migration derives. `city` only links the fact's topics; the row stores none. */
 export interface MigrationLocationCandidate {
   sourceFactId: string;
   city: string | null;
-  region: string | null;
   countryCode: string;
-  role: MigrationLocationRole;
   validUntil: null;
 }
 
@@ -166,36 +157,6 @@ export function resolveCountryCode(segment: string): string | null {
 }
 
 /**
- * Role inference from the fact statement. Order matters: partner-family
- * keywords ("girlfriend's parents") must win over plain family ("parents"),
- * and family ("parents live in") must win over home ("lives in"). Work ("works
- * in", "job at") is checked last, so a statement that also says where the
- * person lives or travels keeps that stronger or more specific role.
- */
-/** A friend, colleague or neighbour's place is never the reader's own home or work. */
-export function namesOtherPerson(statement: string): boolean {
-  return /\b(friends?|colleagues?|co-?workers?|neighbou?rs?|acquaintances?|classmates?|roommates?|flatmates?)\b/i.test(statement);
-}
-
-/** A relative or partner: the only other people whose place is Family. */
-export function namesRelative(statement: string): boolean {
-  return /(girlfriend|boyfriend|partner|in-law|parent|family|mother|father|\bmom\b|\bdad\b|brother|sister|grand|\b(?:son|daughter|wife|husband|children|kids?|cousins?|aunt|uncle)\b)/i.test(statement);
-}
-
-export function inferLocationRole(statement: string): MigrationLocationRole {
-  const s = statement.toLowerCase();
-  if (/(girlfriend|boyfriend|partner|in-law)/.test(s)) return 'partner_family';
-  if (/(parent|family|mother|father|\bmom\b|\bdad\b|brother|sister|grand)/.test(s)) return 'family';
-  if (namesOtherPerson(s)) return 'interest';
-  if (/(travell|traveling|\btravel\b|\btrip\b|visit|vacation|holiday)/.test(s)) return 'travel';
-  if (/\blives?\s+(in|at|near)\b|\bliving\s+(in|at|near)\b|\bmoved\s+to\b|\bresides?\b|\bbased\s+in\b|\bhome\s+in\b/.test(s)) {
-    return 'home';
-  }
-  if (/\b(works?|working|worked|employed|job)\s+(in|at|for|near)\b/.test(s)) return 'work';
-  return 'interest';
-}
-
-/**
  * Parses a location-anchored statement into a location candidate, or null
  * when the statement carries no recognizable comma-chained place hierarchy.
  *
@@ -222,7 +183,7 @@ export function inferLocationRole(statement: string): MigrationLocationRole {
 export function parseLocationFromStatement(
   statement: string,
   resolveCountry: (segment: string) => string | null = resolveCountryCode,
-): Omit<MigrationLocationCandidate, 'sourceFactId' | 'role' | 'validUntil'> | null {
+): { city: string | null; region: string | null; countryCode: string } | null {
   const segments = statement.split(',').map((s) => normalizePlace(s)).filter(Boolean);
   if (segments.length < 2) return null;
 
@@ -254,7 +215,7 @@ export function parseLocationFromStatement(
  * Builds the full write plan for a set of facts that have NOT yet been
  * migrated (the runner pre-filters). Pure and deterministic:
  *  - topic rows deduped per fact on normalized text;
- *  - location candidates deduped across facts on (city, country, role);
+ *  - location candidates deduped across facts on (city, country);
  *  - one change-log entry per fact.
  */
 export function buildPersonaMigrationPlan(facts: FactSnapshot[]): PersonaMigrationPlan {
@@ -293,16 +254,13 @@ export function buildPersonaMigrationPlan(facts: FactSnapshot[]): PersonaMigrati
     let locationsDerived = 0;
     const parsed = parseLocationFromStatement(fact.statement);
     if (parsed) {
-      const role = inferLocationRole(fact.statement);
-      const key = `${(parsed.city ?? '').toLowerCase()}|${parsed.countryCode}|${role}`;
+      const key = `${(parsed.city ?? '').toLowerCase()}|${parsed.countryCode}`;
       if (!seenLocationKeys.has(key)) {
         seenLocationKeys.add(key);
         locationCandidates.push({
           sourceFactId: fact.id,
           city: parsed.city,
-          region: parsed.region,
           countryCode: parsed.countryCode,
-          role,
           validUntil: null,
         });
         locationsDerived += 1;

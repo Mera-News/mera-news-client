@@ -39,7 +39,7 @@ export async function seedCtx(): Promise<Ctx> {
   const [topic] = await createTopics([{ factId: fact.id, text: 'chess news', weight: 0.5 }]);
   const suppression = await addSuppression({ pattern: 'crypto', strength: 0.5, source: 'chat' });
   const subscription = await upsertSubscription({ publisherId: 'seed', publisherName: 'Seed Pub', countryCode: 'NL', sourceNames: ['Seed Pub'] });
-  const { location } = await addUserLocation({ countryCode: 'NO', city: 'Oslo', role: 'home' });
+  const { location } = await addUserLocation({ countryCode: 'NO' });
   const decline = await recordDecline('golf news', fact.id);
   const change = await applyPersonaAction({ action_type: ACTION_NAMES.SET_TOPIC_WEIGHT, topicId: topic.id, delta: -0.1 }, 'user');
   const suggestion = await landSuggestion(freshId('seed'));

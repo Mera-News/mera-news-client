@@ -5,14 +5,10 @@ import {
     type ScopeLocationInput,
 } from '@/lib/explore/scopes';
 
-// `locations` always arrives in the canonical place order (location-service
-// `getAll`: home first, then as added), so fixtures below are written in that order.
-const loc = (over: Partial<ScopeLocationInput>): ScopeLocationInput => ({
-    city: null,
-    region: null,
-    countryCode: 'US',
-    role: 'interest',
-    ...over,
+// `locations` arrives in the order added (location-service `getAll`). Older rows carry a city,
+// region and role; the derivation reads the country only, so fixtures may name the rest as noise.
+const loc = (over: Partial<ScopeLocationInput> & Record<string, unknown>): ScopeLocationInput => ({
+    countryCode: (over.countryCode as string | undefined) ?? 'US',
 });
 
 describe('alpha2ToAlpha3', () => {
@@ -30,19 +26,19 @@ describe('alpha2ToAlpha3', () => {
 });
 
 describe('electPrimaryCountry', () => {
-    it('prefers the first role:"home" row over a earlier non-home row', () => {
+    it('prefers the reader\'s own country over an earlier row', () => {
         const primary = electPrimaryCountry(
             [
-                loc({ city: 'paris', countryCode: 'FR', role: 'interest' }),
-                loc({ city: 'mumbai', countryCode: 'IN', role: 'home' }),
-                loc({ city: 'delhi', countryCode: 'IN', role: 'home' }),
+                loc({ city: 'paris', countryCode: 'FR', role: 'home' }),
+                loc({ city: 'mumbai', countryCode: 'IN', role: 'interest' }),
             ],
             'US',
+            'in',
         );
         expect(primary).toMatchObject({ id: 'country:IND', kind: 'country', countryCodeAlpha2: 'IN' });
     });
 
-    it('falls back to the first row overall when no row is role:"home"', () => {
+    it('falls back to the first row overall when there is no own country, whatever the stored roles', () => {
         const primary = electPrimaryCountry(
             [
                 loc({ countryCode: 'FR', role: 'travel' }),
@@ -53,13 +49,14 @@ describe('electPrimaryCountry', () => {
         expect(primary?.id).toBe('country:FRA');
     });
 
-    it('skips a role:"home" row with an unmappable country and falls through to the next mappable row', () => {
+    it('skips an unmappable own country and falls through to the first mappable row', () => {
         const primary = electPrimaryCountry(
             [
-                loc({ countryCode: 'ZZ', role: 'home' }),
-                loc({ countryCode: 'JP', role: 'interest' }),
+                loc({ countryCode: 'ZZ' }),
+                loc({ countryCode: 'JP' }),
             ],
             'US',
+            'ZZ',
         );
         expect(primary?.id).toBe('country:JPN');
     });
@@ -88,18 +85,20 @@ describe('deriveExploreScopes', () => {
         expect(scopes[1]).toMatchObject({ kind: 'country', countryCodeAlpha3: 'USA', countryCodeAlpha2: 'US' });
     });
 
-    it('puts the role:"home" country first among countries, ahead of a heavier non-home one', () => {
+    it('puts the reader\'s own country first among countries, ahead of one added earlier', () => {
         const scopes = deriveExploreScopes(
             [
-                loc({ city: 'paris', countryCode: 'FR', role: 'interest' }),
-                loc({ city: 'mumbai', countryCode: 'IN', role: 'home' }),
+                loc({ city: 'paris', countryCode: 'FR' }),
+                loc({ city: 'mumbai', countryCode: 'IN' }),
             ],
             'US',
+            [],
+            'IN',
         );
         expect(scopes.map((s) => s.id)).toEqual(['world', 'country:IND', 'country:FRA']);
     });
 
-    it('puts the first location country first among countries when none is role:"home"', () => {
+    it('puts the first location country first among countries when there is no own country', () => {
         const scopes = deriveExploreScopes(
             [
                 loc({ city: 'paris', countryCode: 'FR' }),

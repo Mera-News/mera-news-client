@@ -38,7 +38,7 @@ export async function saveOnboardingCountry(alpha2: string): Promise<void> {
     const rows = (await getAllLocations()).filter(isCountryRow);
     if (!(rows.length === 1 && rows[0].countryCode.toUpperCase() === code)) {
         for (const row of rows) await deleteUserLocation(row);
-        await addUserLocation({ city: null, region: null, countryCode: code, role: 'home' });
+        await addUserLocation({ countryCode: code });
     }
     // A place alone drives a sync: the country's headlines start downloading and being read now.
     kickOnboardingFeedSync();

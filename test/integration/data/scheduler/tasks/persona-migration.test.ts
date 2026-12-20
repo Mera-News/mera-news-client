@@ -80,7 +80,7 @@ describe('the handler', () => {
     const w = await weights();
     expect(w['Follows Formula 1']).not.toBeNull();
     expect(w[HOME]).not.toBeNull();
-    expect((await getLocations()).map((l) => l.city)).toContain('Nieuw-West');
+    expect((await getLocations()).map((l) => l.countryCode)).toContain('NL');
     expect(await getSetting(PERSONA_V3_MIGRATION_KEY)).toBe('done');
     expect(await jobStatuses(TASK)).toEqual(['completed']);
     expect(lastRunInStore(TASK)).toBe(T0);
@@ -139,7 +139,7 @@ describe('the handler', () => {
     const rows = await jobRows(TASK);
     expect(rows.map((r) => [r.attempt, r.status])).toEqual([[1, 'retrying'], [2, 'completed']]);
     expect(await getSetting(PERSONA_V3_MIGRATION_KEY)).toBe('done');
-    expect((await getLocations()).map((l) => l.city)).toContain('Nieuw-West');
+    expect((await getLocations()).map((l) => l.countryCode)).toContain('NL');
   });
 });
 

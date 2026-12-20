@@ -12,7 +12,7 @@ import {
   type ExistingGeoRow,
   type GeoCandidate,
 } from '@/lib/news-harness/persona-management/geo-derivation';
-import { placesSourceHash, type ReaderPlace } from '@/lib/news-harness/persona-management/fact-places';
+import { placesSourceHash } from '@/lib/news-harness/persona-management/fact-places';
 
 const ALLOWED = new Set(['NL', 'IN', 'BR', 'US', 'DE', 'GB', 'KZ']);
 
@@ -28,19 +28,12 @@ function codesFor(statements: string[]): string[] {
 }
 
 describe('deriveCountriesFromFacts — tier 1 positives', () => {
-  it('resolves a comma-chained statement with city + role', () => {
+  it('resolves a comma-chained statement to its country only: no city, no role', () => {
     const { resolved, unresolved } = deriveCountriesFromFacts([
       fact('f1', 'Lives in Amsterdam, Netherlands'),
     ]);
     expect(unresolved).toHaveLength(0);
-    expect(resolved).toHaveLength(1);
-    expect(resolved[0]).toMatchObject({
-      countryCode: 'NL',
-      city: 'Amsterdam',
-      role: 'home',
-      sourceFactId: 'f1',
-    });
-    expect(resolved[0]).not.toHaveProperty('weight');
+    expect(resolved).toEqual([{ countryCode: 'NL', sourceFactId: 'f1' }]);
   });
 
   it('resolves a full-ISO country the curated map does not carry, in a chain', () => {
@@ -57,17 +50,11 @@ describe('deriveCountriesFromFacts — tier 1 positives', () => {
     expect(codesFor(['Moved to Kazakhstan last year'])).toEqual(['KZ']);
   });
 
-  it('resolves a demonym in a free position, as an interest', () => {
+  it('resolves a demonym in a free position', () => {
     const { resolved } = deriveCountriesFromFacts([
       fact('f1', 'Follows Brazilian football'),
     ]);
-    expect(resolved).toHaveLength(1);
-    expect(resolved[0]).toMatchObject({
-      countryCode: 'BR',
-      city: null,
-      region: null,
-      role: 'interest',
-    });
+    expect(resolved).toEqual([{ countryCode: 'BR', sourceFactId: 'f1' }]);
   });
 
   it('keeps the curated colloquial overrides', () => {
@@ -124,11 +111,10 @@ describe('deriveCountriesFromFacts — the position rule (ambiguity guards)', ()
 });
 
 describe('selectFactsForPlaces', () => {
-  const home: ReaderPlace = { countryCode: 'IN', region: 'Madhya Pradesh', city: 'Bhopal', role: 'home' };
   const stamped = (id: string, statement: string, extra: Record<string, unknown> = {}) => ({
     id,
     statement,
-    metadata: { places: ['IN'], places_source: placesSourceHash(statement, [home]), ...extra },
+    metadata: { places: ['IN'], places_source: placesSourceHash(statement, 'IN'), ...extra },
   });
 
   it('takes unplaced, changed and wrong-marked facts, never a user choice', () => {
@@ -139,14 +125,18 @@ describe('selectFactsForPlaces', () => {
       stamped('wrong', 'Water cuts', { places_wrong: true }),
       { id: 'mine', statement: 'Pensioner', metadata: { places_by: 'user' } },
     ];
-    expect(selectFactsForPlaces(facts, [home])).toEqual(['new', 'edited', 'wrong']);
+    expect(selectFactsForPlaces(facts, 'IN')).toEqual(['new', 'edited', 'wrong']);
   });
 
-  it('re-selects every fact when the reader moves home, not when they plan a trip', () => {
+  it('re-selects every fact when the reader\'s own country changes', () => {
     const facts = [stamped('a', 'Pensioner')];
-    const trip: ReaderPlace = { countryCode: 'FR', region: null, city: 'Paris', role: 'travel' };
-    expect(selectFactsForPlaces(facts, [home, trip])).toEqual([]);
-    expect(selectFactsForPlaces(facts, [{ ...home, city: 'Indore' }])).toEqual(['a']);
+    expect(selectFactsForPlaces(facts, 'IN')).toEqual([]);
+    expect(selectFactsForPlaces(facts, 'NL')).toEqual(['a']);
+  });
+
+  it('re-selects once a fact placed by the older sweep (countries were not yet the rule)', () => {
+    const facts = [{ id: 'old', statement: 'Pensioner', metadata: { places: ['IN|Madhya Pradesh|Bhopal'], places_source: 'p1:abc' } }];
+    expect(selectFactsForPlaces(facts, 'IN')).toEqual(['old']);
   });
 });
 
@@ -157,16 +147,18 @@ describe('buildFactPlacesRequest', () => {
       { id: 'f2', statement: 'Worried about water cuts', rejected: ['IN'] },
     ],
     otherFacts: ['Lives in Bhopal', 'Pensioner'],
-    readerPlaces: [{ countryCode: 'IN', region: 'Madhya Pradesh', city: 'Bhopal', role: 'home' }],
+    readerCountries: ['IN', 'NL', 'in'],
   });
 
-  it('names places and never shows a code', () => {
-    expect(req.prompt).toContain('- Bhopal, Madhya Pradesh, India (home)');
+  it('names countries, own first, with no role, and never shows a code', () => {
+    expect(req.prompt).toContain("Reader's countries:\n- India\n- Netherlands\n\n");
     expect(req.prompt).toContain('[f1] Pensioner\n');
     expect(req.prompt).toContain('[f2] Worried about water cuts (the reader said this place is wrong: India)');
     expect(req.prompt).not.toMatch(/\b(IN|GB|NL)\b/);
+    expect(req.prompt).not.toMatch(/\((home|work|family|travel|interest)\)/);
     expect(req.systemPrompt).toContain('STRICT JSON');
     expect(req.systemPrompt).toContain('never as a code');
+    expect(req.systemPrompt).not.toMatch(/"(city|region|role)"/);
   });
 });
 
@@ -181,31 +173,31 @@ describe('decodeFactPlaces', () => {
   ];
   const reply = JSON.stringify({
     facts: [
-      { id: 'pension', level: 'country', country: 'India', role: null },
+      { id: 'pension', level: 'country', country: 'India', named: false },
       { id: 'water', level: 'city', country: 'India', region: 'Madhya Pradesh', city: 'Bhopal' },
       { id: 'jobs', level: 'region', country: 'India', region: 'Madhya Pradesh' },
       { id: 'climate', level: 'anywhere' },
       { id: 'trade', level: 'bloc', bloc: 'European Union' },
-      { id: 'daughter', level: 'city', country: 'United Kingdom', city: 'London', role: 'family' },
+      { id: 'daughter', level: 'city', country: 'United Kingdom', city: 'London', named: true },
     ],
   });
 
-  it('decodes the six plan examples to codes', () => {
+  it('decodes the six plan examples to codes, a region or city as its country', () => {
     const out = decodeFactPlaces(`Sure!\n${reply}`, batch, ALLOWED);
     expect(Object.fromEntries(out.map((o) => [o.factId, o.places]))).toEqual({
       pension: ['IN'],
-      water: ['IN|Madhya Pradesh|Bhopal'],
-      jobs: ['IN|Madhya Pradesh'],
+      water: ['IN'],
+      jobs: ['IN'],
       climate: ['GLOBAL'],
       trade: ['EU'],
-      daughter: ['GB||London'],
+      daughter: ['GB'],
     });
   });
 
   it('makes a location candidate only when the fact names the place and the server has the country', () => {
     const out = decodeFactPlaces(reply, batch, ALLOWED);
     expect(out.filter((o) => o.location).map((o) => o.location)).toEqual([
-      { countryCode: 'GB', city: 'London', region: null, role: 'family', sourceFactId: 'daughter' },
+      { countryCode: 'GB', sourceFactId: 'daughter' },
     ]);
     expect(decodeFactPlaces(reply, batch, new Set(['IN'])).some((o) => o.location)).toBe(false);
   });
@@ -231,6 +223,15 @@ describe('decodeFactPlaces', () => {
     ]);
   });
 
+  it('a place rejected as a city is still rejected once answered as its country', () => {
+    const out = decodeFactPlaces(
+      JSON.stringify({ facts: [{ id: 'water', level: 'country', country: 'India', named: true }] }),
+      [{ id: 'water', statement: 'Worried about water cuts', rejected: ['IN|Madhya Pradesh|Bhopal'] }],
+      ALLOWED,
+    );
+    expect(out).toEqual([{ factId: 'water', places: [], location: null }]);
+  });
+
   it('returns [] for prose, broken JSON or a missing array', () => {
     expect(decodeFactPlaces('I cannot help with that.', batch, ALLOWED)).toEqual([]);
     expect(decodeFactPlaces('{"facts":[', batch, ALLOWED)).toEqual([]);
@@ -241,9 +242,6 @@ describe('decodeFactPlaces', () => {
 describe('reconcileGeoPlan', () => {
   const candidate = (over: Partial<GeoCandidate> = {}): GeoCandidate => ({
     countryCode: 'NL',
-    city: null,
-    region: null,
-    role: 'home',
     sourceFactId: 'f1',
     ...over,
   });
@@ -251,8 +249,6 @@ describe('reconcileGeoPlan', () => {
   const row = (over: Partial<ExistingGeoRow> = {}): ExistingGeoRow => ({
     id: 'l1',
     countryCode: 'NL',
-    city: null,
-    role: 'home',
     provenance: 'llm',
     ...over,
   });
@@ -265,19 +261,10 @@ describe('reconcileGeoPlan', () => {
   it('never emits a delete', () => {
     const ops = reconcileGeoPlan(
       [row({ id: 'l1', countryCode: 'FR', provenance: 'llm' })],
-      [candidate({ countryCode: 'BR', role: 'interest' })],
+      [candidate({ countryCode: 'BR' })],
     );
     expect(ops.every((o) => o.kind === 'add')).toBe(true);
     expect(ops).toHaveLength(1);
-  });
-
-  // ROLE_PRIORITY: home 6, work 5, family 4, partner_family 3, travel 2, interest 1.
-  it('when two facts name one country, work beats family and loses to home', () => {
-    const work = candidate({ role: 'work', sourceFactId: 'w' });
-    const family = candidate({ role: 'family', sourceFactId: 'f' });
-    const home = candidate({ role: 'home', sourceFactId: 'h' });
-    expect(reconcileGeoPlan([], [family, work])).toEqual([{ kind: 'add', candidate: work }]);
-    expect(reconcileGeoPlan([], [work, home])).toEqual([{ kind: 'add', candidate: home }]);
   });
 
   it('emits ZERO ops against a provenance:user row', () => {
@@ -300,33 +287,19 @@ describe('reconcileGeoPlan', () => {
     expect(ops).toEqual([]);
   });
 
-  it('emits nothing for a derived row whose inferred role moved: places carry no weight', () => {
-    expect(reconcileGeoPlan([row({ provenance: 'migration', role: 'interest' })], [candidate({ role: 'home' })])).toEqual([]);
-  });
-
-  it('collapses duplicate candidates for one country, strongest role winning', () => {
+  it('collapses duplicate candidates for one country to the first', () => {
     const ops = reconcileGeoPlan([], [
-      candidate({ sourceFactId: 'f1', role: 'interest' }),
-      candidate({ sourceFactId: 'f2', role: 'home' }),
+      candidate({ sourceFactId: 'f1' }),
+      candidate({ sourceFactId: 'f2', countryCode: 'nl' }),
     ]);
-    expect(ops).toHaveLength(1);
-    expect(ops[0]).toMatchObject({ kind: 'add' });
-    expect((ops[0] as { candidate: GeoCandidate }).candidate.role).toBe('home');
+    expect(ops).toEqual([{ kind: 'add', candidate: candidate({ sourceFactId: 'f1' }) }]);
   });
 
-  it('matches existing rows on country and city regardless of case', () => {
-    const ops = reconcileGeoPlan(
-      [row({ countryCode: 'nl', city: 'amsterdam' })],
-      [candidate({ city: 'Amsterdam' })],
-    );
-    expect(ops).toEqual([]);
+  it('matches existing rows on country regardless of case', () => {
+    expect(reconcileGeoPlan([row({ countryCode: 'nl' })], [candidate()])).toEqual([]);
   });
 
-  it('a city candidate is not hidden by another city of the same country', () => {
-    const ops = reconcileGeoPlan(
-      [row({ countryCode: 'nl', city: 'Rotterdam' })],
-      [candidate({ city: 'Amsterdam' })],
-    );
-    expect(ops).toEqual([{ kind: 'add', candidate: candidate({ city: 'Amsterdam' }) }]);
+  it('skips a country the reader removed', () => {
+    expect(reconcileGeoPlan([], [candidate()], new Set(['NL|']))).toEqual([]);
   });
 });

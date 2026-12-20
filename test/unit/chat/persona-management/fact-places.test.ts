@@ -3,7 +3,9 @@
 
 import {
   blocNamedIn,
+  collapseToCountries,
   countriesNamedIn,
+  hasSubCountryPlace,
   describeFactPlaces,
   factLineWithPlaces,
   factPlaces,
@@ -14,7 +16,7 @@ import {
   placesCoverCountry,
   placesSourceHash,
   suggestFactPlaceOptions,
-  type ReaderPlace,
+  toCountryLevel,
 } from '@/lib/news-harness/persona-management/fact-places';
 import {
   mistakeFromContext,
@@ -23,7 +25,6 @@ import {
 import type { Bloc } from '@/lib/mera-harness/core/types';
 
 const fact = (statement: string, metadata?: Record<string, unknown>) => ({ statement, metadata });
-const bhopal: ReaderPlace = { countryCode: 'IN', region: 'Madhya Pradesh', city: 'Bhopal', role: 'home' };
 const EU_STUB = (b: Bloc) => (b === 'EU' ? ['DE', 'FR', 'NL'] : []);
 
 describe('parse and normalize', () => {
@@ -44,6 +45,19 @@ describe('parse and normalize', () => {
     expect(normalizePlaces(['IN', 'IN', 'junk', 3, 'UK'])).toEqual(['IN', 'GB']);
     expect(normalizePlaces(['GLOBAL', 'IN'])).toEqual(['IN']);
     expect(normalizePlaces(['GLOBAL'])).toEqual(['GLOBAL']);
+  });
+
+  it('collapses an older region or city to its country, keeping blocs and GLOBAL', () => {
+    expect(toCountryLevel('IN|Madhya Pradesh|Bhopal')).toBe('IN');
+    expect(toCountryLevel('GB||London')).toBe('GB');
+    expect(toCountryLevel('IN|Madhya Pradesh')).toBe('IN');
+    expect(toCountryLevel('EU')).toBe('EU');
+    expect(collapseToCountries(['IN|Madhya Pradesh|Bhopal', 'IN', 'junk', 'NL|North Holland', 'EU'])).toEqual(['IN', 'NL', 'EU']);
+    expect(collapseToCountries(['GLOBAL'])).toEqual(['GLOBAL']);
+    expect(collapseToCountries(null)).toEqual([]);
+    expect(hasSubCountryPlace(['IN', 'GB||London'])).toBe(true);
+    expect(hasSubCountryPlace(['IN', 'EU', 'GLOBAL'])).toBe(false);
+    expect(hasSubCountryPlace(undefined)).toBe(false);
   });
 
   it('reads places and places_by off fact metadata', () => {
@@ -105,13 +119,13 @@ describe('text matching', () => {
 });
 
 describe('sweep bookkeeping and matching', () => {
-  it('hashes statement plus residence places, order-independent', () => {
-    const work: ReaderPlace = { countryCode: 'NL', region: null, city: 'Amsterdam', role: 'work' };
-    const trip: ReaderPlace = { countryCode: 'FR', region: null, city: 'Paris', role: 'travel' };
-    const h = placesSourceHash('Pensioner', [bhopal, work]);
-    expect(placesSourceHash('Pensioner', [work, bhopal, trip])).toBe(h);
-    expect(placesSourceHash('Pensioner', [bhopal])).not.toBe(h);
-    expect(placesSourceHash('Retired', [bhopal, work])).not.toBe(h);
+  it('hashes the statement plus the reader\'s own country', () => {
+    const h = placesSourceHash('Pensioner', 'IN');
+    expect(placesSourceHash('Pensioner', 'in')).toBe(h);
+    expect(placesSourceHash('Pensioner', 'NL')).not.toBe(h);
+    expect(placesSourceHash('Pensioner', null)).not.toBe(h);
+    expect(placesSourceHash('Retired', 'IN')).not.toBe(h);
+    expect(h).toMatch(/^p2:/);
   });
 
   it('covers a country through GLOBAL, the country, a deeper level or a bloc', () => {
@@ -123,15 +137,14 @@ describe('sweep bookkeeping and matching', () => {
     expect(placesCoverCountry(['EU'], 'US', EU_STUB)).toBe(false);
   });
 
-  it('suggests the reader places at fitting levels, GLOBAL last', () => {
+  it('suggests the reader\'s countries in the order given, GLOBAL last, never a city or region', () => {
     const cityFact = fact('Water cuts', { places: ['IN|Madhya Pradesh|Bhopal'] });
-    expect(suggestFactPlaceOptions(cityFact, [bhopal]).map((o) => [o.place, o.label])).toEqual([
-      ['IN|Madhya Pradesh|Bhopal', 'Bhopal'],
-      ['IN|Madhya Pradesh', 'Madhya Pradesh'],
+    expect(suggestFactPlaceOptions(cityFact, [{ countryCode: 'IN' }, { countryCode: 'nl' }, { countryCode: 'IN' }]).map((o) => [o.place, o.label])).toEqual([
       ['IN', 'India'],
+      ['NL', 'Netherlands'],
       ['GLOBAL', 'Anywhere'],
     ]);
-    expect(suggestFactPlaceOptions(fact('Pensioner'), [bhopal]).map((o) => o.place)).toEqual(['IN', 'GLOBAL']);
+    expect(suggestFactPlaceOptions(fact('Pensioner'), [{ countryCode: 'IN' }]).map((o) => o.place)).toEqual(['IN', 'GLOBAL']);
     expect(suggestFactPlaceOptions(fact('Pensioner'), []).map((o) => o.place)).toEqual(['GLOBAL']);
   });
 });

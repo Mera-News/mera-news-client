@@ -13,7 +13,7 @@
 // Order is `[World, primary country?, ...remaining countries as added]`:
 // World is ALWAYS present and ALWAYS FIRST, and no country is ever dropped.
 // The primary country is elected by
-// {@link electPrimaryCountry} (the first `role: 'home'` row, else the first
+// {@link electPrimaryCountry} (the reader's own country, else the first
 // row overall, else the device country) and de-duped out of
 // the tail so it never appears twice. Cold-mount lands on the first chip,
 // which is now World.
@@ -62,22 +62,10 @@ export interface ExploreScope {
     readonly region?: string;
 }
 
-/**
- * Role tags a `locations` row can carry. Deliberately a LOCAL string union
- * rather than an import of `LocationRole` from lib/database/models/Location.ts
- * — that file imports `@nozbe/watermelondb`, and this module is decoupled from
- * the model (see {@link ScopeLocationInput}) so it stays pure and testable.
- * Structurally identical to `LocationRole`, so model rows assign directly.
- */
-export type ScopeLocationRole = 'home' | 'work' | 'travel' | 'family' | 'partner_family' | 'interest';
-
 /** Minimal shape the derivation needs (decoupled from the WatermelonDB model). */
 export interface ScopeLocationInput {
-    readonly city: string | null;
-    readonly region: string | null;
     /** ISO alpha-2, as stored on the `locations` row. */
     readonly countryCode: string;
-    readonly role: ScopeLocationRole;
 }
 
 /** ISO alpha-2 → alpha-3, or null when unmappable. */
@@ -108,13 +96,13 @@ function countryScope(alpha2: string, alpha3: string): ExploreScope {
  * the row, so this is the second chip overall).
  *
  * Rule, in order:
- *   1. The first `role: 'home'` location with a mappable country.
+ *   1. The reader's own country (`ownCountry`, alpha-2) when it maps.
  *   2. Failing that, the first location with a mappable country.
  *   3. Failing that, the device-locale country.
  *   4. Failing that, null.
  *
- * `locations` arrives in the canonical place order (`location-service`
- * `getAll`: home first, then as added), so "first" is the earliest added.
+ * `locations` arrives in the order added (`location-service` `getAll`), so
+ * "first" is the earliest added.
  *
  * This is the same precedence `loadUserGeoLanguageContext` applies, so the
  * Explore landing chip and the retrieval profile agree on which country is
@@ -125,6 +113,7 @@ function countryScope(alpha2: string, alpha3: string): ExploreScope {
 export function electPrimaryCountry(
     locations: readonly ScopeLocationInput[],
     deviceCountryAlpha2: string | null | undefined,
+    ownCountryAlpha2: string | null = null,
 ): ExploreScope | null {
     const toScope = (loc: ScopeLocationInput): ExploreScope | null => {
         const alpha3 = alpha2ToAlpha3(loc.countryCode);
@@ -132,11 +121,8 @@ export function electPrimaryCountry(
         return countryScope(loc.countryCode.trim().toUpperCase(), alpha3);
     };
 
-    for (const loc of locations) {
-        if (loc.role !== 'home') continue;
-        const scope = toScope(loc);
-        if (scope) return scope;
-    }
+    const own = ownCountryAlpha2 ? toScope({ countryCode: ownCountryAlpha2 }) : null;
+    if (own) return own;
 
     for (const loc of locations) {
         const scope = toScope(loc);
@@ -177,8 +163,9 @@ export function deriveExploreScopes(
     locations: readonly ScopeLocationInput[],
     deviceCountryAlpha2: string | null | undefined,
     browseCountries: readonly string[] = [],
+    ownCountryAlpha2: string | null = null,
 ): ExploreScope[] {
-    const primary = electPrimaryCountry(locations, deviceCountryAlpha2);
+    const primary = electPrimaryCountry(locations, deviceCountryAlpha2, ownCountryAlpha2);
 
     const countryScopes: ExploreScope[] = [];
     const seenAlpha3 = new Set<string>();

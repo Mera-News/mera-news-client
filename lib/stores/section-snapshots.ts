@@ -14,7 +14,8 @@ import type {
 } from '@/lib/news-harness/feed-select/ownership';
 import { getActiveTopicSnapshots, countAllTopics } from '@/lib/database/services/topic-service';
 import { getFactSectionSnapshots } from '@/lib/database/services/fact-service';
-import { getAll as getAllLocations } from '@/lib/database/services/location-service';
+import { getAll as getAllLocations, readOwnCountry } from '@/lib/database/services/location-service';
+import { ownCountryFirst } from '@/lib/news-harness/persona-management/fact-places';
 
 export interface SectionSnapshots {
   topics: Map<string, TopicSnapshot>;
@@ -34,11 +35,12 @@ export interface SectionSnapshots {
  * consume. Small tables (topics/facts/locations) — one shot per rebuild.
  */
 export async function loadSectionSnapshots(): Promise<SectionSnapshots> {
-  const [topicRows, factRows, locationRows, topicCount] = await Promise.all([
+  const [topicRows, factRows, locationRows, topicCount, own] = await Promise.all([
     getActiveTopicSnapshots(),
     getFactSectionSnapshots(),
     getAllLocations(),
     countAllTopics(),
+    readOwnCountry(),
   ]);
 
   const topics = new Map<string, TopicSnapshot>();
@@ -64,13 +66,13 @@ export async function loadSectionSnapshots(): Promise<SectionSnapshots> {
   }
 
   const locations = new Map<string, LocationSnapshot>();
-  for (const l of locationRows) {
+  // The reader's place order: their own country first, then as added.
+  for (const l of ownCountryFirst(locationRows, own)) {
     locations.set(l.id, {
       city: l.city,
       region: l.region,
       countryCode: l.countryCode,
       country: null,
-      role: l.role,
     });
   }
 

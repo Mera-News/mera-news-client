@@ -244,26 +244,26 @@ describe('commitFactChoices with `replaces`', () => {
 // on that turn leaves from London, while the statement keeps the reader's own words.
 describe('a home committed in chat gets its place at once', () => {
   const HOME = 'location: neighborhood/area, city, and country (preserve specifics)';
-  /** The place call answers London for any line naming Canary Wharf. */
+  /** The place call answers London (a city, as an older prompt allowed) for any line naming Canary Wharf. */
   const londonForCanaryWharf = (call: GatewayCall) => {
     const user = call.messages.find((m) => m.role === 'user')?.content ?? '';
     const facts = [...user.matchAll(/^\[([^\]]+)\] (.*)$/gm)]
       .filter((m) => m[2].includes('Canary Wharf'))
-      .map((m) => ({ id: m[1], level: 'city', country: 'United Kingdom', city: 'London', role: 'home' }));
+      .map((m) => ({ id: m[1], level: 'city', country: 'United Kingdom', city: 'London', named: true }));
     return JSON.stringify({ facts });
   };
   const homeParts = async () => (await buildAgentPersona('persona-CONFIG')).facts.find((f) => f.statement === 'Lives in Canary Wharf');
   const trip = { statement: 'Trip to Amsterdam next week', questionnaire_attribute: 'planned_travel: upcoming trips' };
 
-  it('and the next trip leaves from that city', async () => {
+  it('its place is the country, and the next trip leaves from the place the reader named', async () => {
     server.use(...mockGateway(londonForCanaryWharf));
 
     await commitFactChoices([{ statement: 'Lives in Canary Wharf', questionnaire: { attribute: HOME } }]);
     await runGeoDerivationSweep();
 
     const home = await homeParts();
-    expect(home).toMatchObject({ statement: 'Lives in Canary Wharf', placeParts: [{ city: 'London', country: 'United Kingdom' }] });
-    expect(departureEntry(trip, [home!], null)?.statement).toBe('Travelling from London to Amsterdam, next week');
+    expect(home).toMatchObject({ statement: 'Lives in Canary Wharf', placeParts: [{ city: null, country: 'United Kingdom' }] });
+    expect(departureEntry(trip, [home!], null)?.statement).toBe('Travelling from Canary Wharf to Amsterdam, next week');
   });
 
   it('even when a sweep for an earlier commit is still running', async () => {
@@ -273,6 +273,6 @@ describe('a home committed in chat gets its place at once', () => {
     await commitFactChoices([{ statement: 'Lives in Canary Wharf', questionnaire: { attribute: HOME } }]);
     await runGeoDerivationSweep();
 
-    expect((await homeParts())?.placeParts).toEqual([{ city: 'London', country: 'United Kingdom' }]);
+    expect((await homeParts())?.placeParts).toEqual([{ city: null, country: 'United Kingdom' }]);
   });
 });

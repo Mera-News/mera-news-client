@@ -18,10 +18,10 @@ const isFeed = (s: number) => s >= 0.4;
 const isExclude = (s: number) => s < 0.25;
 
 const chhindwara: PersonaLocationSnapshot = {
-  id: 'loc-chhindwara', city: 'chhindwara', region: 'madhya pradesh', countryCode: 'IN', role: 'family',
+  id: 'loc-chhindwara', city: 'chhindwara', region: 'madhya pradesh', countryCode: 'IN',
 };
 const amsterdam: PersonaLocationSnapshot = {
-  id: 'loc-amsterdam', city: 'amsterdam', region: 'noord-holland', countryCode: 'NL', role: 'home',
+  id: 'loc-amsterdam', city: 'amsterdam', region: 'noord-holland', countryCode: 'NL',
 };
 
 const emptyPersona = (over: Partial<PersonaScoringContext> = {}): PersonaScoringContext => ({

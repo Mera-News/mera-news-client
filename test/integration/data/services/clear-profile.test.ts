@@ -35,20 +35,30 @@ it('keeps a followed story, which no fact owns', async () => {
 
 it('takes every place a fact gave, even one whose fact is long gone, and keeps a place added by hand', async () => {
   const city = await addFact('Lives in Delft, Netherlands');
-  await upsertLocation({ city: 'Delft', countryCode: 'NL', role: 'home', provenance: 'user', sourceFactId: city.id });
-  await upsertLocation({ city: 'Bhopal', countryCode: 'IN', role: 'family', provenance: 'llm', sourceFactId: 'deleted-fact' });
-  await addUserLocation({ city: 'Porto', countryCode: 'PT', role: 'travel' });
+  await upsertLocation({ countryCode: 'NL', provenance: 'llm', sourceFactId: city.id });
+  await upsertLocation({ countryCode: 'IN', provenance: 'llm', sourceFactId: 'deleted-fact' });
+  await addUserLocation({ countryCode: 'PT' });
 
   await deleteAllFacts();
 
-  expect((await getLocations()).map((l) => l.city)).toEqual(['Porto']);
+  expect((await getLocations()).map((l) => l.countryCode)).toEqual(['PT']);
 });
 
 it('keeps a place added by hand when Mera had already derived the same one', async () => {
-  await upsertLocation({ city: 'Porto', countryCode: 'PT', role: 'travel', provenance: 'llm', sourceFactId: 'a-fact' });
-  await addUserLocation({ city: 'Porto', countryCode: 'PT', role: 'travel' });
+  await upsertLocation({ countryCode: 'PT', provenance: 'llm', sourceFactId: 'a-fact' });
+  await addUserLocation({ countryCode: 'PT' });
 
   await deleteAllFacts();
 
-  expect((await getLocations()).map((l) => l.city)).toEqual(['Porto']);
+  expect((await getLocations()).map((l) => l.countryCode)).toEqual(['PT']);
+});
+
+it('keeps the onboarding country when the sweep later derives the same country from the residence fact', async () => {
+  await addUserLocation({ countryCode: 'NL' });
+  const home = await addFact('Lives in Delft, Netherlands');
+  await upsertLocation({ countryCode: 'NL', provenance: 'llm', sourceFactId: home.id });
+
+  await deleteAllFacts();
+
+  expect((await getLocations()).map((l) => l.countryCode)).toEqual(['NL']);
 });

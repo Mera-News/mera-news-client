@@ -101,7 +101,7 @@ describe('runPersonaMigrationIfNeeded', () => {
     expect(await changeLog()).toHaveLength(1);
   });
 
-  it('derives a location from an anchored statement and links the topics that name its city', async () => {
+  it('derives a country row from an anchored statement and links the topics that name its city', async () => {
     const fact = await addFact(HOME, { topics: ['Cycling in Nieuw-West', 'Dutch politics'] });
 
     const result = await runPersonaMigrationIfNeeded();
@@ -109,10 +109,10 @@ describe('runPersonaMigrationIfNeeded', () => {
     expect(result).toEqual({ ran: true, factsMigrated: 1, topicsCreated: 2, locationsUpserted: 1 });
     const [loc] = await locations();
     expect(loc).toMatchObject({
-      city: 'Nieuw-West',
-      region: 'Amsterdam',
+      city: null,
+      region: null,
       countryCode: 'NL',
-      role: 'home',
+      role: 'place',
       weight: 0.5,
       validUntil: null,
       provenance: 'migration',
@@ -125,7 +125,7 @@ describe('runPersonaMigrationIfNeeded', () => {
     expect(log.summary).toBe(`Migrated fact to persona v3 (2 topics, 1 location): ${HOME}`);
   });
 
-  it('infers the role from the statement and keeps a statement with no resolvable country out of locations', async () => {
+  it('stores each country with no role, and keeps a statement with no resolvable country out of locations', async () => {
     await addFact('Parents live in Brooklyn, New York, United States, North America');
     await addFact('Works in Berlin, Germany');
     await addFact('Lives in Nowhereville, Atlantis');
@@ -135,12 +135,12 @@ describe('runPersonaMigrationIfNeeded', () => {
     expect(result.locationsUpserted).toBe(2);
     const rows = (await locations()).sort((a, b) => a.countryCode.localeCompare(b.countryCode));
     expect(rows.map((l) => [l.city, l.countryCode, l.role, l.weight])).toEqual([
-      ['Berlin', 'DE', 'work', 0.5],
-      ['Brooklyn', 'US', 'family', 0.5],
+      [null, 'DE', 'place', 0.5],
+      [null, 'US', 'place', 0.5],
     ]);
   });
 
-  it('upserts one location for two facts that anchor the same place and role', async () => {
+  it('upserts one location for two facts that anchor the same place', async () => {
     await addFact('Lives in Amsterdam, Netherlands');
     await addFact('Lives in Amsterdam, Netherlands, Europe');
 

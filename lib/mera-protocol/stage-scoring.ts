@@ -170,12 +170,10 @@ export async function loadPersonaScoringContext(
   const personaLocations: PersonaLocationSnapshot[] = locations
     .filter((l) => l.validUntil == null || l.validUntil > nowMs)
     .map((l) =>
+      // A place names a country only: older rows' city and region are not read.
       normalizeLocation({
         id: l.id,
-        city: l.city ?? undefined,
-        region: l.region ?? undefined,
         countryCode: l.countryCode,
-        role: l.role,
         validUntilMs: l.validUntil ?? undefined,
       }),
     );

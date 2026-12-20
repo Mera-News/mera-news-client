@@ -15,6 +15,7 @@ import database from '@/lib/database';
 import type FactModel from '@/lib/database/models/Fact';
 import type ArticleSuggestionModel from '@/lib/database/models/ArticleSuggestion';
 import { upsertLocation } from '@/lib/database/services/location-service';
+import { seedOlderPlace } from '@/test/helpers/older-place';
 import { upsertPreference, upsertScopePreference } from '@/lib/database/services/publication-preference-service';
 import { recordOpen } from '@/lib/database/services/story-impression-service';
 import { addSuppression, getAll as getAllSuppressions, retireSuppression, type AddSuppressionInput } from '@/lib/database/services/suppression-service';
@@ -272,7 +273,7 @@ describe('loadPersonaScoringContext - persona snapshot seam', () => {
       });
     });
     const [t] = await createTopics([{ factId: fact.id, text: 'bhopal', weight: 0.8 }]);
-    await upsertLocation({ city: 'Bhopal', region: 'Madhya Pradesh', countryCode: 'in', role: 'family' });
+    await seedOlderPlace({ city: 'Bhopal', region: 'Madhya Pradesh', countryCode: 'in', role: 'family' });
     await upsertPreference({ publicationName: 'Fav Times', weight: 0.5 });
     await suppress({ pattern: 'celebrity gossip', keywords: ['celebrity gossip'], strength: 0.5 });
     await recordOpen({ articleId: 'opened-article', stableClusterId: 'stable-story-1', surface: 'feed' });
@@ -288,7 +289,8 @@ describe('loadPersonaScoringContext - persona snapshot seam', () => {
       highPriority: false,
       locationId: undefined,
     });
-    expect(persona.locations[0]).toMatchObject({ city: 'bhopal', countryCode: 'IN' }); // normalised
+    // A place names a country only: an older row's city and region are not read.
+    expect(persona.locations[0]).toEqual({ id: expect.any(String), countryCode: 'IN', city: undefined, region: undefined, validUntilMs: undefined });
     expect(persona.pubPrefs.get('fav times')).toBe(0.5);
     expect(persona.softSuppressions).toHaveLength(1);
     expect(persona.softSuppressions[0]).toMatchObject({ keywords: ['celebrity gossip'], strength: 0.5 });
@@ -297,12 +299,12 @@ describe('loadPersonaScoringContext - persona snapshot seam', () => {
 
   it('drops an expired travel window and keeps the rest', async () => {
     const now = 1_700_000_000_000;
-    await upsertLocation({ city: 'Lisbon', countryCode: 'PT', role: 'travel', validUntil: now - 1 });
-    await upsertLocation({ city: 'Hoorn', countryCode: 'NL', role: 'home' });
+    await upsertLocation({ countryCode: 'PT', validUntil: now - 1 });
+    await upsertLocation({ countryCode: 'NL' });
 
     const { persona } = await loadPersonaScoringContext(now);
 
-    expect(persona.locations.map((l) => l.city)).toEqual(['hoorn']);
+    expect(persona.locations.map((l) => l.countryCode)).toEqual(['NL']);
   });
 
   it('clamps a topic weight times a fact weight into [-1, 1], and keeps a topic with no fact at weight x 1', async () => {
@@ -643,8 +645,8 @@ describe('computeMathStage - tag-based filters and the tag-sensitive fail-open s
     expect(res.excludedIds.size).toBe(0);
   });
 
-  it('a tagged article scores higher than the same article untagged when the tag matches a place the person lives', async () => {
-    await upsertLocation({ city: 'Brussels', countryCode: 'BEL', role: 'home' });
+  it('a tagged article scores higher than the same article untagged when the tag matches a country in the person\'s places', async () => {
+    await upsertLocation({ countryCode: 'BEL' });
     const base = { title: 'Something in Brussels', description: 'A policy change' };
     await seed(['tagged'], { ...base, extra: { geo_tags: [{ city: 'brussels', countryCode: 'BEL' }] } });
     await seed(['plain'], base);

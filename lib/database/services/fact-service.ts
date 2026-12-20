@@ -12,10 +12,9 @@ import type { Fact } from '../../mera-protocol-toolkit/types';
 import { namesFact, topicSkillForAttribute } from '@/lib/mera-harness';
 import { ACTION_NAMES } from '../../news-harness/persona-management/action-names';
 import {
-  RESIDENCE_ROLES,
+  collapseToCountries,
   factPlaces,
   factPlacesBy,
-  normalizePlaces,
   placesCoverageKey,
   placesSourceHash,
   type PlacesBy,
@@ -754,13 +753,10 @@ async function patchMetadataLocal(factId: string, patch: LooseMetadata): Promise
 
 export const patchMetadata = command('patchMetadata', patchMetadataLocal);
 
-async function residenceReaderPlaces() {
+async function readOwnCountry(): Promise<string | null> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getAll } = require('./location-service') as typeof import('./location-service');
-  const rows = await getAll();
-  return rows
-    .filter((l) => RESIDENCE_ROLES.has(l.role))
-    .map((l) => ({ countryCode: l.countryCode, region: l.region, city: l.city, role: l.role as string }));
+  const { readOwnCountry: read } = require('./location-service') as typeof import('./location-service');
+  return read();
 }
 
 let warnedNoRescore = false;
@@ -800,14 +796,14 @@ async function setFactPlacesLocal(
   by: PlacesBy,
   opts?: { regenerate?: boolean },
 ): Promise<{ applied: boolean; changeLogId?: string }> {
-  const next = normalizePlaces(places);
+  const next = collapseToCountries(places);
   let record: FactModel;
   try {
     record = await factsCollection.find(factId);
   } catch {
     return { applied: false };
   }
-  const source = placesSourceHash(record.statement, await residenceReaderPlaces());
+  const source = placesSourceHash(record.statement, await readOwnCountry());
   const current = { metadata: record.metadata as LooseMetadata | undefined, statement: record.statement };
   const prevPlaces = factPlaces(current);
   const prevBy = factPlacesBy(current);

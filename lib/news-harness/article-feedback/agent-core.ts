@@ -18,7 +18,7 @@ import {
   PLACE_GLOBAL,
   describePlace,
   factLineWithPlaces,
-  normalizePlaces,
+  collapseToCountries,
   placeFromNames,
 } from '../persona-management/fact-places';
 import {
@@ -676,11 +676,9 @@ export function getArticleFeedbackToolDefinitions(
                     items: {
                       type: 'object',
                       properties: {
-                        level: { type: 'string', enum: ['anywhere', 'bloc', 'country', 'region', 'city'] },
+                        level: { type: 'string', enum: ['anywhere', 'bloc', 'country'] },
                         bloc: { type: 'string', description: 'bloc level: e.g. "European Union".' },
-                        country: { type: 'string', description: 'country, region and city levels: the country name, e.g. "India".' },
-                        region: { type: 'string', description: 'region and city levels: e.g. "Madhya Pradesh".' },
-                        city: { type: 'string', description: 'city level: e.g. "Bhopal".' },
+                        country: { type: 'string', description: 'country level: the country name, e.g. "India". A city or a region is its country.' },
                       },
                       required: ['level'],
                     },
@@ -1007,7 +1005,7 @@ function validateAction(
       if (decoded.length === 0 || decoded.some((p) => p === null)) {
         return { error: 'set_fact_places needs places written as names (e.g. {"level":"country","country":"India"}); a code or an unknown name is refused' };
       }
-      const places = normalizePlaces(decoded);
+      const places = collapseToCountries(decoded);
       if (places.includes(PLACE_GLOBAL) && decoded.length > 1) {
         return { error: 'set_fact_places: "anywhere" stands alone' };
       }

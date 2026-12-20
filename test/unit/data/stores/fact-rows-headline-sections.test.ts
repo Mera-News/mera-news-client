@@ -105,7 +105,7 @@ function snapshots(
       (opts.locations ?? []).map(([id, l]) => [
         id,
         // `weight` is a stored value from an older row: nothing may read it.
-        { city: null, region: null, countryCode: l.countryCode, country: null, role: l.role ?? 'family', weight: l.weight },
+        { city: null, region: null, countryCode: l.countryCode, country: null, weight: l.weight },
       ]),
     ),
     factStatements: new Map(),
@@ -384,7 +384,7 @@ describe('headline sections — ordering on the shared weight axis', () => {
     expect(rows.map((r) => r.factId)).toEqual([COUNTRY_IN_SECTION, 'f1']);
   });
 
-  it('country sections: the home country first, then the rest in the order they were added, whatever the stored weight or story count', () => {
+  it('country sections follow the snapshot\'s place order (own country first, then as added), whatever the stored role, weight or story count', () => {
     const { rows } = build(
       [
         headline('COUNTRY', 'DE'),
@@ -394,11 +394,12 @@ describe('headline sections — ordering on the shared weight axis', () => {
         headline('COUNTRY', 'IN'),
       ],
       snapshots({
-        // Map order is the order the places were added.
+        // Map order is the reader's place order, which loadSectionSnapshots builds. An older row's
+        // 'home' role lifts nothing.
         locations: [
-          ['l1', { countryCode: 'NL', role: 'family', weight: 0.2 }],
+          ['l3', { countryCode: 'IN', role: 'family', weight: 0.1 }],
+          ['l1', { countryCode: 'NL', role: 'home', weight: 0.2 }],
           ['l2', { countryCode: 'DE', role: 'work', weight: 1 }],
-          ['l3', { countryCode: 'IN', role: 'home', weight: 0.1 }],
         ],
       }),
     );

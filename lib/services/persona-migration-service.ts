@@ -100,10 +100,7 @@ export async function runPersonaMigrationIfNeeded(): Promise<PersonaMigrationRes
       const locationByFactId = new Map<string, { id: string; city: string | null }>();
       for (const candidate of plan.locationCandidates) {
         const record = await upsertLocation({
-          city: candidate.city,
-          region: candidate.region,
           countryCode: candidate.countryCode,
-          role: candidate.role,
           validUntil: candidate.validUntil,
           provenance: 'migration',
           sourceFactId: candidate.sourceFactId,

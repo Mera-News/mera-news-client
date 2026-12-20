@@ -1,12 +1,12 @@
-// location-service `setRole` (the unlogged Places relabel) and location-persona-actions (the change-
-// logged add / delete / weight surface), on the real DB.
+// location-service (place order, the derived upsert, the inert `setRole`) and location-persona-actions
+// (the change-logged add / delete / weight surface), on the real DB.
 import {
   addUserLocation,
   deleteUserLocation,
   setLocationWeightLogged,
 } from '@/lib/database/services/location-persona-actions';
 import database from '@/lib/database';
-import { getAll, observeAll, setRole } from '@/lib/database/services/location-service';
+import { getAll, observeAll, setRole, upsertLocation } from '@/lib/database/services/location-service';
 import { revertChange } from '@/lib/database/services/persona-change-log-service';
 import {
   MIN,
@@ -36,7 +36,7 @@ const places = async () =>
   (await rowsOf('locations')).map((l) => ({ id: l.id as string, city: l.city, cc: l.countryCode, role: l.role, w: l.weight }));
 
 describe('place order', () => {
-  it('getAll lists the home row first, then the rest in the order they were added, whatever their stored weight', async () => {
+  it('getAll lists places in the order they were added, whatever their stored role or weight', async () => {
     freezeClock(NOON);
     await seedPlace('NL', 'Amsterdam', 'work', 1);
     jest.setSystemTime(NOON + MIN);
@@ -46,7 +46,7 @@ describe('place order', () => {
     jest.setSystemTime(NOON + 3 * MIN);
     await seedPlace('FR', null, 'travel', 0.95);
 
-    expect((await getAll()).map((l) => l.countryCode)).toEqual(['IN', 'NL', 'DE', 'FR']);
+    expect((await getAll()).map((l) => l.countryCode)).toEqual(['NL', 'DE', 'IN', 'FR']);
   });
 
   it('observeAll emits the same order', async () => {
@@ -61,146 +61,106 @@ describe('place order', () => {
     const sub = observeAll().subscribe((rows) => seen.push(rows.map((r) => r.countryCode)));
     await settleWrites();
     sub.unsubscribe();
-    expect(seen[seen.length - 1]).toEqual(['IN', 'NL', 'DE']);
-  });
-});
-
-describe('observeAll', () => {
-  it('emits again when a place is relabelled, so every reader of the role sees it', async () => {
-    const home = await seedPlace('NL', 'Amsterdam', 'home');
-    const roles: string[][] = [];
-    const sub = observeAll().subscribe((rows) => roles.push(rows.map((r) => r.role)));
-    await settleWrites();
-    await setRole(home.id, 'interest');
-    await settleWrites();
-    sub.unsubscribe();
-    expect(roles[roles.length - 1]).toEqual(['interest']);
-    expect(roles.length).toBeGreaterThan(1);
+    expect(seen[seen.length - 1]).toEqual(['NL', 'IN', 'DE']);
   });
 });
 
 describe('setRole', () => {
-  it('relabels in place when the new role has no twin, and logs nothing', async () => {
+  it('still sent by older builds, it changes nothing and logs nothing', async () => {
     freezeClock(NOON);
     const home = await seedPlace('NL', 'Amsterdam', 'home');
+    await seedPlace('NL', 'Amsterdam', 'work');
     jest.setSystemTime(NOON + MIN);
 
     await setRole(home.id, 'work');
+    await setRole('ghost', 'work');
 
+    expect(await places()).toHaveLength(2);
     const row = await rowById('locations', home.id);
-    expect(row.role).toBe('work');
-    expect(row.updatedAt.getTime()).toBe(NOON + MIN);
+    expect(row.role).toBe('home');
+    expect(row.updatedAt.getTime()).toBe(NOON);
     expect(await logRows()).toEqual([]);
   });
+});
 
-  it('the same role is a no-op: no write, the row is left exactly as it was', async () => {
-    freezeClock(NOON);
-    const home = await seedPlace('NL', 'Amsterdam', 'home');
-    jest.setSystemTime(NOON + MIN);
+describe('upsertLocation', () => {
+  it('a new row stores the country only: no city, no region, the neutral role', async () => {
+    const row = await upsertLocation({ countryCode: 'NL', provenance: 'llm', sourceFactId: 'f1' });
 
-    await setRole(home.id, 'home');
-
-    expect((await rowById('locations', home.id)).updatedAt.getTime()).toBe(NOON);
+    expect(await rowById('locations', row.id)).toMatchObject({
+      city: null, region: null, countryCode: 'NL', role: 'place', weight: 0.5, provenance: 'llm', sourceFactId: 'f1',
+    });
   });
 
-  it('when a twin already holds the target role, this row is destroyed and the twin kept as it was', async () => {
-    const home = await seedPlace('NL', 'Amsterdam', 'home', 0.9);
-    const work = await seedPlace('NL', 'AMSTERDAM', 'work', 0.2); // same place, normalized
+  it('a country an older city row already holds refreshes that row instead of adding a second', async () => {
+    const older = await seedPlace('IN', 'Bhopal', 'home');
 
-    await setRole(home.id, 'work');
+    const row = await upsertLocation({ countryCode: 'IN', provenance: 'llm', sourceFactId: 'f1' });
 
-    expect(await places()).toEqual([{ id: work.id, city: 'AMSTERDAM', cc: 'NL', role: 'work', w: 0.2 }]);
-    await expect(rowById('locations', home.id)).rejects.toThrow();
+    expect(row.id).toBe(older.id);
+    expect(await places()).toHaveLength(1);
   });
 
-  it('only the SAME place with the target role is a twin: another city, country or role is not', async () => {
-    const home = await seedPlace('NL', 'Amsterdam', 'home');
-    await seedPlace('NL', 'Rotterdam', 'work'); // other city
-    await seedPlace('BE', 'Amsterdam', 'work'); // other country
-    await seedPlace('NL', 'Amsterdam', 'travel'); // other role
+  it('a derived upsert never links the reader\'s own row to a fact, so Clear profile keeps it', async () => {
+    const { location } = await addUserLocation({ countryCode: 'NL' });
 
-    await setRole(home.id, 'work');
+    await upsertLocation({ countryCode: 'NL', provenance: 'llm', sourceFactId: 'f1' });
 
-    expect(await places()).toHaveLength(4);
-    expect((await rowById('locations', home.id)).role).toBe('work');
-  });
-
-  it('two country-only places (no city) are twins', async () => {
-    const home = await seedPlace('NL', null, 'home');
-    const work = await seedPlace('NL', null, 'work');
-
-    await setRole(home.id, 'work');
-
-    expect((await places()).map((p) => p.id)).toEqual([work.id]);
-  });
-
-  it('(city, country, role) stays unique after a relabel', async () => {
-    const a = await seedPlace('NL', 'Amsterdam', 'home');
-    await seedPlace('NL', 'Amsterdam', 'work');
-    await seedPlace('NL', 'Amsterdam', 'travel');
-
-    await setRole(a.id, 'work');
-
-    const keys = (await places()).map((p) => `${p.city}|${p.cc}|${p.role}`);
-    expect(new Set(keys).size).toBe(keys.length);
-    expect(keys.sort()).toEqual(['Amsterdam|NL|travel', 'Amsterdam|NL|work']);
-  });
-
-  it('an unknown location id rejects and changes nothing', async () => {
-    await seedPlace('NL', 'Amsterdam', 'home');
-
-    await expect(setRole('ghost', 'work')).rejects.toThrow();
-
+    expect((await rowById('locations', location.id)).sourceFactId).toBeNull();
     expect(await places()).toHaveLength(1);
   });
 });
 
 describe('location-persona-actions', () => {
-  it('addUserLocation inserts a user-owned place and appends an audit-only add_location row', async () => {
-    const { location, updated } = await addUserLocation({ city: 'Amsterdam', countryCode: 'NL', role: 'home' });
+  it('addUserLocation inserts a user-owned country and appends an audit-only add_location row', async () => {
+    const { location, updated } = await addUserLocation({ countryCode: 'NL' });
 
     expect(updated).toBe(false);
-    expect(await rowById('locations', location.id)).toMatchObject({ city: 'Amsterdam', countryCode: 'NL', role: 'home', weight: 0.5, provenance: 'user' });
+    expect(await rowById('locations', location.id)).toMatchObject({ city: null, region: null, countryCode: 'NL', role: 'place', weight: 0.5, provenance: 'user' });
     const [row] = await logsOf('add_location');
     expect(row).toMatchObject({
       source: 'user',
-      summary: 'Added location: Amsterdam, NL',
-      action: { targetId: location.id, city: 'Amsterdam', countryCode: 'NL', role: 'home' },
+      summary: 'Added location: NL',
+      action: { targetId: location.id, city: null, countryCode: 'NL' },
     });
+    expect(row.action).not.toHaveProperty('role');
     await expect(revertChange(row.id)).rejects.toThrow("no inverse implemented for action_type 'add_location'");
   });
 
-  it('a country-only place is labelled by its upper-cased country code', async () => {
-    await addUserLocation({ countryCode: 'nl', role: 'travel' });
-
-    expect((await logsOf('add_location'))[0].summary).toBe('Added location: NL');
-  });
-
-  it('adding the same (city, country, role) again updates in place and leaves the stored weight alone', async () => {
-    const first = await addUserLocation({ city: 'Amsterdam', countryCode: 'NL', role: 'home' });
+  it('adding the same country again updates in place and leaves the stored weight alone', async () => {
+    const first = await addUserLocation({ countryCode: 'NL' });
     await database.write(() => first.location.update((l) => { l.weight = 0.9; }));
 
-    const second = await addUserLocation({ city: ' amsterdam', countryCode: 'NL', role: 'home', region: 'Noord-Holland' });
+    const second = await addUserLocation({ countryCode: 'NL' });
 
     expect(second.updated).toBe(true);
     expect(second.location.id).toBe(first.location.id);
     expect(await places()).toHaveLength(1);
-    expect(await rowById('locations', first.location.id)).toMatchObject({ weight: 0.9, region: 'Noord-Holland' });
+    expect(await rowById('locations', first.location.id)).toMatchObject({ weight: 0.9 });
     expect(await logsOf('add_location')).toHaveLength(1);
     expect(await logsOf('set_location_weight')).toEqual([]);
+  });
+
+  it('a hand-add over a derived row drops its fact link', async () => {
+    const derived = await upsertLocation({ countryCode: 'NL', provenance: 'llm', sourceFactId: 'f1' });
+
+    const { updated } = await addUserLocation({ countryCode: 'NL' });
+
+    expect(updated).toBe(true);
+    expect((await rowById('locations', derived.id)).sourceFactId).toBeNull();
   });
 
   it('deleteUserLocation removes the place for good and appends an audit-only delete_location row', async () => {
     const home = await seedPlace('NL', 'Amsterdam', 'home');
 
-    await deleteUserLocation({ id: home.id, city: 'Amsterdam', countryCode: 'NL', role: 'home' });
+    await deleteUserLocation({ id: home.id, city: 'Amsterdam', countryCode: 'NL' });
 
     expect(await places()).toEqual([]);
     const [row] = await logsOf('delete_location');
     expect(row).toMatchObject({
       source: 'user',
       summary: 'Removed location: Amsterdam, NL',
-      action: { targetId: home.id, city: 'Amsterdam', countryCode: 'NL', role: 'home' },
+      action: { targetId: home.id, city: 'Amsterdam', countryCode: 'NL' },
     });
     await expect(revertChange(row.id)).rejects.toThrow("no inverse implemented for action_type 'delete_location'");
   });

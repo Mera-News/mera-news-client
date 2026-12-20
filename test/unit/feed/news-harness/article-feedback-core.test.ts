@@ -1542,7 +1542,7 @@ describe('decideProposeChanges — set_fact_places', () => {
   const stage = (action: Record<string, unknown>) =>
     decideProposeChanges({ explanation: 'x', expected_effects: 'y', actions: [action] }, new Set(['f1']));
 
-  it('decodes place names into codes and keeps the names for the card', () => {
+  it('decodes place names into country codes (a city as its country) and keeps the names for the card', () => {
     const result = stage({
       type: 'set_fact_places',
       fact_id: 'f1',
@@ -1555,8 +1555,8 @@ describe('decideProposeChanges — set_fact_places', () => {
       {
         type: 'set_fact_places',
         fact_id: 'f1',
-        places: ['IN|Madhya Pradesh|Bhopal', 'NL'],
-        label: 'Bhopal, Madhya Pradesh, India; Netherlands',
+        places: ['IN', 'NL'],
+        label: 'India; Netherlands',
       },
     ]);
   });

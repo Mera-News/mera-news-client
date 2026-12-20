@@ -10,21 +10,18 @@ const chhindwara: PersonaLocationSnapshot = {
   city: 'chhindwara',
   region: 'madhya pradesh',
   countryCode: 'IN',
-  role: 'family',
 };
 const bhopal: PersonaLocationSnapshot = {
   id: 'loc-bhopal',
   city: 'bhopal',
   region: 'madhya pradesh',
   countryCode: 'IN',
-  role: 'family',
 };
 const amsterdam: PersonaLocationSnapshot = {
   id: 'loc-amsterdam',
   city: 'amsterdam',
   region: 'noord-holland',
   countryCode: 'NL',
-  role: 'home',
 };
 
 const tag = (t: Partial<ArticleGeoTag> & { countryCode: string }): ArticleGeoTag => t;

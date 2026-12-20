@@ -48,16 +48,16 @@ export async function clearOnboardingStep(): Promise<void> {
     await deleteSetting(ONBOARDING_STEP_SETTING_KEY);
 }
 
-/** The country step's own row: home, no city, typed by the reader. */
-export function isCountryRow(l: Pick<LocationModel, 'role' | 'city' | 'provenance'>): boolean {
-    return l.role === 'home' && !l.city && l.provenance === 'user';
+/** The country step's own row: no city, typed by the reader. */
+export function isCountryRow(l: Pick<LocationModel, 'city' | 'provenance'>): boolean {
+    return !l.city && l.provenance === 'user';
 }
 
-/** Home country: the country step's row first, else any home place (a reader from the old wizard). */
-type LocationLike = Pick<LocationModel, 'role' | 'city' | 'provenance' | 'countryCode'>;
+/** The country the reader gave in onboarding: the first country step row. */
+type LocationLike = Pick<LocationModel, 'city' | 'provenance' | 'countryCode'>;
 
 export function homeCountryOf(locations: readonly LocationLike[]): string | null {
-    const home = locations.find(isCountryRow) ?? locations.find((l) => l.role === 'home');
+    const home = locations.find(isCountryRow);
     return home ? home.countryCode.toUpperCase() : null;
 }
 
