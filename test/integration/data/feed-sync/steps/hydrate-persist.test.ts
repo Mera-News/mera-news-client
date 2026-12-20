@@ -20,6 +20,7 @@ jest.mock('@/lib/logger', () => ({
 import * as suppressionSweep from '@/lib/services/suppression-sweep';
 import * as suggestionService from '@/lib/database/services/article-suggestion-reads';
 import { saveScoringResult } from '@/lib/database/services/article-suggestion-scoring-writes';
+import { persistAndLinkV2Suggestions } from '@/lib/database/services/article-suggestion-persist';
 import { recordOpen } from '@/lib/database/services/story-impression-service';
 import { buildReadStoryIndex } from '@/lib/feed-grouping/read-story-filter';
 import * as readStoryFilter from '@/lib/feed-grouping/read-story-filter';
@@ -58,14 +59,11 @@ beforeEach(resetFeedSyncMemory);
 afterEach(cleanupFeedSync);
 
 /** An interest topic whose matches are `topicIds`, the fetch and diff done, hydrate handlers installed. */
-async function prepare(topicIds: string[], serve: HydrateServe = {}, headlineIds: string[] = []) {
+async function prepare(topicIds: string[], serve: HydrateServe = {}) {
   const { fact, topics } = await seedInterest('I follow racing', ['formula 1']);
   const served = serveHydrate(serve);
   server.use(
-    servePersona({
-      topics: { 'formula 1': topicIds },
-      headlines: headlineIds.length ? [{ scope: 'GLOBAL', ids: headlineIds }] : [],
-    }),
+    servePersona({ topics: { 'formula 1': topicIds } }),
     ...served.handlers,
   );
   const t = makeCtx();
@@ -117,20 +115,6 @@ describe('chunking and concurrency', () => {
     // each side chunks on its own
     expect(ofOp('GetArticlesForStories').map((r) => r.ids.length).sort((a, b) => a - b)).toEqual([5, HYDRATE_CHUNK_SIZE]);
     expect(ofOp('GetArticlesForTopicsByIds').map((r) => r.ids.length).sort((a, b) => a - b)).toEqual([5, HYDRATE_CHUNK_SIZE]);
-  });
-
-  it('carries the server order into the hydrate requests: every topic-matched id is requested before any headline id', async () => {
-    const topicIds = ids(HYDRATE_CHUNK_SIZE + 5, 't');
-    const headlineIds = ids(20, 'h');
-    const { t, diff, stats } = await prepare(topicIds, {}, headlineIds);
-    expect(diff.missingIds).toEqual([...topicIds, ...headlineIds]);
-
-    await hydrate(diff, t);
-
-    // chunk 0 is all topics; the headlines start only after the last topic id
-    const chunks = stats.requests.map((r) => r.ids);
-    expect(chunks).toContainEqual(topicIds.slice(0, HYDRATE_CHUNK_SIZE));
-    expect(chunks).toContainEqual([...topicIds.slice(HYDRATE_CHUNK_SIZE), ...headlineIds]);
   });
 
   it('a metered query that delivers nothing still lets every followed-story article land', async () => {
@@ -262,35 +246,20 @@ describe('pause and progress hooks', () => {
 });
 
 describe('what lands in article_suggestions', () => {
-  it('stores each article with its matched topic refs, headline scope and the server stable cluster id', async () => {
-    const { t, diff, topicId } = await prepare(['t1'], {}, ['h1']);
+  it('stores each article with its matched topic refs, no headline scope and the server stable cluster id', async () => {
+    const { t, diff, topicId } = await prepare(['t1']);
 
     await hydrate(diff, t);
 
     const rows = await rowsById();
-    const stable = await stageRowsById(['t1', 'h1']);
-    expect(rows.size).toBe(2);
+    const stable = await stageRowsById(['t1']);
+    expect(rows.size).toBe(1);
     const topicRow = rows.get('t1')!;
     expect(topicRow.status).toBe('unscored');
     expect(topicRow.matchedTopics).toEqual([{ topicId, text: 'formula 1' }]);
     expect(topicRow.headlineScope).toBeNull();
     // the server's largest-cluster id (matchMeta) wins over the article's own membership
     expect(stable.get('t1')!.stableClusterId).toBe('stable-t1');
-    const headline = rows.get('h1')!;
-    expect(headline.matchedTopics).toEqual([{ topicId: null, text: 'top headline · global' }]);
-    expect(headline.headlineScope).toBe('GLOBAL');
-    expect(stable.get('h1')!.headlineCountryCode).toBeNull();
-    expect(stable.get('h1')!.stableClusterId).toBe('stable-h1');
-  });
-
-  it('links a topic-matched row to the fact that owns the topic and a headline row to none', async () => {
-    const { t, diff, factId } = await prepare(['t1'], {}, ['h1']);
-
-    await hydrate(diff, t);
-
-    const rows = await rowsById();
-    expect(rows.get('t1')!.factIds).toEqual([factId]);
-    expect(rows.get('h1')!.factIds).toEqual([]);
   });
 
   it('falls back to the article own cluster membership when the server named no stable id', async () => {
@@ -354,17 +323,6 @@ describe('what lands in article_suggestions', () => {
     expect((await rowsById()).get('a')!.status).toBe('unscored');
   });
 
-  it('still takes a top-headline row with no English text out of scoring (tombstoned, then culled as relevance 0)', async () => {
-    const { t, diff } = await prepare(['t1'], {
-      article: (id) => (id === 'h1' ? art(id, { title_en: undefined, description_en: undefined }) : art(id)),
-    }, ['h1']);
-
-    const { result } = await hydrate(diff, t);
-
-    expect(result.eligibleIds).toEqual(['t1']);
-    expect(['complete', 'excluded']).toContain((await rowsById()).get('h1')!.status);
-  });
-
   it('skips the gate when nothing eligible was persisted', async () => {
     const { t, diff } = await prepare(['blank'], { article: (id) => art(id, { title_en: undefined, description_en: undefined }) });
 
@@ -373,13 +331,6 @@ describe('what lands in article_suggestions', () => {
     expect(t.log.mock.calls.some(([line]) => String(line).startsWith('gate:'))).toBe(false);
   });
 
-  it('keeps a factless top-headline row scorable', async () => {
-    const { t, diff } = await prepare(['t1'], {}, ['h1']);
-
-    const { result } = await hydrate(diff, t);
-
-    expect(result.eligibleIds.sort()).toEqual(['h1', 't1']);
-  });
 });
 
 // Until the server's download cap is switched off, articlesForTopicsByIds may answer a granted
@@ -559,8 +510,13 @@ describe('the gate and the headline cull inside the hydrate', () => {
   const scored = (relevance: number) => ({ relevance, reason: '', reasonSkipped: true });
 
   it('excludes a stored LOW-band top-headline row, and leaves LOW topic rows and MEDIUM headlines alone', async () => {
-    const { t, diff } = await prepare(['topic-low'], {}, ['head-low', 'head-medium']);
+    const { t, diff } = await prepare(['topic-low']);
     await hydrate(diff, t);
+    // Headline rows an older build stored; feed sync no longer fetches any.
+    await persistAndLinkV2Suggestions([art('head-low'), art('head-medium')], new Map(), {
+      matchedTopics: new Map(),
+      headlineScope: new Map([['head-low', 'GLOBAL'], ['head-medium', 'GLOBAL']]),
+    });
     await saveScoringResult('topic-low', scored(LOW));
     await saveScoringResult('head-low', scored(LOW));
     await saveScoringResult('head-medium', scored(MEDIUM));

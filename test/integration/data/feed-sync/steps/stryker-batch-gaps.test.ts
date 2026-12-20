@@ -50,7 +50,7 @@ beforeEach(resetFeedSyncMemory);
 afterEach(cleanupFeedSync);
 
 /** A persona answer from a server that sends no per-article match metadata and no stable ids. */
-function servePersonaWithoutMeta(topicText: string, topicIds: string[], headlineIds: string[]) {
+function servePersonaWithoutMeta(topicText: string, topicIds: string[]) {
   return graphql.query(PERSONA_OP, () =>
     HttpResponse.json({
       data: {
@@ -66,16 +66,7 @@ function servePersonaWithoutMeta(topicText: string, topicIds: string[], headline
               hasNextPage: false,
             },
           ],
-          headlineResults: [
-            {
-              __typename: 'HeadlineScopeResult',
-              scope: 'GLOBAL',
-              countryCode: null,
-              articleIds: headlineIds,
-              clusterSizes: headlineIds.map(() => 1),
-              stableClusterIds: null, // legacy shape: the parallel array is absent
-            },
-          ],
+          headlineResults: [],
         },
       },
     }),
@@ -90,13 +81,13 @@ describe('a persona answer and hydrated articles with no match metadata, no stab
     const served = serveHydrate({
       article: (id) => {
         // clusters absent altogether (not an empty list); `sparse-title` keeps only the original-language title
-        if (id === 'head-1') return art(id, { clusters: null as never });
+        if (id === 'titled') return art(id, { clusters: null as never });
         const bare = art(id, { clusters: null as never, title_en: null as never });
         if (id === 'sparse-none') return { ...bare, title: null as never };
         return bare;
       },
     });
-    server.use(servePersonaWithoutMeta('formula 1', ['sparse-title', 'sparse-none'], ['head-1']), ...served.handlers);
+    server.use(servePersonaWithoutMeta('formula 1', ['sparse-title', 'sparse-none', 'titled']), ...served.handlers);
     const t = makeCtx();
     const { fetched, diff } = await fetchAndDiff(t);
 
@@ -104,22 +95,21 @@ describe('a persona answer and hydrated articles with no match metadata, no stab
 
     expect(result.insertedCount).toBe(3);
     expect(t.log).not.toHaveBeenCalledWith(expect.stringContaining('already-read'));
-    const rows = await stageRowsById(['sparse-title', 'sparse-none', 'head-1']);
-    expect([...rows.keys()].sort()).toEqual(['head-1', 'sparse-none', 'sparse-title']);
+    const rows = await stageRowsById(['sparse-title', 'sparse-none', 'titled']);
+    expect([...rows.keys()].sort()).toEqual(['sparse-none', 'sparse-title', 'titled']);
     for (const row of rows.values()) expect(row.stableClusterId).toBeNull();
-    // what the fetch step hands the persist step: no score and no stable id, for a topic hit and a headline hit
+    // what the fetch step hands the persist step: no score and no stable id
     const meta = fetched.personaMeta!.matchedTopics;
-    expect(meta.get('sparse-title')).toEqual([
-      { topicId: expect.any(String), text: 'formula 1', vectorScore: null, stableClusterId: null },
-    ]);
-    expect(meta.get('head-1')).toEqual([
-      { topicId: null, text: 'top headline · global', vectorScore: null, stableClusterId: null },
-    ]);
-    // the title-less rows cannot be scored, so they are written terminal; the titled headline is not
+    for (const id of ['sparse-title', 'titled']) {
+      expect(meta.get(id)).toEqual([
+        { topicId: expect.any(String), text: 'formula 1', vectorScore: null, stableClusterId: null },
+      ]);
+    }
+    // the title-less rows cannot be scored, so they are written terminal; the titled one is not
     const all = await rowsById();
     expect(all.get('sparse-title')!.status).toBe('complete');
     expect(all.get('sparse-none')!.status).toBe('complete');
-    expect(all.get('head-1')!.status).toBe('unscored');
+    expect(all.get('titled')!.status).toBe('unscored');
   });
 });
 

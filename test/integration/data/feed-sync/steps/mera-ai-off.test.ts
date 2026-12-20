@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe('feed fetch without Mera AI access', () => {
-  it('sends only followed topics, strict, with no headline scopes', async () => {
+  it('sends only followed topics, strict', async () => {
     await markPersonaMigrated();
     await seedInterest('I follow Formula 1 racing', ['formula 1', 'motogp']);
     await seedTracked('Gaza ceasefire talks');
@@ -46,7 +46,6 @@ describe('feed fetch without Mera AI access', () => {
     const [persona] = await sent.named('GetArticleIdsForPersona');
     expect(persona.variables.query.topics.map((t: { text: string }) => t.text)).toEqual(['Gaza ceasefire talks']);
     expect(persona.variables.query.topics[0].strictMatch).toBe(true);
-    expect(persona.variables.query.topHeadlines ?? null).toBeNull();
     expect(out.freeTopicTexts).toEqual(new Set(['gaza ceasefire talks']));
   });
 
@@ -83,6 +82,5 @@ describe('feed fetch without Mera AI access', () => {
 
     const [persona] = await sent.named('GetArticleIdsForPersona');
     expect(persona.variables.query.topics).toHaveLength(2);
-    expect(persona.variables.query.topHeadlines).toBeDefined();
   });
 });

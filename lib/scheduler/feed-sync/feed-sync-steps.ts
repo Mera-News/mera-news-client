@@ -27,14 +27,12 @@ import {
 } from '@/lib/database/services/topic-service';
 import { runPersonaMigrationIfNeeded } from '@/lib/services/persona-migration-service';
 import { getAll as getAllLocations } from '@/lib/database/services/location-service';
-import { getHeadlineDepths } from '@/lib/database/services/headline-depth-service';
 import { buildRetrievalProfile, FOLLOWED_STORY_LIMIT } from '@/lib/news-harness/scoring-engine/retrieval-profile';
 // The ONE admission predicate ("may this row enter scoring"), shared with the
 // enqueue path and the bundle builders so a headline cannot be admitted by one
 // and dropped by another.
 import { isScorableCandidate } from '@/lib/news-harness/article-pipeline/scoring';
 import {
-  HeadlineScope,
   type ArticleWithClusters,
   type PersonaQueryInput,
   type PersonaQueryResult,
@@ -294,12 +292,12 @@ export async function stepFetchTopicIds(
     });
   }
 
-  // With no active topic (a fact whose topics are not made yet, a place with no fact, or every topic
-  // staged for deletion), the persona query still brings the country and the world. Only no fact and
-  // no place at all is terminal.
+  // Only the reader's topics are fetched: fact topics and followed stories, never top headlines.
+  // No fact and no place at all is terminal; otherwise a reader with no topic yet (a fact whose
+  // topics are not made, a place with no fact, every topic staged for deletion) fetches nothing.
   const allTopics = await getActiveTopics();
-  // Without Mera AI access only followed stories are fetched, and no headline scopes. A reader who
-  // follows nothing has nothing to fetch.
+  // Without Mera AI access only followed stories are fetched. A reader who follows nothing has
+  // nothing to fetch.
   const aiAllowed = meraAiAllowed();
   const activeTopics = aiAllowed ? allTopics : allTopics.filter((t) => t.provenance === 'tracked');
   if (!aiAllowed && activeTopics.length === 0) {
@@ -308,7 +306,7 @@ export async function stepFetchTopicIds(
   if (activeTopics.length === 0 && !(await hasAnyFacts()) && (await getAllLocations()).length === 0) {
     throw Object.assign(new Error('no-topics-configured'), { code: 'no-topics-configured' });
   }
-  return fetchTopicIdsPersona(activeTopics, ctx, opts.background ?? false, !aiAllowed);
+  return fetchTopicIdsPersona(activeTopics, ctx, opts.background ?? false);
 }
 
 /**
@@ -360,10 +358,7 @@ export function computeFreeTopicTexts(
  * Split new-to-device ids into the quota-EXEMPT (followed-story) set and the
  * METERED set.
  *
- * An id is free ONLY if every topic text that matched it is a free text, and it
- * did not also arrive via a headline scope (top-headline injection is ordinary
- * feed delivery and stays metered — mirroring the first-writer precedence the
- * headline pass already applies to `headlineScope`).
+ * An id is free ONLY if every topic text that matched it is a free text.
  *
  * METERED WINS on any overlap. An article matched by both a followed story and
  * a real interest is content the user would have received anyway.
@@ -376,7 +371,6 @@ export function partitionStoryIds(
   missingIds: string[],
   articleToTopicTexts: Map<string, string[]>,
   freeTopicTexts: Set<string> | undefined,
-  headlineScope?: Map<string, string>,
 ): { storyIds: string[]; personaIds: string[] } {
   if (!freeTopicTexts || freeTopicTexts.size === 0) {
     return { storyIds: [], personaIds: missingIds };
@@ -387,7 +381,6 @@ export function partitionStoryIds(
     const texts = articleToTopicTexts.get(id) ?? [];
     const free =
       texts.length > 0 &&
-      !headlineScope?.has(id) &&
       texts.every((t) => freeTopicTexts.has(normalizeTopicText(t)));
     (free ? storyIds : personaIds).push(id);
   }
@@ -408,7 +401,7 @@ async function fetchPersonaBatches(
   query: PersonaQueryInput,
   ctx: TaskContext,
   background: boolean,
-): Promise<PersonaQueryResult> {
+): Promise<Pick<PersonaQueryResult, 'topicResults'>> {
   const startedAt = Date.now();
   const budgetMs = background ? BG_TOPIC_FETCH_BUDGET_MS : TOPIC_FETCH_BUDGET_MS;
   // A lost cursor costs a repeat of the pass, never the sync.
@@ -425,7 +418,6 @@ async function fetchPersonaBatches(
     ? Math.max(0, query.topics.findIndex((t) => normalizeTopicText(t.text) === cursor))
     : 0;
   const topicResults: PersonaQueryResult['topicResults'] = [];
-  const headlineResults: PersonaQueryResult['headlineResults'] = [];
 
   let at = start;
   do {
@@ -433,9 +425,6 @@ async function fetchPersonaBatches(
     const batch: PersonaQueryInput = {
       ...query,
       topics: query.topics.slice(at, at + MAX_TOPICS_PER_BATCH),
-      // Query-level, not per-topic: repeating them would multiply the headline
-      // results. Every sync's first batch, a resumed one's too.
-      topHeadlines: at === start ? query.topHeadlines : undefined,
     };
     try {
       const res = await withRetry(
@@ -444,11 +433,10 @@ async function fetchPersonaBatches(
         RESOLVER_ERROR_RETRIES,
       );
       topicResults.push(...res.topicResults);
-      headlineResults.push(...res.headlineResults);
     } catch (err) {
       if (ctx.signal.aborted) throw err;
       if (at === start) {
-        // Going back to the top keeps one bad batch from holding the headlines.
+        // Going back to the top keeps one bad batch from holding the sync.
         if (cursor) await saveCursor(() => deleteSetting(TOPIC_CURSOR_KEY));
         throw err;
       }
@@ -467,29 +455,18 @@ async function fetchPersonaBatches(
       await saveCursor(() => deleteSetting(TOPIC_CURSOR_KEY));
     }
   }
-  return { topicResults, headlineResults };
+  return { topicResults };
 }
 
 /** Persona-v3 privacy-lean retrieval: build the retrieval profile from weighted
- *  topics + locations, call articleIdsForPersona, and invert the per-topic
- *  matchMeta + headline results into the persist metadata. */
+ *  topics, call articleIdsForPersona, and invert the per-topic matchMeta into
+ *  the persist metadata. */
 async function fetchTopicIdsPersona(
   activeTopics: Awaited<ReturnType<typeof getActiveTopics>>,
   ctx: TaskContext,
   background = false,
-  followedOnly = false,
 ): Promise<FetchTopicIdsResult> {
-  const [factWeights, locations, headlineDepths] = await Promise.all([
-    getFactWeightById(),
-    getAllLocations(),
-    // Per-scope depth is a personalization nicety; a read failure must degrade
-    // to the shipped default rather than wedge the whole feed sync (absence
-    // already means "use the default" everywhere downstream).
-    getHeadlineDepths().catch((err) => {
-      logger.warn('[feed-sync-steps] headline depths unreadable — using defaults', err);
-      return {} as Record<string, number>;
-    }),
-  ]);
+  const factWeights = await getFactWeightById();
 
   const profile = buildRetrievalProfile({
     topics: activeTopics.map((t) => ({
@@ -501,21 +478,13 @@ async function fetchTopicIdsPersona(
       factId: t.factId,
       createdAtMs: t.createdAt instanceof Date ? t.createdAt.getTime() : 0,
     })),
-    locations: locations.map((l) => ({
-      countryCode: l.countryCode,
-      role: l.role,
-      validUntilMs: l.validUntil ?? undefined,
-    })),
-    // Absence-means-default: only scopes the reader actually overrode appear
-    // here, and buildRetrievalProfile emits a `limit` only where the override
-    // differs from the request-level default — so an untouched profile still
-    // sends the byte-identical payload it sent before per-scope depth existed.
-    headlineDepthByScope: headlineDepths,
   });
 
-  // There may be no topic with a positive effective weight (none made yet, all muted, or the last one
-  // staged for delete). The request still goes out with no topics: the headline scopes are always
-  // present, so the reader gets headlines.
+  // No topic with a positive effective weight (all muted, or the last one staged for delete): nothing
+  // to ask for.
+  if (profile.topics.length === 0) {
+    return { articleToTopicTexts: new Map(), serverArticleIds: [], freeTopicTexts: new Set() };
+  }
 
   const textToTopicId = new Map<string, string>();
   for (const t of profile.topics) {
@@ -558,9 +527,8 @@ async function fetchTopicIdsPersona(
       // wins a collision: tightening a followed story must never quietly
       // tighten an ordinary interest's feed.
       //
-      // OMITTED, not false, when not tracked-only — the same absence-is-default
-      // rule the headline scopes follow just below, so a reader who follows no
-      // stories sends the byte-identical payload they send today.
+      // OMITTED, not false, when not tracked-only, so a reader who follows no
+      // stories sends the same payload as before strictMatch existed.
       if (freeTopicTexts.has(normalizeTopicText(t.text))) {
         topic.strictMatch = true;
         topic.limit = FOLLOWED_STORY_LIMIT;
@@ -573,31 +541,15 @@ async function fetchTopicIdsPersona(
     // back to this when a topic omits one. Kept in step with that ceiling so
     // the two can't disagree — a larger value here was simply dead.
     limitPerTopic: 40,
-    topHeadlines: followedOnly ? undefined : {
-      scopes: profile.headlineScopes.map((s) => ({
-        scope: s.scope === 'COUNTRY' ? HeadlineScope.Country : HeadlineScope.Global,
-        countryCode: s.countryCode ?? null,
-        // OMITTED, not null, when this scope uses the request-level default.
-        // buildRetrievalProfile only sets `limit` where an override actually
-        // differs, and sending an explicit null on every scope would change
-        // every user's payload for no behavioural gain.
-        ...(s.limit === undefined ? {} : { limit: s.limit }),
-      })),
-      limitPerScope: profile.headlineLimitPerScope,
-    },
   };
 
-  ctx.log(`fetching persona ids for ${profile.topics.length} topics + ${profile.headlineScopes.length} scopes`);
-  logger.debug(
-    `[feed-sync-steps] calling articleIdsForPersona: ${profile.topics.length} topics, ${profile.headlineScopes.length} headline scopes`,
-  );
+  ctx.log(`fetching persona ids for ${profile.topics.length} topics`);
+  logger.debug(`[feed-sync-steps] calling articleIdsForPersona: ${profile.topics.length} topics`);
 
   const res = await fetchPersonaBatches(query, ctx, background);
 
   const articleToTopicTexts = new Map<string, string[]>();
   const matchedTopics = new Map<string, MatchedTopicMeta[]>();
-  const headlineScope = new Map<string, string>();
-  const headlineCountryCode = new Map<string, string>();
   const stableClusterId = new Map<string, string>();
 
   const pushMatched = (articleId: string, entry: MatchedTopicMeta) => {
@@ -632,42 +584,7 @@ async function fetchTopicIdsPersona(
     }
   }
 
-  // Headline injection: synthetic matched-topic (topicId null) + headline_scope.
-  for (const hr of res.headlineResults ?? []) {
-    const scopeLabel = hr.scope === HeadlineScope.Country ? 'COUNTRY' : 'GLOBAL';
-    const label = `top headline · ${scopeLabel.toLowerCase()}`;
-    // The scope's own country, normalized. GLOBAL results carry none by
-    // construction; a COUNTRY result missing one is treated as unknown rather
-    // than persisting an empty string.
-    const scopeCountry =
-      scopeLabel === 'COUNTRY' ? (hr.countryCode ?? '').trim().toUpperCase() : '';
-    const ids = hr.articleIds ?? [];
-    const stableIds = hr.stableClusterIds ?? [];
-    ids.forEach((articleId, i) => {
-      pushMatched(articleId, { topicId: null, text: label, vectorScore: null, stableClusterId: stableIds[i] ?? null });
-      // Topic-retrieved match wins over a headline scope when both apply.
-      // Scope LABEL and scope COUNTRY are written under the SAME first-writer
-      // guard: setting them independently would let an article that appeared
-      // in GLOBAL first and a COUNTRY scope second end up labelled GLOBAL
-      // while carrying a country code — an incoherent row.
-      if (!headlineScope.has(articleId)) {
-        headlineScope.set(articleId, scopeLabel);
-        if (scopeCountry) headlineCountryCode.set(articleId, scopeCountry);
-      }
-      const sid = stableIds[i];
-      if (sid && !stableClusterId.has(articleId)) stableClusterId.set(articleId, sid);
-    });
-  }
-
-  // TOPICS FIRST, HEADLINES LAST: insertion order is load-bearing, do not reorder.
-  //
-  // `matchedTopics` is a Map, so `[...keys()]` yields INSERTION order, and the
-  // topic loop above runs before the headline loop. Whatever later trims this
-  // list by position trims headlines before the reader's own subjects: the
-  // background run's per-run fetch cap (`shapeBackgroundDiff`), and the
-  // progressive render, which shows the first chunks first. Sorting this array,
-  // swapping the two loops or merging them would still pass every metadata
-  // assertion here; two order tests pin the order itself.
+  // Insertion order is the server's topic order, which is the request order: followed topics first.
   const serverArticleIds = [...matchedTopics.keys()];
   logger.debug(`[feed-sync-steps] articleIdsForPersona returned ${serverArticleIds.length} article ids`);
   ctx.log(`server returned ${serverArticleIds.length} article ids (persona path)`);
@@ -675,7 +592,7 @@ async function fetchTopicIdsPersona(
   return {
     articleToTopicTexts,
     serverArticleIds,
-    personaMeta: { matchedTopics, headlineScope, headlineCountryCode, stableClusterId },
+    personaMeta: { matchedTopics, stableClusterId },
     // Billing partition input. The SAME set that decided `strictMatch` on the
     // wire above, derived from the SAME activeTopics snapshot the retrieval
     // profile was built from, so the three can't disagree about which texts
@@ -719,7 +636,6 @@ export async function stepDiff(
     missingIds,
     articleToTopicTexts,
     freeTopicTexts,
-    personaMeta?.headlineScope,
   );
   if (storyIds.length > 0) {
     ctx.log(

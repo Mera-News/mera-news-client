@@ -254,7 +254,7 @@ describe('which sibling of a duplicate pair is scored', () => {
     const served = serveHydrate({ article: (id) => twin(id, id.startsWith('nl') ? 'NLD' : 'USA') });
     server.use(
       servePersona({
-        headlines: [{ scope: 'GLOBAL', ids: ['nl1', 'us1'] }],
+        topics: { 'formula 1': ['nl1', 'us1'] },
         stable: { nl1: 'one-story', us1: 'one-story' },
       }),
       ...served.handlers,

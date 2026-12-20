@@ -16,7 +16,6 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-import { addFact } from '@/lib/database/services/fact-service';
 import { batchMarkExcluded } from '@/lib/database/services/article-suggestion-scoring-writes';
 import { batchMarkAlreadyRead } from '@/lib/feed-grouping/read-story-filter';
 import {
@@ -32,7 +31,6 @@ import {
   fetchAndDiff,
   hydrate,
   makeCtx,
-  markPersonaMigrated,
   resetFeedSyncMemory,
   rowsById,
   seedInterest,
@@ -112,7 +110,7 @@ describe('stepDiff: what is new to this device', () => {
 
   it('passes the server ids, the text map and the persona metadata through unchanged', async () => {
     await seedInterest('I follow racing', ['formula 1']);
-    server.use(servePersona({ topics: { 'formula 1': ['n1', 'n2'] }, headlines: [{ scope: 'GLOBAL', ids: ['h1'] }] }));
+    server.use(servePersona({ topics: { 'formula 1': ['n1', 'n2'] } }));
     const t = makeCtx();
     const fetched = await stepFetchTopicIds('', t.ctx);
 
@@ -183,27 +181,11 @@ describe('stepDiff: the billing partition', () => {
     expect(diff.personaIds).toEqual(['both']);
   });
 
-  it('meters a headline-matched id even when its only topic is a followed story', async () => {
-    await world();
-    server.use(
-      servePersona({
-        topics: { 'titan inquiry': ['also-headline', 'free'] },
-        headlines: [{ scope: 'GLOBAL', ids: ['also-headline'] }],
-      }),
-    );
-
-    const { diff } = await fetchAndDiff(makeCtx());
-
-    expect(diff.storyIds).toEqual(['free']);
-    expect(diff.personaIds).toEqual(['also-headline']);
-  });
-
   it('keeps the two sets disjoint and their union equal to the missing ids', async () => {
     await world();
     server.use(
       servePersona({
         topics: { 'titan inquiry': ['f1', 'f2', 'm1'], 'formula 1': ['i1', 'm1'], 'gaza ceasefire': ['g1'] },
-        headlines: [{ scope: 'GLOBAL', ids: ['h1', 'f2'] }],
       }),
     );
 
@@ -213,7 +195,7 @@ describe('stepDiff: the billing partition', () => {
     const persona = diff.personaIds!;
     expect(story.filter((id) => persona.includes(id))).toEqual([]);
     expect([...story, ...persona].sort()).toEqual([...diff.missingIds].sort());
-    expect(story).toEqual(['f1']);
+    expect(story).toEqual(['f1', 'f2']);
   });
 
   it('partitions only what is new: a followed-story id already on the device is in neither set', async () => {
@@ -228,16 +210,6 @@ describe('stepDiff: the billing partition', () => {
     expect(diff.missingIds).toEqual(['later']);
     expect(diff.storyIds).toEqual(['later']);
     expect(diff.personaIds).toEqual([]);
-  });
-
-  it('meters everything on the legacy path, which has no followed-story topics', async () => {
-    await markPersonaMigrated();
-    await addFact('I follow racing', { topics: ['alpha'] });
-    const { diff } = await fetchAndDiff(makeCtx());
-
-    expect(diff.storyIds).toEqual([]);
-    expect(diff.personaIds).toEqual(diff.missingIds);
-    expect(diff.missingIds.length).toBeGreaterThan(0);
   });
 });
 
@@ -358,12 +330,10 @@ describe('partitionStoryIds', () => {
     expect(out.personaIds).toEqual(['mixed', 'not-free']);
   });
 
-  it('meters a headline-scope id and an id with no matched text', () => {
-    const texts = new Map([['h', ['gaza ceasefire']]]);
+  it('meters an id with no matched text', () => {
+    const out = partitionStoryIds(['bare'], new Map(), free);
 
-    const out = partitionStoryIds(['h', 'bare'], texts, free, new Map([['h', 'GLOBAL']]));
-
-    expect(out).toEqual({ storyIds: [], personaIds: ['h', 'bare'] });
+    expect(out).toEqual({ storyIds: [], personaIds: ['bare'] });
   });
 
   it('meters everything when there are no free texts, or the set is absent', () => {

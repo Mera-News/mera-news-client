@@ -1,5 +1,4 @@
-// scoring-engine — privacy-lean retrieval profile builder for feed sync
-// (Persona v3).
+// scoring-engine: privacy-lean retrieval profile builder for feed sync.
 //
 // PURE / RN-FREE: this module must never import react-native, WatermelonDB,
 // expo, or any lib/database/* module. It takes plain snapshot inputs (already
@@ -9,17 +8,14 @@
 // Privacy-lean intent: only what's strictly needed to retrieve candidate
 // articles ever leaves the device.
 //   - Negative-weight topics, suppressed/retired topics, and suppressions
-//     are NEVER included here — they stay on-device and are only used for
+//     are NEVER included here: they stay on-device and are only used for
 //     on-device (Mera Protocol) scoring, never sent to the server.
-//   - The full location list (cities, regions, roles) is
-//     NEVER sent — only a coarse, deduped set of COUNTRY codes (plus a
-//     trailing GLOBAL scope) is derived, for headline retrieval only.
-//   - Only topic texts + a per-topic retrieval limit + the derived headline
-//     scopes leave the device. No raw weights, fact weights, or location
-//     ids are included in the output.
+//   - Places are never sent. Feed sync asks for topic matches only, no top
+//     headlines.
+//   - Only topic texts + a per-topic retrieval limit leave the device. No raw
+//     weights, fact weights, or ids beyond the topic's own are included.
 
 import { normalizeTopicText } from '../persona-management/persona-migration';
-import { homeFirst } from '../../algorithms/place-order';
 
 export interface RetrievalTopicInput {
   topicId: string;
@@ -31,39 +27,8 @@ export interface RetrievalTopicInput {
   createdAtMs?: number; // topic age, for the fair order
 }
 
-/** Given in the order the places were added (`location-service` `getAll`). */
-export interface RetrievalLocationInput {
-  countryCode: string;
-  role: string; // 'home'|'work'|'travel'|'family'|'partner_family'|'interest'
-  validUntilMs?: number | null;
-}
-
 export interface BuildRetrievalProfileInput {
   topics: RetrievalTopicInput[];
-  locations: RetrievalLocationInput[];
-  nowMs?: number; // default Date.now()
-  headlineLimitPerScope?: number; // default DEFAULT_HEADLINE_LIMIT_PER_SCOPE
-  /**
-   * Per-scope depth overrides, keyed by scope key: an uppercase country code,
-   * or 'GLOBAL'. A scope ABSENT from this map uses `headlineLimitPerScope` —
-   * absence is the default, so nothing needs writing to get default behaviour
-   * and clearing an override is a delete, not a write of the default value.
-   *
-   * Values are clamped to [0, MAX_HEADLINE_DEPTH]; the server rejects anything
-   * above its own maximum of 25 with a 400, so clamping here is what keeps a
-   * stale or hand-edited setting from failing the whole feed sync.
-   */
-  headlineDepthByScope?: Readonly<Record<string, number>>;
-}
-
-type HeadlineScopeKind = 'COUNTRY' | 'GLOBAL';
-
-interface RetrievalHeadlineScope {
-  scope: HeadlineScopeKind;
-  countryCode?: string; // set for COUNTRY, omitted for GLOBAL
-  /** Per-scope depth. Omitted when this scope uses the request-level default,
-   *  so the wire payload stays identical to today for an untouched profile. */
-  limit?: number;
 }
 
 interface RetrievalProfileTopic {
@@ -81,38 +46,11 @@ interface RankedTopic extends RetrievalProfileTopic {
 
 export interface RetrievalProfile {
   topics: RetrievalProfileTopic[];
-  headlineScopes: RetrievalHeadlineScope[];
-  headlineLimitPerScope: number;
 }
 
-/** How many top headlines Mera reads per scope before deciding which matter.
- *
- *  20 is the product requirement, not a tuning choice: "By default always make
- *  sure that the top 20 articles from the top headlines in each country the
- *  user is interested in is also used to create suggestion." First shipped as 10,
- *  corrected here.
- *
- *  Bounded above by the server, which 400s over 25
- *  (articles-for-topics.resolver.ts) — so 20 leaves headroom for a per-scope
- *  override without a stored setting being able to fail a sync.
- *
- *  Cost note: this doubles the headline articles entering scoring per sync
- *  (up to 6 scopes x 20). The ladder in the depth UI is derived from this
- *  constant, so lowering it later needs no copy or re-translation. */
-export const DEFAULT_HEADLINE_LIMIT_PER_SCOPE = 20;
-
-/** Hard ceiling on any per-scope depth. Mirrors the server's own maximum
- *  (articles-for-topics.resolver.ts), which returns a 400 above it — a feed
- *  sync must never fail because a stored setting drifted out of range. */
-export const MAX_HEADLINE_DEPTH = 25;
-
-/** The scope key used for the GLOBAL scope in `headlineDepthByScope`. Country
- *  scopes key on their uppercase country code. */
-export const GLOBAL_SCOPE_KEY = 'GLOBAL';
 /** Past this many distinct texts the list goes in `fairShareOrder`. Every text is
  *  still sent; feed sync batches them. */
 const FAIR_ORDER_ABOVE = 200;
-const MAX_COUNTRY_SCOPES = 5;
 
 // Per-topic retrieval limit: limit = clamp(round(BASE + SPAN * wForLimit), MIN, MAX).
 // At the shipped default seed weight (wEff = 0.75, MIGRATION_TOPIC_SEED_WEIGHT /
@@ -133,8 +71,6 @@ export const TOPIC_LIMIT_MAX = 40;
 export const FOLLOWED_STORY_LIMIT = 200;
 
 const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
-
-const LOCATION_ROLES_ALWAYS = new Set(['home', 'work', 'family', 'partner_family']);
 
 /**
  * The order of a long list: heaviest first, then round by round across the facts
@@ -186,27 +122,8 @@ function fairShareOrder(topics: RankedTopic[]): RankedTopic[] {
  * list goes in `fairShareOrder`, because order decides who waits in a short sync
  * and what the daily quota clips (feed-sync's `serverArticleIds` follows it), so
  * one big fact cannot put a small one last.
- *
- * Headline scopes: one COUNTRY scope per distinct qualifying country code,
- * derived from locations with role home/work/family/partner_family (always) or
- * a non-expired role 'travel' (role 'interest' is excluded entirely). Capped
- * at 5 COUNTRY scopes (the home country first, then the rest in the order they
- * were added), sent alphabetical, then a GLOBAL scope is always appended last.
- *
- * Scope ORDER is load-bearing, not cosmetic: the server dedups a story to the
- * FIRST scope that carries it, so putting countries before GLOBAL is what keeps
- * a big domestic story with the reader's own country and leaves GLOBAL carrying
- * what is genuinely international.
- *
- * Depth: a scope carries an explicit `limit` only when `headlineDepthByScope`
- * gives it one that differs from `headlineLimitPerScope`, so an untouched
- * profile is byte-identical to the pre-per-scope-depth payload.
  */
 export function buildRetrievalProfile(input: BuildRetrievalProfileInput): RetrievalProfile {
-  const nowMs = input.nowMs ?? Date.now();
-  const headlineLimitPerScope = input.headlineLimitPerScope ?? DEFAULT_HEADLINE_LIMIT_PER_SCOPE;
-
-  // --- Topics ---------------------------------------------------------
   const kept: RankedTopic[] = [];
   for (const t of input.topics) {
     const factWeight = t.factWeight ?? 1;
@@ -254,52 +171,5 @@ export function buildRetrievalProfile(input: BuildRetrievalProfileInput): Retrie
     ({ topicId, text, limit, effectiveWeight }) => ({ topicId, text, limit, effectiveWeight }),
   );
 
-  // --- Headline scopes --------------------------------------------------
-  // The home country first, then the rest in the order they were added, picks
-  // which countries fit the cap.
-  const picked: string[] = [];
-  for (const loc of homeFirst(input.locations)) {
-    const role = loc.role;
-    const qualifies =
-      LOCATION_ROLES_ALWAYS.has(role) ||
-      (role === 'travel' && (loc.validUntilMs == null || loc.validUntilMs > nowMs));
-    if (!qualifies) continue; // role 'interest' (and expired travel) excluded
-
-    const code = loc.countryCode.trim().toUpperCase();
-    if (code && !picked.includes(code)) picked.push(code);
-  }
-
-  // The list goes out alphabetical so its order never tells the server which
-  // country is the reader's home.
-  const countryCodes = picked.slice(0, MAX_COUNTRY_SCOPES).sort();
-
-  // Per-scope depth: only emitted when it actually differs from the
-  // request-level default, so an untouched profile sends byte-identical input
-  // to what it sent before per-scope depth existed.
-  const depthMap = input.headlineDepthByScope;
-  const depthFor = (scopeKey: string): number | undefined => {
-    const raw = depthMap?.[scopeKey];
-    if (raw == null || !Number.isFinite(raw)) return undefined;
-    const clamped = clamp(Math.round(raw), 0, MAX_HEADLINE_DEPTH);
-    return clamped === headlineLimitPerScope ? undefined : clamped;
-  };
-
-  const headlineScopes: RetrievalHeadlineScope[] = countryCodes.map((countryCode) => {
-    const limit = depthFor(countryCode);
-    return limit === undefined
-      ? { scope: 'COUNTRY' as const, countryCode }
-      : { scope: 'COUNTRY' as const, countryCode, limit };
-  });
-  const globalLimit = depthFor(GLOBAL_SCOPE_KEY);
-  headlineScopes.push(
-    globalLimit === undefined
-      ? { scope: 'GLOBAL' }
-      : { scope: 'GLOBAL', limit: globalLimit },
-  );
-
-  return {
-    topics,
-    headlineScopes,
-    headlineLimitPerScope,
-  };
+  return { topics };
 }

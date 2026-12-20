@@ -15,7 +15,6 @@ jest.mock('@/lib/logger', () => ({
 }));
 
 import { addFact } from '@/lib/database/services/fact-service';
-import { setHeadlineDepth } from '@/lib/database/services/headline-depth-service';
 import { deleteTopicWithDecline } from '@/lib/database/services/topic-decline-service';
 import { getSetting } from '@/lib/database/services/setting-service';
 import { countAllTopics } from '@/lib/database/services/topic-service';
@@ -73,17 +72,16 @@ describe('which retrieval path runs', () => {
     expect(persona.variables.language).toBe('pt');
   });
 
-  it('with no topic rows, a fact that still lists topics in its metadata gets the country and world headlines, never a per-topic query', async () => {
+  it('with no topic rows, a fact that still lists topics in its metadata asks the server nothing', async () => {
     await markPersonaMigrated();
     // A fact with its old metadata list but no topic rows, as on a device the topic migration has not reached.
     await addFact('I follow racing', { topics: ['formula 1', 'motogp'] });
     const sent = recordOps();
 
-    await stepFetchTopicIds('', makeCtx().ctx);
+    const out = await stepFetchTopicIds('', makeCtx().ctx);
 
-    const [persona] = await sent.named('GetArticleIdsForPersona');
-    expect(persona.variables.query.topics).toEqual([]);
-    expect(await sent.count('GetArticleIdsForTopics')).toBe(0);
+    expect(await sent.all()).toEqual([]);
+    expect(out.serverArticleIds).toEqual([]);
   });
 
   it('with no topics anywhere, fails terminal with no-topics-configured and asks the server nothing', async () => {
@@ -97,60 +95,30 @@ describe('which retrieval path runs', () => {
     expect(await sent.all()).toEqual([]);
   });
 
-  it('a fact and a location with no topics yet fetches headlines for the country and the world', async () => {
+  // Top headlines are never fetched for the feed, so a reader with no topic to send has nothing
+  // to ask for: a fact and a place with no topics yet, a place alone, staged-only topics.
+  it.each([
+    ['a fact and a location with no topics yet', async () => {
+      await addFact('Lives in Amsterdam, North Holland, Netherlands');
+      await seedLocation('NL');
+    }],
+    ['a place with no facts at all', async () => {
+      await seedLocation('NL');
+    }],
+    ['staged-only topics', async () => {
+      const { topics } = await seedInterest('I follow racing', ['staged topic']);
+      await deleteTopicWithDecline(topics[0].id, { undoWindowMs: 60_000 });
+      await seedLocation('NL');
+    }],
+  ])('%s asks the server nothing', async (_name, arrange) => {
     await markPersonaMigrated();
-    await addFact('Lives in Amsterdam, North Holland, Netherlands');
-    await seedLocation('NL');
+    await arrange();
     const sent = recordOps();
 
-    await stepFetchTopicIds('', makeCtx().ctx);
+    const out = await stepFetchTopicIds('', makeCtx().ctx);
 
-    expect(await sent.count('GetArticleIdsForTopics')).toBe(0);
-    const [persona] = await sent.named('GetArticleIdsForPersona');
-    expect(persona.variables.query.topics).toEqual([]);
-    expect(persona.variables.query.topHeadlines.scopes).toEqual([
-      { scope: 'COUNTRY', countryCode: 'NL' },
-      { scope: 'GLOBAL', countryCode: null },
-    ]);
-  });
-
-  it('a place with no facts at all fetches headlines for its country and the world', async () => {
-    await markPersonaMigrated();
-    await seedLocation('NL');
-    const sent = recordOps();
-
-    await stepFetchTopicIds('', makeCtx().ctx);
-
-    expect(await sent.count('GetArticleIdsForTopics')).toBe(0);
-    const persona = await sent.named('GetArticleIdsForPersona');
-    expect(persona).toHaveLength(1);
-    expect(persona[0].variables.query.topics).toEqual([]);
-    expect(persona[0].variables.query.topHeadlines.scopes).toEqual([
-      { scope: 'COUNTRY', countryCode: 'NL' },
-      { scope: 'GLOBAL', countryCode: null },
-    ]);
-  });
-
-  // a reader who follows only staged or muted topics still gets headlines. The profile always
-  // carries a GLOBAL scope, so the request is sent with an empty topic list.
-  test('staged-only topics still fetch headlines (no topics, GLOBAL plus the country scope)', async () => {
-    await markPersonaMigrated();
-    const { topics } = await seedInterest('I follow racing', ['staged topic']);
-    await deleteTopicWithDecline(topics[0].id, { undoWindowMs: 60_000 });
-    await seedLocation('NL');
-    const sent = recordOps();
-
-    await stepFetchTopicIds('', makeCtx().ctx);
-
-    // the persona path is taken: the legacy query (which would carry the staged text) is never sent
-    expect(await sent.count('GetArticleIdsForTopics')).toBe(0);
-    const persona = await sent.named('GetArticleIdsForPersona');
-    expect(persona).toHaveLength(1);
-    expect(persona[0].variables.query.topics).toEqual([]);
-    expect(persona[0].variables.query.topHeadlines.scopes).toEqual([
-      { scope: 'COUNTRY', countryCode: 'NL' },
-      { scope: 'GLOBAL', countryCode: null },
-    ]);
+    expect(await sent.all()).toEqual([]);
+    expect(out.serverArticleIds).toEqual([]);
   });
 
   it('a staged topic beside an active one: only the active text is requested', async () => {
@@ -164,21 +132,16 @@ describe('which retrieval path runs', () => {
     expect(persona.variables.query.topics.map((t: { text: string }) => t.text)).toEqual(['stays']);
   });
 
-  test('with no positive topic the sync still fetches headlines', async () => {
+  test('with no positive topic the sync asks the server nothing', async () => {
     await markPersonaMigrated();
     await seedInterest('I follow racing', [{ text: 'muted', weight: -0.5 }]);
     await seedLocation('NL');
     const sent = recordOps();
 
-    await stepFetchTopicIds('', makeCtx().ctx);
+    const out = await stepFetchTopicIds('', makeCtx().ctx);
 
-    const persona = await sent.named('GetArticleIdsForPersona');
-    expect(persona).toHaveLength(1);
-    expect(persona[0].variables.query.topics).toEqual([]);
-    expect(persona[0].variables.query.topHeadlines.scopes).toEqual([
-      { scope: 'COUNTRY', countryCode: 'NL' },
-      { scope: 'GLOBAL', countryCode: null },
-    ]);
+    expect(await sent.all()).toEqual([]);
+    expect(out.serverArticleIds).toEqual([]);
   });
 
   it('runs the persona migration first, so a never-migrated device takes the persona path on its first sync', async () => {
@@ -204,11 +167,9 @@ describe('which retrieval path runs', () => {
       expect.any(Error),
       expect.objectContaining({ tags: expect.objectContaining({ method: 'runPersonaMigrationIfNeeded' }) }),
     );
-    // No topic rows were written, so the persona query goes out with none: the country and the world.
-    const [persona] = await sent.named('GetArticleIdsForPersona');
-    expect(persona.variables.query.topics).toEqual([]);
-    expect(await sent.count('GetArticleIdsForTopics')).toBe(0);
-    expect(out.serverArticleIds.length).toBeGreaterThan(0);
+    // No topic rows were written, so there is nothing to ask for.
+    expect(await sent.all()).toEqual([]);
+    expect(out.serverArticleIds).toEqual([]);
   });
 
   it('an already-aborted signal throws a cancellation before touching the server', async () => {
@@ -231,7 +192,7 @@ describe('what the step logs', () => {
 
     await stepFetchTopicIds('', t.ctx);
 
-    expect(t.log).toHaveBeenCalledWith('fetching persona ids for 2 topics + 1 scopes');
+    expect(t.log).toHaveBeenCalledWith('fetching persona ids for 2 topics');
     expect(t.log).toHaveBeenCalledWith('server returned 2 article ids (persona path)');
   });
 });
@@ -261,8 +222,8 @@ describe('what the persona request carries', () => {
       Array.from({ length: count }, (_, i) => `${prefix} ${String(from + i).padStart(3, '0')}`);
     type Asked = { text: string };
     const batchesOf = async (sent: ReturnType<typeof recordOps>) =>
-      (await sent.named('GetArticleIdsForPersona')).map(({ variables }) => variables.query as { topics: Asked[]; topHeadlines?: unknown });
-    const reply = (topics: Asked[], headlineIds: string[] = []) =>
+      (await sent.named('GetArticleIdsForPersona')).map(({ variables }) => variables.query as { topics: Asked[] });
+    const reply = (topics: Asked[]) =>
       HttpResponse.json({
         data: {
           articleIdsForPersona: {
@@ -275,9 +236,7 @@ describe('what the persona request carries', () => {
               nextCursor: null,
               hasNextPage: false,
             })),
-            headlineResults: headlineIds.length
-              ? [{ __typename: 'HeadlineScopeResult', scope: 'GLOBAL', countryCode: null, articleIds: headlineIds, clusterSizes: headlineIds.map(() => 1), stableClusterIds: headlineIds }]
-              : [],
+            headlineResults: [],
           },
         },
       });
@@ -286,13 +245,13 @@ describe('what the persona request carries', () => {
     /** Answers every batch; `fail` decides per batch whether this request errors. */
     const serveBatches = (fail: (firstText: string) => boolean = () => false, onBatch: (firstText: string) => void = () => {}) =>
       graphql.query(PERSONA_OP, ({ variables }) => {
-        const query = variables.query as { topics: Asked[]; topHeadlines?: unknown };
+        const query = variables.query as { topics: Asked[] };
         const first = query.topics[0]?.text ?? '';
         onBatch(first);
-        return (fail(first) ? resolverError() : reply(query.topics, query.topHeadlines ? ['headline'] : [])) as never;
+        return (fail(first) ? resolverError() : reply(query.topics)) as never;
       });
 
-    it('asks for every topic in batches of 150, with the headlines on the first batch only', async () => {
+    it('asks for every topic in batches of 150', async () => {
       await seedInterest('I read everything', texts('aaa', 320));
       server.use(serveBatches());
       const sent = recordOps();
@@ -301,10 +260,8 @@ describe('what the persona request carries', () => {
 
       const batches = await batchesOf(sent);
       expect(batches.map((b) => b.topics.length)).toEqual([150, 150, 20]);
-      expect(batches.map((b) => b.topHeadlines != null)).toEqual([true, false, false]);
       expect(new Set(batches.flatMap((b) => b.topics.map((t) => t.text))).size).toBe(320);
-      expect(out.serverArticleIds).toHaveLength(321);
-      expect(out.serverArticleIds.at(-1)).toBe('headline');
+      expect(out.serverArticleIds).toHaveLength(320);
     });
 
     it('puts followed topics in the earliest batches, whatever their weight', async () => {
@@ -332,10 +289,10 @@ describe('what the persona request carries', () => {
       const out = await stepFetchTopicIds('', makeCtx().ctx);
 
       expect(seen).toEqual(['aaa 000', 'aaa 150', 'aaa 150', 'aaa 300']);
-      expect(out.serverArticleIds).toHaveLength(321);
+      expect(out.serverArticleIds).toHaveLength(320);
     });
 
-    it('a batch that stays down keeps what arrived, and the next sync starts at it with the headlines', async () => {
+    it('a batch that stays down keeps what arrived, and the next sync starts at it', async () => {
       await seedInterest('I read everything', texts('aaa', 320));
       let down = true;
       const seen: string[] = [];
@@ -344,16 +301,14 @@ describe('what the persona request carries', () => {
       const short = await stepFetchTopicIds('', makeCtx().ctx);
 
       expect(seen).toEqual(['aaa 000', 'aaa 150', 'aaa 150']);
-      expect(short.serverArticleIds).toHaveLength(151);
+      expect(short.serverArticleIds).toHaveLength(150);
 
       down = false;
       seen.length = 0;
-      const sent = recordOps();
       const resumed = await stepFetchTopicIds('', makeCtx().ctx);
 
       expect(seen).toEqual(['aaa 150', 'aaa 300']);
-      expect((await batchesOf(sent))[0].topHeadlines).toBeDefined();
-      expect(resumed.serverArticleIds).toHaveLength(171);
+      expect(resumed.serverArticleIds).toHaveLength(170);
 
       seen.length = 0;
       await stepFetchTopicIds('', makeCtx().ctx);
@@ -373,7 +328,7 @@ describe('what the persona request carries', () => {
       const short = await stepFetchTopicIds('', makeCtx().ctx);
 
       expect(seen).toEqual(['aaa 000']);
-      expect(short.serverArticleIds).toHaveLength(151);
+      expect(short.serverArticleIds).toHaveLength(150);
 
       seen.length = 0;
       await stepFetchTopicIds('', makeCtx().ctx);
@@ -387,7 +342,7 @@ describe('what the persona request carries', () => {
       await expect(stepFetchTopicIds('', makeCtx().ctx)).rejects.toBeDefined();
     });
 
-    it('a resumed sync whose first batch fails goes back to the top, so one bad batch cannot hold the headlines', async () => {
+    it('a resumed sync whose first batch fails goes back to the top, so one bad batch cannot hold the sync', async () => {
       await seedInterest('I read everything', texts('aaa', 320));
       server.use(serveBatches((first) => first === 'aaa 150'));
       await stepFetchTopicIds('', makeCtx().ctx);
@@ -470,56 +425,19 @@ describe('what the persona request carries', () => {
     expect(variables.query.topics.map((t: { text: string }) => t.text)).toEqual(['kept']);
   });
 
-  it('always sends a GLOBAL headline scope, even for a device with no places', async () => {
+  it('never asks for top headlines, whatever places the reader has', async () => {
     await seedInterest('I follow racing', ['formula 1']);
-    const sent = recordOps();
-
-    await stepFetchTopicIds('', makeCtx().ctx);
-
-    const [{ variables }] = await sent.named('GetArticleIdsForPersona');
-    expect(variables.query.topHeadlines.scopes).toEqual([{ scope: 'GLOBAL', countryCode: null }]);
-    expect(variables.query.topHeadlines.limitPerScope).toBeGreaterThan(0);
-  });
-
-  it('sends one COUNTRY scope per place country, alphabetical, then GLOBAL last', async () => {
-    await seedInterest('I follow racing', ['formula 1']);
+    await seedTracked('Titan sub inquiry');
     await seedLocation('FR', 'work');
     await seedLocation('NL', 'home');
-    await seedLocation('DE', 'travel');
     const sent = recordOps();
 
     await stepFetchTopicIds('', makeCtx().ctx);
 
-    const [{ variables }] = await sent.named('GetArticleIdsForPersona');
-    const scopes = variables.query.topHeadlines.scopes as { scope: string; countryCode: string | null }[];
-    expect(scopes.map((s) => `${s.scope}:${s.countryCode}`)).toEqual([
-      'COUNTRY:DE',
-      'COUNTRY:FR',
-      'COUNTRY:NL',
-      'GLOBAL:null',
-    ]);
-  });
-
-  it('sends no per-scope limit when no depth is overridden', async () => {
-    await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation('NL');
-    const sent = recordOps();
-
-    await stepFetchTopicIds('', makeCtx().ctx);
-
-    const [{ variables }] = await sent.named('GetArticleIdsForPersona');
-    for (const scope of variables.query.topHeadlines.scopes) expect(scope).not.toHaveProperty('limit');
-  });
-
-  it('ignores a stored headline depth override while the depth feature is off', async () => {
-    await seedInterest('I follow racing', ['formula 1']);
-    await setHeadlineDepth('GLOBAL', 3);
-    const sent = recordOps();
-
-    await stepFetchTopicIds('', makeCtx().ctx);
-
-    const [{ variables }] = await sent.named('GetArticleIdsForPersona');
-    expect(variables.query.topHeadlines.scopes).toEqual([{ scope: 'GLOBAL', countryCode: null }]);
+    const persona = await sent.named('GetArticleIdsForPersona');
+    expect(persona).toHaveLength(1);
+    expect(persona[0].variables.query).not.toHaveProperty('topHeadlines');
+    expect(Object.keys(persona[0].variables.query).sort()).toEqual(['limitPerTopic', 'topics']);
   });
 
   it('flags a followed-story-only text strictMatch, and leaves a text shared with an interest loose', async () => {
@@ -560,7 +478,6 @@ describe('what comes back from the persona response', () => {
     server.use(
       servePersona({
         topics: { 'formula 1': ['p1', 'p2'], motogp: ['p2', 'p3'] },
-        headlines: [{ scope: 'GLOBAL', ids: ['h1'] }],
       }),
     );
 
@@ -574,78 +491,31 @@ describe('what comes back from the persona response', () => {
     ]);
     expect(out.articleToTopicTexts.get('p2')).toEqual(['formula 1', 'motogp']);
     expect(out.personaMeta!.stableClusterId!.get('p3')).toBe('stable-p3');
-    // a headline match is a synthetic topic with no id and no score
-    expect(out.personaMeta!.matchedTopics.get('h1')).toEqual([
-      { topicId: null, text: 'top headline · global', vectorScore: null, stableClusterId: 'stable-h1' },
-    ]);
-    expect(out.personaMeta!.headlineScope!.get('h1')).toBe('GLOBAL');
   });
 
-  it('records the COUNTRY scope and its uppercased country beside the label', async () => {
+  it('leaves out headline results a server sends unasked', async () => {
     await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation('NL');
-    server.use(servePersona({ headlines: [{ scope: 'COUNTRY', countryCode: 'NL', ids: ['n1'] }] }));
-
-    const out = await stepFetchTopicIds('', makeCtx().ctx);
-
-    expect(out.personaMeta!.headlineScope!.get('n1')).toBe('COUNTRY');
-    expect(out.personaMeta!.headlineCountryCode!.get('n1')).toBe('NL');
-  });
-
-  it('an article in GLOBAL first and a COUNTRY scope second keeps the GLOBAL label and no country', async () => {
-    await seedInterest('I follow racing', ['formula 1']);
-    await seedLocation('NL');
     server.use(
-      servePersona({
-        headlines: [
-          { scope: 'GLOBAL', ids: ['both'] },
-          { scope: 'COUNTRY', countryCode: 'NL', ids: ['both'] },
-        ],
-      }),
+      graphql.query(PERSONA_OP, () =>
+        HttpResponse.json({
+          data: {
+            articleIdsForPersona: {
+              __typename: 'PersonaQueryResult',
+              topicResults: [
+                { __typename: 'PersonaTopicResult', topicText: 'formula 1', articleIds: ['t1'], matchMeta: [], nextCursor: null, hasNextPage: false },
+              ],
+              headlineResults: [
+                { __typename: 'HeadlineScopeResult', scope: 'GLOBAL', countryCode: null, articleIds: ['h1'], clusterSizes: [1], stableClusterIds: ['h1'] },
+              ],
+            },
+          },
+        }),
+      ),
     );
 
     const out = await stepFetchTopicIds('', makeCtx().ctx);
 
-    expect(out.personaMeta!.headlineScope!.get('both')).toBe('GLOBAL');
-    expect(out.personaMeta!.headlineCountryCode!.has('both')).toBe(false);
-  });
-});
-
-describe('the order of serverArticleIds decides what the daily cap clips (billing guarantee)', () => {
-  // Topics are charged first and the cap clips headlines, because the server truncates in pure
-  // request order. Swapping the two loops in fetchTopicIdsPersona fails both tests below.
-  it('lists every topic-matched id before every headline id', async () => {
-    await seedInterest('I follow racing', ['formula 1', 'motogp']);
-    await seedLocation('NL');
-    server.use(
-      servePersona({
-        topics: { 'formula 1': ['t1', 't2'], motogp: ['t3'] },
-        headlines: [
-          { scope: 'COUNTRY', countryCode: 'NL', ids: ['h1', 'h2'] },
-          { scope: 'GLOBAL', ids: ['h3'] },
-        ],
-      }),
-    );
-
-    const out = await stepFetchTopicIds('', makeCtx().ctx);
-
-    expect(out.serverArticleIds).toEqual(['t1', 't2', 't3', 'h1', 'h2', 'h3']);
-  });
-
-  it('keeps an article matched by a topic AND a headline in its topic position', async () => {
-    await seedInterest('I follow racing', ['formula 1']);
-    server.use(
-      servePersona({
-        topics: { 'formula 1': ['t1', 'shared'] },
-        headlines: [{ scope: 'GLOBAL', ids: ['h1', 'shared'] }],
-      }),
-    );
-
-    const out = await stepFetchTopicIds('', makeCtx().ctx);
-
-    expect(out.serverArticleIds).toEqual(['t1', 'shared', 'h1']);
-    // and it keeps the topic-retrieved match first
-    expect(out.personaMeta!.matchedTopics.get('shared')!.map((m) => m.topicId === null)).toEqual([false, true]);
+    expect(out.serverArticleIds).toEqual(['t1']);
   });
 });
 

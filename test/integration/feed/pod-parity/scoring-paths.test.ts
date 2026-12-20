@@ -70,8 +70,6 @@ const ARTICLES: Record<string, { title: string; description: string; country: st
   nhs: { title: 'Dutch hospitals short of night nurses', description: 'Unions warn of burnout as winter admissions climb.', country: 'NL' },
   utr: { title: 'Rail strike halts trains across Utrecht', description: 'NS cancelled most services during the 24-hour walkout.', country: 'NL' },
   utc: { title: 'Utrecht council approves new cycle bridge', description: 'The bridge links Leidsche Rijn with the city centre.', country: 'NL' },
-  gld: { title: 'Gold hits record as markets slide', description: 'Investors move to safe assets after weak jobs data.', country: 'US' },
-  ten: { title: 'Wimbledon raises prize money again', description: 'Singles champions will receive three million pounds.', country: 'GB' },
   // Exactly at the feed gate and the note threshold (both 0.4, inclusive), and just under it.
   atg: { title: 'Utrecht hospital opens night clinic', description: 'The clinic takes walk-in patients after ten.', country: 'NL' },
   ung: { title: 'Grand Prix ticket prices rise', description: 'Organisers blame higher circuit costs.', country: null },
@@ -134,10 +132,6 @@ function serveArticles() {
         'dutch healthcare': ['nhs', 'atg'],
         'utrecht news': ['utc', 'utr', 'atg'],
       },
-      headlines: [
-        { scope: 'GLOBAL', ids: ['gld', 'ten'] },
-        { scope: 'COUNTRY', countryCode: 'NL', ids: ['nhs', 'utr'] },
-      ],
     }),
     ...served.handlers,
   );
@@ -281,7 +275,7 @@ describe('scoring on a host transport matches scoring through the gateway', () =
     expect(wire.relevance).toEqual(host.relevance);
     expect(wire.byArticle).toEqual(host.byArticle);
     expect(wire.feed).toEqual(host.feed);
-    // One read of the ten fixture articles: two relevance requests, then one note per Feed story.
+    // One read of the eight fixture articles: two relevance requests, then one note per Feed story.
     expect(wire.modelRequests).toBe(host.calls);
     expect(wire.modelRequests).toBe(2 + wire.feed.length);
   });

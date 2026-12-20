@@ -24,7 +24,6 @@ async function profileTexts(): Promise<string[]> {
       highPriority: t.highPriority,
       factId: t.factId,
     })),
-    locations: [],
   });
   return topics.map((t) => t.text).sort();
 }
