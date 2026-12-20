@@ -25,6 +25,7 @@
 // second crypto stack alongside it.
 
 import { randomBytes } from '@noble/ciphers/utils.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 
 export const BACKUP_KEY_BYTES = 32;
 
@@ -40,6 +41,20 @@ const CHECK_ALPHABET = `${ALPHABET}*~$=U`;
 /** The 32-byte key that actually encrypts a blob. */
 export function generateBackupKey(): Uint8Array {
   return randomBytes(BACKUP_KEY_BYTES);
+}
+
+const KEY_TAG_DOMAIN = new TextEncoder().encode('mera-backup-key-tag-v1');
+
+/**
+ * 16 hex digits naming a key, for backup file names: the first 8 bytes of
+ * SHA-256(domain ‖ key). One-way, so it reveals nothing of a random 32-byte key,
+ * and 64 bits keep two keys from sharing a tag in practice.
+ */
+export function backupKeyTag(key: Uint8Array): string {
+  const input = new Uint8Array(KEY_TAG_DOMAIN.length + key.length);
+  input.set(KEY_TAG_DOMAIN);
+  input.set(key, KEY_TAG_DOMAIN.length);
+  return Array.from(sha256(input).subarray(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /**
