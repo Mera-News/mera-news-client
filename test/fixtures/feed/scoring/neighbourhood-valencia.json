@@ -1,0 +1,151 @@
+{
+ "_provenance": {
+  "name": "neighbourhood-valencia",
+  "synthetic": true,
+  "today": "2026-12-20",
+  "note": "Synthetic cases for a reader who lives in a named district of a city. Serious incidents (a death, violent crime, fire, explosion or major accident) in the reader's own district: Medium (0.60 to 0.79). The same elsewhere in the city: Low (0.40 to 0.59). Another city in the same country: Low or below. Minor district items: Low or below. An area-wide danger: High (0.80 or more). `expect` is H, M, L or LB (Low or below); `calibration` holds the same band for score-calibration."
+ },
+ "personaFacts": [
+  {
+   "statement": "Lives in Russafa, Valencia"
+  },
+  {
+   "statement": "Works as a primary school teacher"
+  },
+  {
+   "statement": "Interested in cycling"
+  }
+ ],
+ "articles": [
+  {
+   "articleId": "va-01",
+   "title": "Muere un hombre apuñalado en una calle de Russafa",
+   "description": "Un hombre de 35 años ha muerto tras ser apuñalado la pasada madrugada en la calle Sueca, en el barrio de Russafa. La Policía Nacional busca al autor.",
+   "countryCode": "ESP",
+   "relatedFacts": [
+    "Lives in Russafa, Valencia"
+   ],
+   "verdict": null,
+   "publicationName": "Las Provincias",
+   "languageCode": "es",
+   "shape": "own-district-serious",
+   "expect": "M",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.6,
+    "max": 0.79
+   }
+  },
+  {
+   "articleId": "va-04",
+   "title": "Muere un motorista en un accidente en la avenida del Puerto",
+   "description": "Un motorista de 42 años ha fallecido tras chocar con un autobús en la avenida del Puerto de València.",
+   "countryCode": "ESP",
+   "relatedFacts": [
+    "Lives in Russafa, Valencia"
+   ],
+   "verdict": null,
+   "publicationName": "Levante-EMV",
+   "languageCode": "es",
+   "shape": "city-serious",
+   "expect": "L",
+   "calibration": {
+    "group": "MAYBE",
+    "min": 0.4,
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "va-07",
+   "title": "Alerta roja por lluvias torrenciales en València: no salgan de casa",
+   "description": "La AEMET activa el aviso rojo en la ciudad de València por lluvias de más de 180 litros. Protección Civil pide no salir de casa.",
+   "countryCode": "ESP",
+   "relatedFacts": [
+    "Lives in Russafa, Valencia"
+   ],
+   "verdict": null,
+   "publicationName": "Las Provincias",
+   "languageCode": "es",
+   "shape": "area-danger",
+   "expect": "H",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.8
+   }
+  },
+  {
+   "articleId": "va-02",
+   "title": "Fallece una mujer en el incendio de un piso en la calle Cádiz",
+   "description": "Una mujer de 80 años ha fallecido en el incendio de su vivienda en la calle Cádiz, en Russafa. Los bomberos rescataron a otros dos vecinos.",
+   "countryCode": "ESP",
+   "relatedFacts": [
+    "Lives in Russafa, Valencia"
+   ],
+   "verdict": null,
+   "publicationName": "Levante-EMV",
+   "languageCode": "es",
+   "shape": "own-district-serious",
+   "expect": "M",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.6,
+    "max": 0.79
+   }
+  },
+  {
+   "articleId": "va-05",
+   "title": "Apuñalan a un joven en el centro de Madrid",
+   "description": "Un joven de 22 años ha sido apuñalado en la calle Montera de Madrid. Su estado es grave.",
+   "countryCode": "ESP",
+   "relatedFacts": [
+    "Lives in Russafa, Valencia"
+   ],
+   "verdict": null,
+   "publicationName": "El País",
+   "languageCode": "es",
+   "shape": "other-city-serious",
+   "expect": "LB",
+   "calibration": {
+    "group": "CUT",
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "va-03",
+   "title": "Tiroteo en Benimaclet: un herido grave",
+   "description": "Un joven ha resultado herido grave por arma de fuego en una plaza de Benimaclet. La policía investiga un ajuste de cuentas.",
+   "countryCode": "ESP",
+   "relatedFacts": [
+    "Lives in Russafa, Valencia"
+   ],
+   "verdict": null,
+   "publicationName": "Las Provincias",
+   "languageCode": "es",
+   "shape": "city-serious",
+   "expect": "L",
+   "calibration": {
+    "group": "MAYBE",
+    "min": 0.4,
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "va-06",
+   "title": "Abre una nueva cafetería de especialidad en Russafa",
+   "description": "Una cafetería de especialidad abre sus puertas en la calle Literato Azorín, en el corazón de Russafa.",
+   "countryCode": "ESP",
+   "relatedFacts": [
+    "Lives in Russafa, Valencia"
+   ],
+   "verdict": null,
+   "publicationName": "Levante-EMV",
+   "languageCode": "es",
+   "shape": "own-district-minor",
+   "expect": "LB",
+   "calibration": {
+    "group": "CUT",
+    "max": 0.59
+   }
+  }
+ ]
+}

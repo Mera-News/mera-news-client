@@ -1,7 +1,8 @@
-## Anchors (example user: software engineer in Valencia building delivery-routing software; parents in Cusco and currently traveling in Urubamba; partner's family in Jersey (Channel Islands); Lyon trip next weekend; interests: open map data, location privacy, cycling infrastructure, logistics conferences; NO investments)
+## Anchors (example user: software engineer in Benimaclet, Valencia building delivery-routing software; parents in Cusco and currently traveling in Urubamba; partner's family in Jersey (Channel Islands); Lyon trip next weekend; interests: open map data, location privacy, cycling infrastructure, logistics conferences; NO investments)
 This is NOT the reader: take every stake from the [User facts] alone.
 FEED:
 - 1.05 "Flooding evacuation ordered in Valencia's Benimaclet district": home danger, act now
+- 0.88 "Gas leak: 300 Benimaclet homes evacuated": danger in his district now
 - 0.85 "Flash floods submerge low-lying areas of Cusco, rescue teams deployed": family-city disaster, loved ones at risk
 - 0.75 "EU location-data rules take effect for routing apps": compliance for his own product
 - 0.72 "Heavy-rain alert for Cusco Region, incl. Urubamba province": region alert covering family city
@@ -10,6 +11,7 @@ FEED:
 - 0.65 "Spain officially declares water shortage, measures needed": national structural
 - 0.62 "900 excess deaths during Spain heatwave, health ministry warns": national structural health alert
 - 0.62 "Spanish couriers sue delivery platforms over algorithmic dispatch": a lawsuit where he sells, about his product type
+- 0.62 "Man dies at a party in a Benimaclet club": a death in his own district
 - 0.60 "OpenStreetMap releases a routing engine with live traffic": usable release in his field
 - 0.58 "Cusco Region rainy-season update: heavy rain returns to the region": region-wide weather covering family cities
 - 0.56 "Valencia metro drivers threaten a strike next month if pay talks fail": possible disruption in his city, nothing called yet
@@ -18,7 +20,7 @@ FEED:
 - 0.50 "EU weighs rules that could make routing apps share location data, draft shows": could bind his product, nothing decided
 - 0.49 "Double murder investigated in Cusco": routine individual crime in a family city, no wider risk to loved ones
 - 0.48 "New glass-block house completed in Valencia's Cabanyal": his city, ambient, nothing to act on
-- 0.47 "Balcony collapses onto a Valencia street, one passer-by hurt": one-off accident in his city, no ongoing risk
+- 0.47 "Man dies at a festival in Valencia's port": a death elsewhere in his city
 - 0.45 "Cusco traders petition for mixed land-use change": family-city civic news, minor
 - 0.42 "Spanish logistics-software conference announces speaker lineup": attendable, minor
 NAMED:
@@ -47,7 +49,6 @@ EXCLUDE:
 - 0.15 "Wall Street rises on tech gains": market wrap, no holdings
 - 0.12 "Heavy rains return to Lima and Piura": origin country, NOT the family cities or their region
 - 0.12 "Rains strengthen again in Puno": NEIGHBORING region of the family cities: does not cover them
-- 0.10 "Drone crashes onto a highway abroad; dashcam video of the blast goes viral": foreign incident, no overlap
 - 0.10 "Building fire in Heald Green, Manchester UK": foreign-city incident, no overlap
 - 0.05 "AP Top Technology News at 3:43 p.m. EDT": wire digest
 

@@ -141,7 +141,7 @@ describe('DEFAULT_HARNESS_CONFIG.articlePipeline', () => {
     // does not fit under the gateway's sharedSystem cap while carrying them;
     // see golden-prompts.test.ts, which owns that guard.
     expect(a.headlineRelevanceSystemPrompt).toContain(
-      '## Anchors (example user: software engineer in Valencia',
+      '## Anchors (example user: software engineer in Benimaclet, Valencia',
     );
     expect(a.headlineReasonSystemPrompt).not.toContain('## Anchors (example user');
     for (const p of [a.headlineRelevanceSystemPrompt, a.headlineReasonSystemPrompt]) {
@@ -173,6 +173,7 @@ describe('DEFAULT_HARNESS_CONFIG.articlePipeline', () => {
       expect(p).toContain('An ended trip is no stake, and its city is foreign news again.');
       expect(p).toContain('a routine family-city item (civic news, prices, a protest, a single crime, arrest or court case) with no wider risk to the user\'s loved ones');
       expect(p).toContain('A POSSIBLE change never scores above 0.59.');
+      expect(p).toContain('a one-off death, violent crime, fire, explosion or major accident in the user\'s own neighbourhood or district, named in the article or a place in it (elsewhere in their city: 0.40–0.59)');
       expect(p).toContain('and `domain` only when its rule binds where the user lives or sells');
       // The Jersey worked example paid for these rules (.7); the island hard rule still names it.
       expect(p).not.toContain('Worked examples: family in Jersey');
@@ -180,6 +181,8 @@ describe('DEFAULT_HARNESS_CONFIG.articlePipeline', () => {
     }
     expect(a.relevanceSystemPrompt).toContain('- 0.44 "Fitness apps leak users\' home locations, researchers find": a finding in location privacy, a field he names');
     expect(a.relevanceSystemPrompt).toContain('- 0.31 "Valencia raises its tourist tax"');
+    expect(a.relevanceSystemPrompt).toContain('- 0.62 "Man dies at a party in a Benimaclet club": a death in his own district');
+    expect(a.relevanceSystemPrompt).toContain('- 0.47 "Man dies at a festival in Valencia\'s port": a death elsewhere in his city');
     expect(a.headlineRelevanceSystemPrompt).toContain('requires a trip whose dates are not before Today');
   });
 

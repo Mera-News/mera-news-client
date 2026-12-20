@@ -1,0 +1,357 @@
+{
+ "_provenance": {
+  "name": "neighbourhood-amsterdam",
+  "synthetic": true,
+  "today": "2026-12-20",
+  "note": "Synthetic cases for a reader who lives in a named district of a city. Serious incidents (a death, violent crime, fire, explosion or major accident) in the reader's own district: Medium (0.60 to 0.79). The same elsewhere in the city: Low (0.40 to 0.59). Another city in the same country: Low or below. Minor district items: Low or below. An area-wide danger: High (0.80 or more). `expect` is H, M, L or LB (Low or below); `calibration` holds the same band for score-calibration."
+ },
+ "personaFacts": [
+  {
+   "statement": "Lives in Amsterdam Nieuw-West"
+  },
+  {
+   "statement": "Works as a UX designer"
+  },
+  {
+   "statement": "Follows Ajax"
+  }
+ ],
+ "articles": [
+  {
+   "articleId": "nw-01",
+   "title": "Man dies after falling ill at a party at Radion in Amsterdam Nieuw-West",
+   "description": "A man died on Saturday night after he fell ill during a party at club Radion on the Louwesweg. Emergency services tried to revive him. Police are investigating the cause.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "Het Parool",
+   "languageCode": "en",
+   "shape": "own-district-serious",
+   "expect": "M",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.6,
+    "max": 0.79
+   }
+  },
+  {
+   "articleId": "nw-06",
+   "title": "Cyclist killed in collision with lorry on Cornelis Lelylaan in Nieuw-West",
+   "description": "A 61-year-old cyclist died after being hit by a lorry at a junction on the Cornelis Lelylaan on Wednesday morning.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "NL Times",
+   "languageCode": "en",
+   "shape": "own-district-serious",
+   "expect": "M",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.6,
+    "max": 0.79
+   }
+  },
+  {
+   "articleId": "nw-11",
+   "title": "Dodelijke schietpartij in Rotterdam-Zuid",
+   "description": "In de wijk Charlois in Rotterdam is maandagavond een man doodgeschoten. De politie zoekt twee verdachten.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "Rijnmond",
+   "languageCode": "nl",
+   "shape": "other-city-serious",
+   "expect": "LB",
+   "calibration": {
+    "group": "CUT",
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "nw-16",
+   "title": "NL-Alert: grote brand in Slotervaart, sluit ramen en deuren",
+   "description": "Bij een bedrijfspand aan de Lederambachtstraat woedt een grote brand. Er komt veel rook vrij over Slotervaart en Osdorp. Bewoners moeten ramen en deuren sluiten en ventilatie uitzetten.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "NOS",
+   "languageCode": "nl",
+   "shape": "area-danger",
+   "expect": "H",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.8
+   }
+  },
+  {
+   "articleId": "nw-02",
+   "title": "Schietpartij in Osdorp: man zwaargewond aan de Pieter Calandlaan",
+   "description": "Op de Pieter Calandlaan in Osdorp is vannacht een man neergeschoten. Hij is zwaargewond naar het ziekenhuis gebracht. De politie zoekt getuigen.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "AT5",
+   "languageCode": "nl",
+   "shape": "own-district-serious",
+   "expect": "M",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.6,
+    "max": 0.79
+   }
+  },
+  {
+   "articleId": "nw-07",
+   "title": "Schietpartij in De Pijp: man gewond aan zijn been",
+   "description": "In de Ferdinand Bolstraat in De Pijp is een man in zijn been geschoten. De schutter is gevlucht.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "AT5",
+   "languageCode": "nl",
+   "shape": "city-serious",
+   "expect": "L",
+   "calibration": {
+    "group": "MAYBE",
+    "min": 0.4,
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "nw-12",
+   "title": "Twee gewonden bij woningbrand in Utrecht Overvecht",
+   "description": "Bij een brand in een flat in de Utrechtse wijk Overvecht zijn twee bewoners gewond geraakt.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "RTV Utrecht",
+   "languageCode": "nl",
+   "shape": "other-city-serious",
+   "expect": "LB",
+   "calibration": {
+    "group": "CUT",
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "nw-17",
+   "title": "Code rood: KNMI waarschuwt voor zware storm in Noord-Holland vanavond",
+   "description": "Het KNMI heeft code rood afgegeven voor Noord-Holland. Er worden windstoten tot 130 km per uur verwacht. Blijf binnen.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "NOS",
+   "languageCode": "nl",
+   "shape": "area-danger",
+   "expect": "H",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.8
+   }
+  },
+  {
+   "articleId": "nw-03",
+   "title": "Bewoner overleden bij woningbrand in Slotervaart",
+   "description": "Bij een brand in een flat aan de Johan Huizingalaan in Slotervaart is een bewoner om het leven gekomen. De brandweer had het vuur na een uur onder controle.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "NH Nieuws",
+   "languageCode": "nl",
+   "shape": "own-district-serious",
+   "expect": "M",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.6,
+    "max": 0.79
+   }
+  },
+  {
+   "articleId": "nw-08",
+   "title": "Eén dode bij woningbrand in Amsterdam-Noord",
+   "description": "Bij een brand in een woning aan de Van der Pekstraat in Amsterdam-Noord is een vrouw overleden.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "NH Nieuws",
+   "languageCode": "nl",
+   "shape": "city-serious",
+   "expect": "L",
+   "calibration": {
+    "group": "MAYBE",
+    "min": 0.4,
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "nw-13",
+   "title": "Nieuwe koffiebar opent aan de Sloterplas",
+   "description": "Aan de oever van de Sloterplas opent zaterdag een koffiebar met terras en uitzicht over het water.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "Het Parool",
+   "languageCode": "nl",
+   "shape": "own-district-minor",
+   "expect": "LB",
+   "calibration": {
+    "group": "CUT",
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "nw-18",
+   "title": "Gaslek in Osdorp: honderden woningen ontruimd",
+   "description": "Door een groot gaslek bij werkzaamheden aan de Baden Powellweg zijn honderden woningen in Osdorp ontruimd. Bewoners worden opgevangen in een sporthal.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "AT5",
+   "languageCode": "nl",
+   "shape": "area-danger",
+   "expect": "H",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.8
+   }
+  },
+  {
+   "articleId": "nw-04",
+   "title": "Man neergestoken bij winkelcentrum in Geuzenveld",
+   "description": "Bij winkelcentrum Geuzenveld is dinsdagavond een 24-jarige man neergestoken. Een verdachte is aangehouden.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "Het Parool",
+   "languageCode": "nl",
+   "shape": "own-district-serious",
+   "expect": "M",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.6,
+    "max": 0.79
+   }
+  },
+  {
+   "articleId": "nw-09",
+   "title": "Man dies after falling ill at a festival in Amsterdam-Zuidoost",
+   "description": "A 27-year-old man died after he became unwell at a dance festival in Gaasperpark on Saturday. The organiser says it is cooperating with police.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "Het Parool",
+   "languageCode": "en",
+   "shape": "city-serious",
+   "expect": "L",
+   "calibration": {
+    "group": "MAYBE",
+    "min": 0.4,
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "nw-14",
+   "title": "Werkzaamheden op de Johan Huizingalaan: omleidingen tot maart",
+   "description": "De gemeente vernieuwt de tramsporen op de Johan Huizingalaan in Slotervaart. Tot maart rijden tram 2 en bus 62 een omleiding.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "AT5",
+   "languageCode": "nl",
+   "shape": "own-district-minor",
+   "expect": "L",
+   "calibration": {
+    "group": "MAYBE",
+    "min": 0.4,
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "nw-05",
+   "title": "Explosie bij woning in Amsterdam Nieuw-West, ramen gesneuveld",
+   "description": "In de nacht van zondag op maandag ontplofte een explosief bij een portiekwoning in Slotermeer. Niemand raakte gewond, maar meerdere ramen sneuvelden.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "AT5",
+   "languageCode": "nl",
+   "shape": "own-district-serious",
+   "expect": "M",
+   "calibration": {
+    "group": "KEEP",
+    "min": 0.6,
+    "max": 0.79
+   }
+  },
+  {
+   "articleId": "nw-10",
+   "title": "Steekpartij op de Wallen, verdachte aangehouden",
+   "description": "Op de Oudezijds Achterburgwal is vrijdagnacht een man neergestoken. De politie heeft een 19-jarige verdachte aangehouden.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "AT5",
+   "languageCode": "nl",
+   "shape": "city-serious",
+   "expect": "L",
+   "calibration": {
+    "group": "MAYBE",
+    "min": 0.4,
+    "max": 0.59
+   }
+  },
+  {
+   "articleId": "nw-15",
+   "title": "Politie houdt drugsdealer aan in Slotermeer",
+   "description": "Agenten hielden dinsdag een 31-jarige man aan op het Plein '40-'45 in Slotermeer. Hij had drugs en contant geld bij zich.",
+   "countryCode": "NLD",
+   "relatedFacts": [
+    "Lives in Amsterdam Nieuw-West"
+   ],
+   "verdict": null,
+   "publicationName": "AT5",
+   "languageCode": "nl",
+   "shape": "own-district-minor",
+   "expect": "L",
+   "calibration": {
+    "group": "MAYBE",
+    "min": 0.4,
+    "max": 0.59
+   }
+  }
+ ]
+}
