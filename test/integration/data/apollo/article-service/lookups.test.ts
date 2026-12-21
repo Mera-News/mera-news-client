@@ -207,13 +207,13 @@ describe('getArticleById', () => {
         );
     });
 
-    it('the bylined document carries the card metadata and the enrichment fallbacks', async () => {
+    it('the bylined document carries the card metadata and none of the dropped enrichment fields', async () => {
         const sent = recordOps();
         const article = await ArticleService.getArticleById(ARTICLE_IDS[0]);
         expect(article).toMatchObject({ creator: 'Staff Writer', ...CARD_META });
         const [call] = await sentOf(sent, 'GetArticleByIdBylined');
-        expect(call.query).toMatch(/\bgenre\b/);
-        expect(call.query).toMatch(/\bcontent_categories\b/);
+        expect(call.query).not.toMatch(/\bgenre\b/);
+        expect(call.query).not.toMatch(/\bcontent_categories\b/);
     });
 
     it.each(['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'])(

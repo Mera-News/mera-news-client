@@ -88,17 +88,16 @@ export type ArticleWithClusters = {
   article_url?: Maybe<Scalars['String']['output']>;
   category?: Maybe<Scalars['String']['output']>;
   clusters: Array<ClusterMembership>;
-  content_categories?: Maybe<Array<Scalars['String']['output']>>;
   /** What the item is, from its media type, link path, categories or title: video, audio, podcast, live or opinion. Null for an ordinary article. */
   content_kind?: Maybe<Scalars['String']['output']>;
   country_code?: Maybe<Scalars['String']['output']>;
   /** The byline as the feed gives it, several authors joined with ", ". Null when the feed gives none. */
   creator?: Maybe<Scalars['String']['output']>;
   description_en?: Maybe<Scalars['String']['output']>;
+  /** @deprecated Filled only when article enrichment runs. */
   entities?: Maybe<Array<Scalars['String']['output']>>;
+  /** @deprecated Filled only when article enrichment runs. */
   event_type?: Maybe<Scalars['String']['output']>;
-  genre?: Maybe<Scalars['String']['output']>;
-  geo_scope?: Maybe<Scalars['String']['output']>;
   geo_tags?: Maybe<Array<GeoTagDto>>;
   /** The image's credit as the feed gives it, normalised to "© Name". Null when the feed gives none. */
   image_credit?: Maybe<Scalars['String']['output']>;
@@ -109,11 +108,9 @@ export type ArticleWithClusters = {
   publication_name?: Maybe<Scalars['String']['output']>;
   /** The publication's phone reading score, 0 to 100, from the reading check. Null when it has none. */
   readingScore?: Maybe<Scalars['Int']['output']>;
-  significance?: Maybe<Scalars['Int']['output']>;
   story_key?: Maybe<Scalars['String']['output']>;
   title?: Maybe<Scalars['String']['output']>;
   title_en: Scalars['String']['output'];
-  tone?: Maybe<Scalars['String']['output']>;
   /** Level-1 Google NLP content category path, such as /Finance, mapped from the feed item's categories. Null when no category maps. */
   topic_path?: Maybe<Scalars['String']['output']>;
   vector_sidecar_packed?: Maybe<Scalars['String']['output']>;
@@ -395,13 +392,11 @@ export type NewsArticle = {
   __typename?: 'NewsArticle';
   _id: Scalars['ID']['output'];
   article_url: Scalars['String']['output'];
+  /** @deprecated Not populated. */
   category?: Maybe<Scalars['String']['output']>;
   clusterConfidence?: Maybe<Scalars['Float']['output']>;
-  content_categories?: Maybe<Array<Scalars['String']['output']>>;
-  content_category?: Maybe<Scalars['String']['output']>;
   /** What the item is, from its media type, link path, categories or title: video, audio, podcast, live or opinion. Null for an ordinary article. */
   content_kind?: Maybe<Scalars['String']['output']>;
-  country?: Maybe<Scalars['String']['output']>;
   createdAt: Scalars['DateTime']['output'];
   creator?: Maybe<Scalars['String']['output']>;
   description: Scalars['String']['output'];
@@ -410,14 +405,14 @@ export type NewsArticle = {
   description_en_internal_only?: Maybe<Scalars['String']['output']>;
   embedding_attempts?: Maybe<Scalars['Int']['output']>;
   embedding_status?: Maybe<Scalars['String']['output']>;
+  /** @deprecated Filled only when article enrichment runs. */
   entities?: Maybe<Array<Scalars['String']['output']>>;
+  /** @deprecated Filled only when article enrichment runs. */
   event_type?: Maybe<Scalars['String']['output']>;
   /** The article's cached fact check, or null when none exists. READ-ONLY: unlike the `factCheck` query it never creates one and never starts a job, so it is safe on every article open. Use the `factCheck` query to ASK for a check. */
   factCheck?: Maybe<FactCheck>;
   /** @deprecated v1-only link to the fetch state machine; unused by the v3 pipeline. */
   fetchPublicationId?: Maybe<Scalars['ID']['output']>;
-  genre?: Maybe<Scalars['String']['output']>;
-  geo_scope?: Maybe<Scalars['String']['output']>;
   geo_tags?: Maybe<Array<GeoTagDto>>;
   /** The image's credit as the feed gives it, normalised to "© Name". Null when the feed gives none. */
   image_credit?: Maybe<Scalars['String']['output']>;
@@ -428,13 +423,11 @@ export type NewsArticle = {
   pubDate: Scalars['DateTime']['output'];
   publicationSource?: Maybe<PublicationSource>;
   publicationSourceId: Scalars['ID']['output'];
-  significance?: Maybe<Scalars['Int']['output']>;
   source_uri: Scalars['String']['output'];
   title: Scalars['String']['output'];
   title_en?: Maybe<Scalars['String']['output']>;
   /** @deprecated Use title_en instead. Superseded by the v3 pipeline. */
   title_en_internal_only?: Maybe<Scalars['String']['output']>;
-  tone?: Maybe<Scalars['String']['output']>;
   /** Level-1 Google NLP content category path, such as /Finance, mapped from the feed item's categories. Null when no category maps. */
   topic_path?: Maybe<Scalars['String']['output']>;
   translation_attempts?: Maybe<Scalars['Int']['output']>;

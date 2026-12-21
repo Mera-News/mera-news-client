@@ -64,8 +64,8 @@ const GET_ARTICLE_BY_ID = gql`
   }
 `;
 
-// GET_ARTICLE_BY_ID with the card metadata and the enrichment fallbacks the detail page reads; a server or pod
-// without them rejects the whole request (see articleByIdMetaUnsupported).
+// GET_ARTICLE_BY_ID with the card metadata; a server or pod without it rejects the whole request
+// (see articleByIdMetaUnsupported).
 const GET_ARTICLE_BY_ID_BYLINED = gql`
   query GetArticleByIdBylined($id: ID!) {
     articleById(id: $id) {
@@ -86,8 +86,6 @@ const GET_ARTICLE_BY_ID_BYLINED = gql`
       topic_path
       content_kind
       image_credit
-      genre
-      content_categories
       geo_tags {
         city
         region

@@ -193,8 +193,6 @@ export function newsArticle(a: FixtureArticle, ctx: BuildContext): NewsArticle {
         topic_path: CARD_META.topic_path,
         content_kind: CARD_META.content_kind,
         image_credit: CARD_META.image_credit,
-        genre: null,
-        content_categories: null,
         source_uri: p.url,
         original_language_code: 'en',
         category: a.category,
