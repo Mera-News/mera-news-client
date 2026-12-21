@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { effectivePick, topicLabel, topicSlug, visibleTopics } from '@/lib/explore/topic-filter';
+import { chippableTopicPath, effectivePick, topicKeyLabel, topicLabel, topicSlug, visibleTopics } from '@/lib/explore/topic-filter';
 
 const tp = (id: string, path: string, label = id) => ({ id, path, label, level: 1 });
 
@@ -30,4 +30,27 @@ it('effectivePick keeps a pick only with a positive count', () => {
     expect(effectivePick('a', [{ topicId: 'a', count: 0 }])).toBeNull();
     expect(effectivePick('a', [])).toBeNull();
     expect(effectivePick(null, [{ topicId: 'a', count: 1 }])).toBeNull();
+});
+
+describe('topicKeyLabel: a topic label only from the app, never the server', () => {
+    const labels: Record<string, string> = {
+        'explore.topic.arts_entertainment': 'Arts & Entertainment',
+        'explore.topic.news': 'General news',
+        'explore.topic.finance': 'Finance',
+    };
+    const t = ((key: string) => labels[key] ?? key) as unknown as TFunction;
+
+    it('gives the app label for a chippable path, whatever its case', () => {
+        expect(topicKeyLabel(t, '/Arts & Entertainment')).toBe('Arts & Entertainment');
+        expect(topicKeyLabel(t, '/FINANCE')).toBe('Finance');
+    });
+
+    it('gives null for general news, a never-label path, an unknown key and no path', () => {
+        expect(topicKeyLabel(t, '/News')).toBeNull();
+        expect(topicKeyLabel(t, '/Reference')).toBeNull();
+        expect(topicKeyLabel(t, '/Odd Topic')).toBeNull();
+        expect(topicKeyLabel(t, null)).toBeNull();
+        expect(chippableTopicPath(null)).toBe(false);
+        expect(chippableTopicPath('/Science')).toBe(true);
+    });
 });

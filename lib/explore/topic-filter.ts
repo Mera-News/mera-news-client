@@ -25,6 +25,25 @@ export function topicLabel(
     return out && out !== key ? out : topic.label;
 }
 
+/** Never shown as a label on its own: not news topics, or plain news ("General news"). */
+export const NEVER_LABEL_TOPIC_PATHS: readonly string[] = [...EXCLUDED_TOPIC_PATHS, '/News'];
+
+/** Whether an article's stored topic path may be named to the reader. */
+export function chippableTopicPath(path: string | null | undefined): path is string {
+    if (!path) return false;
+    const slug = topicSlug(path);
+    return !NEVER_LABEL_TOPIC_PATHS.some((p) => topicSlug(p) === slug);
+}
+
+/** The app's own label for a stored topic path, or null: never the server's label. */
+export function topicKeyLabel(t: TFunction, path: string | null | undefined): string | null {
+    if (!chippableTopicPath(path)) return null;
+    const key = `explore.topic.${topicSlug(path)}`;
+    // Computed key: no literal to type.
+    const out = (t as unknown as (k: string, o: object) => string)(key, { defaultValue: '' });
+    return out && out !== key ? out : null;
+}
+
 export type TopicWithCount = { readonly topic: CanonicalTopic; readonly count: number };
 
 /** Topics worth offering on this page: not excluded, count above zero, biggest first. */
