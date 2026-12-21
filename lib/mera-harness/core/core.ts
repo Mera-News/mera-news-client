@@ -512,6 +512,8 @@ export interface RunAgentTurnParams {
    *  send and never written to the state. An older chip waiting is dropped, because
    *  a chip's `resolvedChoice` authorises what this message never asked for. */
   forcedSkill?: ForcedSkill;
+  /** The reader's Thinking choice: every skill leg thinks. The route leg never does (see its leg). */
+  thinking?: boolean;
 }
 
 /** The follow skill: the only one with the follow tools, and the one More options runs. */
@@ -1404,7 +1406,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       // OFF unless the loaded skill says `thinking: true`, and always off on the
       // route leg: measured, thinking on returned empty content on 8 of 10
       // route probes at 8-10s against 0.8-1.0s and a valid answer every time.
-      enableThinking: skillLoaded === null ? false : skillThinking(skillLoaded),
+      enableThinking: skillLoaded === null ? false : params.thinking === true || skillThinking(skillLoaded),
       // ONLY THE ROUTE LEG STREAMS. It is the acknowledgement and is never
       // replaced; every later leg's text used to stream into the same bubble
       // and was then swapped for the final reply, so the text the user was

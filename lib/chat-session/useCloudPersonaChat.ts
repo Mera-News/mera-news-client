@@ -58,6 +58,7 @@ import {
 import { normaliseTrackText } from './cards/track-options';
 import type { ProposalAction } from '../news-harness/core/types';
 import { MUTATING_CHAT_TOOLS, scriptedRowIds } from '@/lib/chat-session/engine';
+import { useChatModeStore } from '@/lib/stores/chat-mode-store';
 import { withAppQuestion, withScriptedQuestion } from '@/lib/mera-harness/core/core';
 import { selectHistoryWindow } from '../news-harness/persona-management/history-window';
 import { blockMeraAi, meraAiAllowed } from '../subscription/ai-access-gate';
@@ -279,6 +280,7 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
           state: agentStateRef.current,
           userMessage,
           forcedSkill,
+          thinking: useChatModeStore.getState().thinking,
           deps: withCombinedFactMemory(makeAgentDeps(
             userMessage,
             // The route leg's text is not shown while the turn runs.
@@ -470,7 +472,7 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
           stream: true,
           route: 'chat-single',
           maxTokens: CHAT_MAX_OUTPUT_TOKENS,
-          enableThinking: agentRef.current.chatThinking,
+          enableThinking: agentRef.current.chatThinking === true || useChatModeStore.getState().thinking,
           onPhase: (signal) => phaseSinkRef.current?.(signal),
           signal: stopRef.current.signal,
         });
@@ -1142,6 +1144,7 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
         userMessage: '',
         deps,
         mode: 'moreOptions',
+        thinking: useChatModeStore.getState().thinking,
         moreOptions: { shown: req.shown, room: req.room, ...(web ? { web } : {}) },
         fallbacks: {
           leak: i18nInstance().t('chat.replyLeakFallback'),

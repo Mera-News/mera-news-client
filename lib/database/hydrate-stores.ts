@@ -23,6 +23,7 @@ export function hydrateAllStores(): Promise<void> {
   const { useAppStateStore } = require('../stores/app-state-store');
   const { useForYouPrefsStore } = require('../stores/for-you-prefs-store');
   const { useBlurImagesStore } = require('../stores/blur-images-store');
+  const { useChatModeStore } = require('../stores/chat-mode-store');
   const { useRelatedSortStore } = require('../stores/related-sort-store');
   const { useTutorialsStore } = require('../stores/tutorials-store');
 
@@ -54,6 +55,7 @@ export function hydrateAllStores(): Promise<void> {
     require('./services/publisher-source-names').hydratePublisherSourceNames(),
     useForYouPrefsStore.getState().hydrate(),
     useBlurImagesStore.getState().hydrate(),
+    useChatModeStore.getState().hydrate(),
     useRelatedSortStore.getState().hydrate(),
     useTutorialsStore.getState().hydrate(),
     // The host's own state (its interface preferences, page orders, backup
