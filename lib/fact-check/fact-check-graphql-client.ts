@@ -113,8 +113,8 @@ const isArticleGone = (err: unknown) => graphQLErrorCodes(err).includes('NOT_FOU
 /** Set once a server rejects `recheckAvailableAt` (deployed before it): the
  *  session then reads with the legacy documents and offers no recheck call. */
 let recheckUnsupported = false;
-/** Set once a server rejects claim `sources` or citation `publisherUri`
- *  (deployed before them): the session then uses today's documents. */
+/** Set once a server rejects claim `sources` (deployed before it): the
+ *  session then uses today's documents. */
 let claimSourcesUnsupported = false;
 
 /** Test seam: forget what an earlier test learned about the server. */

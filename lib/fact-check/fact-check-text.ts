@@ -72,17 +72,15 @@ export function sourceDomain(uri: string): string {
     return uri.match(/^https?:\/\/(?:www\.)?([^/?#]+)/i)?.[1] ?? uri;
 }
 
-/** Where a source opens: the resolved publisher page, else the stored uri (a
- *  redirect wrapper on most rows). An insecure publisher link falls back to
- *  the uri, which is https. */
+/** Where a source opens: its uri as given (a redirect wrapper on most rows). */
 export function sourceHref(citation: FactCheckCitation): string {
-    return citation.publisherUri && isSecureUrl(citation.publisherUri) ? citation.publisherUri : citation.uri;
+    return citation.uri;
 }
 
 /** A source row's label: its title (usually the publisher's domain), else the
- *  host of the publisher link, else the host of the uri. */
+ *  host of the uri. */
 export function sourceLabel(citation: FactCheckCitation): string {
-    return citation.title?.trim() || sourceDomain(citation.publisherUri?.trim() || citation.uri);
+    return citation.title?.trim() || sourceDomain(citation.uri);
 }
 
 /** The claim's indices that point at a citation this row holds, in order, once each. */

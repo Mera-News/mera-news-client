@@ -86,18 +86,14 @@ it('labels a source by its domain, without www', () => {
 const REDIRECT = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc';
 
 describe('source labels and links', () => {
-  it('labels by title, else the publisher host, else the uri host', () => {
-    expect(sourceLabel({ uri: REDIRECT, title: 'bbc.com', publisherUri: 'https://www.nos.nl/x' })).toBe('bbc.com');
-    expect(sourceLabel({ uri: REDIRECT, title: '  ', publisherUri: 'https://www.nos.nl/x' })).toBe('nos.nl');
-    expect(sourceLabel({ uri: REDIRECT })).toBe('vertexaisearch.cloud.google.com');
+  it('labels by title, else the uri host', () => {
+    expect(sourceLabel({ uri: REDIRECT, title: 'bbc.com' })).toBe('bbc.com');
+    expect(sourceLabel({ uri: REDIRECT, title: '  ' })).toBe('vertexaisearch.cloud.google.com');
+    expect(sourceLabel({ uri: 'https://www.nos.nl/x' })).toBe('nos.nl');
   });
 
-  it('opens the publisher page when resolved, else the stored uri', () => {
-    expect(sourceHref({ uri: REDIRECT, publisherUri: 'https://www.nos.nl/x' })).toBe('https://www.nos.nl/x');
-    expect(sourceHref({ uri: REDIRECT, publisherUri: null })).toBe(REDIRECT);
-    expect(sourceHref({ uri: REDIRECT })).toBe(REDIRECT);
-    // An insecure publisher link would not open; the https redirect still does.
-    expect(sourceHref({ uri: REDIRECT, publisherUri: 'http://nos.nl/x' })).toBe(REDIRECT);
+  it('opens the uri as given', () => {
+    expect(sourceHref({ uri: REDIRECT, title: 'bbc.com' })).toBe(REDIRECT);
   });
 
   it('turns a claim\'s indices into its citations, dropping indices the row does not hold', () => {
@@ -152,10 +148,10 @@ describe('buildFactCheckShareMessage', () => {
     expect(message).not.toMatch(/\*\*|^#|^- /m);
   });
 
-  it('marks each claim with its numbered sources and numbers the list, publisher links first', () => {
+  it('marks each claim with its numbered sources and numbers the list', () => {
     const content = factCheckContent(payload({
       citations: [
-        { uri: REDIRECT, title: 'openthemagazine.com', publisherUri: 'https://openthemagazine.com/x' },
+        { uri: REDIRECT, title: 'openthemagazine.com' },
         { uri: 'http://insecure.example/y' },
         { uri: 'https://thefederal.com/z' },
       ],
@@ -165,7 +161,7 @@ describe('buildFactCheckShareMessage', () => {
         { claim: 'Nothing grounded this.', assessment: 'unverifiable', sources: [] },
       ],
     }));
-    expect(content.sources).toEqual(['https://openthemagazine.com/x', 'https://thefederal.com/z']);
+    expect(content.sources).toEqual([REDIRECT, 'https://thefederal.com/z']);
     expect(content.claims.map((c) => c.sources)).toEqual([[1, 2], [], []]);
     expect(shareableCitations(payload({
       citations: [{ uri: 'http://insecure.example/y' }, { uri: 'https://thefederal.com/z' }],
@@ -177,7 +173,7 @@ describe('buildFactCheckShareMessage', () => {
       '2. Leaders were detained. Unclear',
       '3. Nothing grounded this. Unclear',
     ].join('\n'));
-    expect(message).toContain('Sources\n[1] https://openthemagazine.com/x\n[2] https://thefederal.com/z');
+    expect(message).toContain(`Sources\n[1] ${REDIRECT}\n[2] https://thefederal.com/z`);
   });
 
   it('leaves out every empty section, so a check nobody published on still shares the rest', () => {
