@@ -218,9 +218,9 @@ describe('the loop owns the trip questions', () => {
     expect(h.state.turn.tripAsk?.stage).toBe('when');
   });
 
-  it('a trip is a stake: one written without is still held and asked when, never a follow card', async () => {
+  it('an undated trip is held and asked when, never a follow card', async () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] }, { follow: true });
-    const out = await h.turn("I'm travelling to Amsterdam", interestTurn([{ ...trip('Trip to Amsterdam'), has_stake: false }]));
+    const out = await h.turn("I'm travelling to Amsterdam", interestTurn([trip('Trip to Amsterdam')]));
     expect(out.reply).toBe('When are you going?');
     expect(h.tracked).toBe(0);
     expect(h.saved.flat()).toEqual([]);

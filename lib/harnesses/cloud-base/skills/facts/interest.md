@@ -47,10 +47,15 @@ stapling it here produces topics about a place they did not mention in this brea
 - Bad: "Plays chess in Hamburg".
 
 ## Tied to a fact already known
-When the interest touches a fact in Known Facts (their work, their home, their family), it is a
-stake: `has_stake` true, and the statement names that link. An architect into 3D printing is
-"Follows 3D printing in construction". A club from their home city is a stake too. An interest
-that touches no known fact keeps `has_stake` false.
+When the interest touches a fact in Known Facts (their work, their home, their family), the
+statement names that link. An architect into 3D printing is "Follows 3D printing in
+construction".
+
+## A news ask beside a fact
+A message that says something about them and also asks for news is separate facts, one per part.
+"I cycle to work, show cycling news and weather" is "Bikes to work" and "Wants to follow weather
+news". Leave out an ask the other fact already covers: cycling news comes with a cycling commute.
+Weather means weather news and warnings: Mera reads published news only.
 
 ## The attribute key is one of six
 There is no single interests key. Pick the one that matches, exactly as written:
@@ -73,7 +78,7 @@ Copy the key to the character. An invented key matches nothing and the fact stop
 own kind.
 
 ## A trip carries its dates
-A trip is a stake (`has_stake` true), and the feed stops treating the place as theirs once the trip
+A trip is their own, and the feed stops treating the place as theirs once the trip
 has ended, so the statement carries when it is, in their own terms.
 
 - Good: "Trip to Gothenburg for a book fair, 3 to 5 May", "Trip to Lyon next weekend".

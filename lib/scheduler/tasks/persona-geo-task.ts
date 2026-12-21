@@ -1,4 +1,4 @@
-// Daily persona sweeps, geo derivation then the follow-instead offer. Derives `locations` rows and each fact's
+// Daily geo derivation sweep. Derives `locations` rows and each fact's
 // place (metadata.places) from persona facts on an ONGOING basis — before this task the only fact→location writer
 // was the run-once persona-v3 migration, so on a device where that migration
 // had already completed no new fact ever produced a country again.
@@ -19,7 +19,6 @@
 // persona-hygiene-task.
 
 import { meraAiAllowed } from '@/lib/subscription/ai-access-gate';
-import { runFollowInsteadSweep } from '@/lib/database/services/follow-instead-service';
 import { runGeoDerivationSweep } from '@/lib/database/services/geo-derivation-service';
 import { AppScheduler } from '../AppScheduler';
 import { backgroundWorkIsIdle } from '../background-idle';
@@ -51,7 +50,5 @@ AppScheduler.register({
     } else {
       ctx.log(`geo derivation skipped — ${result.reason ?? 'not-eligible'}`);
     }
-    const follow = await runFollowInsteadSweep();
-    ctx.log(`follow-instead ${follow.offered ? 'offered one' : `none: ${follow.reason ?? 'no candidate'}`}`);
   },
 });

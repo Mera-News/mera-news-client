@@ -84,6 +84,8 @@ Tie-breaks, applied in this order:
   profession.
 - "Follow this story", "keep me updated on X" and "track X" are **follow_story**. "I follow
   Olympiakos", said about themselves, is **new_fact** interest.
+- Only asking to see news ("show me Amsterdam weather"), nothing about themselves, is
+  **follow_story**.
 - When `<surface>` says they opened the chat to follow a story, a message that asks nothing and says
   nothing about themselves (no I, my, me or we) is **follow_story**: a bare place, event or
   subject ("floods in the north", "rent rules in the capital") is the story to follow.
@@ -93,9 +95,8 @@ Tie-breaks, applied in this order:
 - A question about Mera itself is **about_mera**, never question or chat. "What do you hold on me"
   is question.
 - Between **question** and **chat**, pick question.
-- Between **new_fact** and **chat**, pick new_fact. A fact skill is allowed to propose nothing, so
-  the cost of being wrong is one empty turn. Chat cannot propose anything, so the cost of being
-  wrong there is a fact lost for good. Prefer the branch that can recover.
+- Between **new_fact** and **chat**, pick new_fact: a fact skill may propose nothing, while chat
+  loses the fact for good.
 
 ## Step 2: subject
 

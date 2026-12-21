@@ -76,7 +76,7 @@ it('a dated trip turn offers the departure from home beside the trip', async () 
   const script = [
     res({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
     res({ content: 'Here it is.', toolCalls: [tc('saveExtractedFacts', { extracted_user_information: [
-      { statement: 'Trip to China next month', has_stake: true, story_subject: 'China', questionnaire_attribute: 'planned_travel: upcoming trips' },
+      { statement: 'Trip to China next month', questionnaire_attribute: 'planned_travel: upcoming trips' },
     ] })] }),
     res({ content: 'Here it is.' }),
   ];

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { registerAgentArm, resetAgentArmsForTest } from '@/lib/mera-harness/core/arms';
 import { buildRouterPrompt } from '@/lib/mera-harness/core/router-prompt';
 import { loadSkill } from '@/lib/mera-harness/core/skill-loader';
-import { ACK_CAPABILITY_ROUTER_BODY, SETUP_ROUTER_BODY } from '@/lib/mera-harness/eval/onemera-arms';
+import { ACK_CAPABILITY_ROUTER_BODY, NEWS_ASK_ROUTER_BODY, SETUP_ROUTER_BODY } from '@/lib/mera-harness/eval/onemera-arms';
 
 afterEach(() => resetAgentArmsForTest());
 
@@ -13,9 +13,10 @@ const leg0 = (arm?: string): string =>
     .update(['CONFIG', 'ONBOARDING'].map((surface) => buildRouterPrompt({ surface: surface as 'CONFIG', languageName: 'English', arm })).join('\n'))
     .digest('hex');
 
-it('router.md is the profile setup body that was measured, byte for byte', () => {
-  expect(loadSkill('router')?.trim()).toBe(SETUP_ROUTER_BODY.trim());
-  expect(SETUP_ROUTER_BODY).not.toContain('can search the web');
+it('router.md is the news-ask body, byte for byte, and differs from the profile setup body before it', () => {
+  expect(loadSkill('router')?.trim()).toBe(NEWS_ASK_ROUTER_BODY.trim());
+  expect(NEWS_ASK_ROUTER_BODY).not.toBe(SETUP_ROUTER_BODY);
+  expect(NEWS_ASK_ROUTER_BODY).not.toContain('can search the web');
 });
 
 it('the ack-capability body, the next control, still builds a different leg-0 prompt', () => {

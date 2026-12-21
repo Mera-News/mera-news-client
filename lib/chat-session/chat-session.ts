@@ -288,11 +288,6 @@ export async function requestMoreOptions(
     }
 }
 
-/** The impact question on a follow card. Answers nothing: the row is the result. */
-export async function askImpactQuestion(question: string): Promise<void> {
-    await live?.engine.askImpact?.(question);
-}
-
 /** An onboarding line, with no model call. False when it did not land: a turn is
  *  running, no chat is attached, or the engine has none (on device). */
 export async function scriptedExchange(exchange: ScriptedExchange): Promise<boolean> {

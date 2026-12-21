@@ -5,7 +5,6 @@ import {
   createAgentState,
   FOLLOW_STORY_SKILL,
   runAgentTurn,
-  withImpactQuestion,
   withScriptedQuestion,
   type AgentPersona,
 } from '@/lib/mera-harness/core/core';
@@ -192,13 +191,5 @@ describe('withScriptedQuestion', () => {
     const later = harness([route('conversation/question'), res({ content: 'Fine.' })]);
     await runAgentTurn({ state, userMessage: 'no', deps: later.deps });
     expect(names(later.requests[0])).toContain('cancelProposal');
-  });
-
-  it('replaces a waiting impact question', () => {
-    const state = createAgentState(PERSONA);
-    withImpactQuestion(state.turn, 'How does this affect you?');
-    withScriptedQuestion(state.turn, PROFILE_LINE);
-    expect(state.turn.impactAsked).toBe(false);
-    expect(state.turn.lastSkill).toBeNull();
   });
 });
