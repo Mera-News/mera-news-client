@@ -161,6 +161,25 @@ describe('the present-tense figures', () => {
     expect(stats.keptNow).toEqual({ savedArticles: 2, followedStories: 3 });
   });
 
+  it('reads topic and kind from the saved row, else the Feed row, and skips a visit with neither', async () => {
+    await seedSuggestion({ _id: 'live-1', topic_path: '/Health', content_kind: 'opinion' } as never);
+    await saveStandaloneArticle(newsArticle('saved-1', { topic_path: '/Sports', content_kind: 'video' } as never));
+    await visit({ articleId: 'live-1' });
+    await visit({ articleId: 'saved-1' });
+    await visit({ articleId: 'gone-1' });
+
+    const stats = await loadReadingStats({ nowMs: NOW });
+
+    expect(stats.topics.rows).toEqual([
+      { topicPath: '/Health', articles: 1 },
+      { topicPath: '/Sports', articles: 1 },
+    ]);
+    expect(stats.topics.kinds).toEqual([
+      { kind: 'opinion', articles: 1 },
+      { kind: 'video', articles: 1 },
+    ]);
+  });
+
   it('takes the first emission without waiting for a second', async () => {
     // A WatermelonDB observable never completes, so anything that waits for completion hangs
     // here rather than failing.

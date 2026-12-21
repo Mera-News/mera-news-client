@@ -4,7 +4,10 @@ import {
   countryRows,
   filterVisits,
   freshnessBands,
+  kindRows,
   languageRows,
+  topicRows,
+  type ArticleMeta,
 } from '@/lib/stats/activity';
 
 const HOUR = 3_600_000;
@@ -95,5 +98,36 @@ describe('buildActivityShareText', () => {
     expect(buildActivityShareText('History', ['A: 2 visits', 'B: 1 visit'], 'Shared via x', 'Counted on my phone.')).toBe(
       'History\n\nA: 2 visits\nB: 1 visit\n\nShared via x\n\nCounted on my phone.',
     );
+  });
+});
+
+describe('topicRows and kindRows', () => {
+  const meta = new Map<string, ArticleMeta>([
+    ['h1', { topicPath: '/Health', kind: 'opinion' }],
+    ['h2', { topicPath: '/health', kind: 'Opinion' }],
+    ['s1', { topicPath: '/Sports', kind: 'video' }],
+    ['n1', { topicPath: '/News', kind: 'news' }],
+    ['r1', { topicPath: '/Reference', kind: 'live' }],
+    ['e1', { topicPath: null, kind: null }],
+  ]);
+  const visits = ['h1', 'h2', 's1', 'n1', 'r1', 'e1', 'gone'].map((articleId) => visit({ articleId }));
+
+  it('counts articles, never re-opens, and groups a topic however its path is written', () => {
+    expect(topicRows(visits, meta)).toEqual([
+      { topicPath: '/Health', articles: 2 },
+      { topicPath: '/Sports', articles: 1 },
+    ]);
+  });
+
+  it('names only the kinds a card names, and never live', () => {
+    expect(kindRows(visits, meta)).toEqual([
+      { kind: 'opinion', articles: 2 },
+      { kind: 'video', articles: 1 },
+    ]);
+  });
+
+  it('leaves out a visit with no stored row', () => {
+    expect(topicRows([visit({ articleId: 'gone' }), visit({ articleId: null })], meta)).toEqual([]);
+    expect(kindRows([visit({ articleId: 'gone' })], meta)).toEqual([]);
   });
 });

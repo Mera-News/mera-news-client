@@ -51,6 +51,10 @@
 
 import type { VisitedArticle } from '@/lib/database/services/publication-visit-service';
 import { computePublishToReadStats, type PublishToReadStats } from '@/lib/reading-history-export';
+import { kindRows, topicRows, type ArticleMeta, type KindRow, type TopicRow } from './activity';
+
+/** Tagged articles the Topics card needs before it shows, when no kind is counted. */
+export const MIN_TAGGED = 5;
 
 /** Mirrors `DEFAULT_WINDOW_MS` in publication-visit-service.ts. The visits query
  *  already enforces it; this module applies it again rather than trusting it. */
@@ -186,6 +190,9 @@ export interface ReadingStats {
   /** Sorted by visitCount desc, then name asc for a stable tie-break. Only
    *  rendered when the naming opt-in is on. */
   topPublications: TopPublication[];
+  /** Topics and kinds of the articles opened, counted only where the article's
+   *  row is still on the phone (saved, or in the 48h Feed pool). */
+  topics: { rows: TopicRow[]; kinds: KindRow[] };
   /** NOT windowed. See `KeptNow` for why, before rendering it under a heading
    *  that mentions 30 days. */
   keptNow: KeptNow;
@@ -207,6 +214,8 @@ export interface ComputeReadingStatsInput {
    * wrong number.
    */
   keptNow?: Partial<KeptNow>;
+  /** Topic and kind per article id, from the stored rows. Absent: no Topics card. */
+  articleMeta?: ReadonlyMap<string, ArticleMeta>;
 }
 
 const DEFAULT_TOP_PUBLICATION_LIMIT = 3;
@@ -232,6 +241,7 @@ export function computeReadingStats({
   nowMs,
   topPublicationLimit = DEFAULT_TOP_PUBLICATION_LIMIT,
   keptNow,
+  articleMeta = new Map(),
 }: ComputeReadingStatsInput): ReadingStats {
   const cutoff = nowMs - WINDOW_MS;
 
@@ -321,6 +331,7 @@ export function computeReadingStats({
     openedAtSourceCount: windowedVisits.length,
     publishToRead,
     topPublications,
+    topics: { rows: topicRows(windowedVisits, articleMeta), kinds: kindRows(windowedVisits, articleMeta) },
     keptNow: {
       savedArticles: nonNegative(keptNow?.savedArticles),
       followedStories: nonNegative(keptNow?.followedStories),
@@ -349,6 +360,7 @@ export function emptyReadingStats(): ReadingStats {
     openedAtSourceCount: 0,
     publishToRead: { averageHours: null, medianHours: null, sampledArticles: 0, totalArticles: 0 },
     topPublications: [],
+    topics: { rows: [], kinds: [] },
     keptNow: { savedArticles: 0, followedStories: 0 },
   };
 }
@@ -367,11 +379,11 @@ export function roundedMedianHours(stats: PublishToReadStats): number | null {
 // --- per-card availability -------------------------------------------------
 
 /**
- * The seven Stats cards (FinalLibrary #9, #11): one figure each, in page
- * order. Six are last-30-days; `now` is present tense and states its own
+ * The eight Stats cards (FinalLibrary #9, #11): one figure each, in page
+ * order. Seven are last-30-days; `now` is present tense and states its own
  * window (two windows never share a heading).
  */
-export const STATS_CARD_IDS = ['publications', 'languages', 'days', 'opened', 'fresh', 'now', 'top'] as const;
+export const STATS_CARD_IDS = ['publications', 'languages', 'topics', 'days', 'opened', 'fresh', 'now', 'top'] as const;
 export type StatsCardId = (typeof STATS_CARD_IDS)[number];
 
 /**
@@ -386,6 +398,11 @@ export function cardHasData(stats: ReadingStats, card: StatsCardId): boolean {
       return stats.publicationCount > 0;
     case 'languages':
       return stats.languageCount > 0;
+    case 'topics':
+      return (
+        stats.topics.kinds.length > 0 ||
+        stats.topics.rows.reduce((sum, r) => sum + r.articles, 0) >= MIN_TAGGED
+      );
     case 'days':
       // Days actually READ, not the calendar: the grid is always 30 cells.
       return stats.daysReadCount > 0;

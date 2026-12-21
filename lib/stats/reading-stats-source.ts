@@ -42,6 +42,10 @@
 // The app keeps no running tally of its own work because nothing in the product
 // needs one to function. Do not add one.
 
+import { Q } from '@nozbe/watermelondb';
+import database from '@/lib/database';
+import type ArticleSuggestionModel from '@/lib/database/models/ArticleSuggestion';
+import type SavedArticleSuggestionModel from '@/lib/database/models/SavedArticleSuggestion';
 import { getAllVisitedArticles } from '@/lib/database/services/publication-visit-service';
 import { loadSavedItems } from '@/lib/database/services/saved-article-suggestion-service';
 import { observeActive as observeActiveTrackedStories } from '@/lib/database/services/tracked-story-service';
@@ -52,6 +56,28 @@ import {
   emptyReadingStats,
   type ReadingStats,
 } from './reading-stats';
+import type { ArticleMeta } from './activity';
+
+/**
+ * Topic and kind for each visited article, from the rows the product already
+ * keeps: a saved row first (kept while saved), else the Feed's own row (48h).
+ * A visit whose rows are gone has no entry.
+ */
+async function loadArticleMeta(articleIds: string[]): Promise<Map<string, ArticleMeta>> {
+  const meta = new Map<string, ArticleMeta>();
+  if (articleIds.length === 0) return meta;
+  const [live, saved] = await Promise.all([
+    database.get<ArticleSuggestionModel>('article_suggestions').query(Q.where('article_id', Q.oneOf(articleIds))).fetch(),
+    database
+      .get<SavedArticleSuggestionModel>('saved_article_suggestions')
+      .query(Q.where('article_id', Q.oneOf(articleIds)))
+      .fetch(),
+  ]);
+  for (const r of [...live, ...saved]) {
+    if (r.topicPath || r.kind) meta.set(r.articleId, { topicPath: r.topicPath ?? null, kind: r.kind ?? null });
+  }
+  return meta;
+}
 
 export interface LoadReadingStatsOptions {
   /** Injectable for tests and for keeping one card render consistent with
@@ -84,9 +110,14 @@ export async function loadReadingStats(
       firstValueFrom(observeActiveTrackedStories()),
     ]);
 
+    const articleMeta = await loadArticleMeta([
+      ...new Set(visits.map((v) => v.articleId).filter((id): id is string => !!id)),
+    ]);
+
     return computeReadingStats({
       visits,
       nowMs,
+      articleMeta,
       keptNow: {
         savedArticles: savedItems.length,
         followedStories: trackedStories.length,

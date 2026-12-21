@@ -446,6 +446,7 @@ describe('cardHasData', () => {
       publishToRead: { averageHours: 3, medianHours: 3, sampledArticles: 2, totalArticles: 2 },
     });
     expect(availableCards(stats)).toEqual(['publications', 'languages', 'days', 'opened', 'fresh', 'now', 'top']);
+    expect(STATS_CARD_IDS).toEqual(['publications', 'languages', 'topics', 'days', 'opened', 'fresh', 'now', 'top']);
   });
 
   it('offers Days you read only when a day was actually READ', () => {
@@ -464,7 +465,7 @@ describe('cardHasData', () => {
     for (const id of STATS_CARD_IDS) {
       expect(typeof cardHasData(emptyReadingStats(), id)).toBe('boolean');
     }
-    expect(STATS_CARD_IDS).toHaveLength(7);
+    expect(STATS_CARD_IDS).toHaveLength(8);
   });
 });
 
@@ -587,5 +588,33 @@ describe('peakDayCount', () => {
       { dateKey: '2026-09-02', count: 11, weekday: 2 },
     ])).toBe(11);
     expect(peakDayCount([])).toBe(0);
+  });
+});
+
+describe('the topics card', () => {
+  const tagged = (n: number) => {
+    const meta = new Map(Array.from({ length: n }, (_, i) => [`t${i}`, { topicPath: '/Health', kind: null }] as const));
+    const visits = Array.from({ length: n }, (_, i) => visit({ articleId: `t${i}`, visitCount: 3 }));
+    return computeReadingStats({ visits, nowMs: NOW, articleMeta: meta });
+  };
+
+  it('shows from five tagged articles', () => {
+    expect(cardHasData(tagged(4), 'topics')).toBe(false);
+    expect(cardHasData(tagged(5), 'topics')).toBe(true);
+    expect(tagged(5).topics.rows).toEqual([{ topicPath: '/Health', articles: 5 }]);
+  });
+
+  it('shows for any kind counted', () => {
+    const stats = computeReadingStats({
+      visits: [visit({ articleId: 'k' })],
+      nowMs: NOW,
+      articleMeta: new Map([['k', { topicPath: null, kind: 'podcast' }]]),
+    });
+    expect(cardHasData(stats, 'topics')).toBe(true);
+  });
+
+  it('is empty with no stored rows', () => {
+    expect(computeReadingStats({ visits: [visit()], nowMs: NOW }).topics).toEqual({ rows: [], kinds: [] });
+    expect(emptyReadingStats().topics).toEqual({ rows: [], kinds: [] });
   });
 });

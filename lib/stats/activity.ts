@@ -8,6 +8,8 @@
 
 import { normPublicationName } from '@/lib/algorithms/geo-language-priority';
 import type { VisitedArticle } from '@/lib/database/services/publication-visit-service';
+import { chippableTopicPath, topicSlug } from '@/lib/explore/topic-filter';
+import { kindToShow, type ShownKind } from '@/lib/feed-ordering/card-kind';
 
 import { localDateKey } from './reading-stats';
 
@@ -58,6 +60,61 @@ export function languageRows(visits: readonly VisitedArticle[]): LanguageRow[] {
   return [...by.entries()]
     .map(([languageCode, articles]) => ({ languageCode, articles, share: total > 0 ? articles / total : 0 }))
     .sort((a, b) => b.articles - a.articles || a.languageCode.localeCompare(b.languageCode));
+}
+
+/** What a visited article's stored row (saved, else still in the Feed) says about it. */
+export interface ArticleMeta {
+  readonly topicPath: string | null;
+  readonly kind: string | null;
+}
+
+/** One topic on the Topics card. */
+export interface TopicRow {
+  topicPath: string;
+  articles: number;
+}
+
+/** One kind on the Topics card. */
+export interface KindRow {
+  kind: ShownKind;
+  articles: number;
+}
+
+function countBy<K>(
+  visits: readonly VisitedArticle[],
+  meta: ReadonlyMap<string, ArticleMeta>,
+  keyOf: (m: ArticleMeta) => K | null,
+): Map<K, number> {
+  const by = new Map<K, number>();
+  for (const v of visits) {
+    const m = v.articleId ? meta.get(v.articleId) : undefined;
+    const key = m ? keyOf(m) : null;
+    if (key !== null) by.set(key, (by.get(key) ?? 0) + 1);
+  }
+  return by;
+}
+
+/** Topics the reader opened articles in, most first. A visit with no stored
+ *  row, or a topic a card never names, counts nowhere. */
+export function topicRows(visits: readonly VisitedArticle[], meta: ReadonlyMap<string, ArticleMeta>): TopicRow[] {
+  const paths = new Map<string, string>();
+  const by = countBy(visits, meta, (m) => {
+    if (!chippableTopicPath(m.topicPath)) return null;
+    const slug = topicSlug(m.topicPath);
+    if (!paths.has(slug)) paths.set(slug, m.topicPath);
+    return slug;
+  });
+  return [...by.entries()]
+    .map(([slug, articles]) => ({ topicPath: paths.get(slug)!, articles }))
+    .sort((a, b) => b.articles - a.articles || a.topicPath.localeCompare(b.topicPath));
+}
+
+/** Kinds a card names, most first. Live never counts: it is only live for a day. */
+export function kindRows(visits: readonly VisitedArticle[], meta: ReadonlyMap<string, ArticleMeta>): KindRow[] {
+  const by = countBy(visits, meta, (m) => kindToShow(m.kind, null, 0));
+  return [...by.entries()]
+    .map(([kind, articles]) => ({ kind, articles }))
+    .sort((a, b) => b.articles - a.articles || a.kind.localeCompare(b.kind));
 }
 
 /** The reading log's filters. `day` is a local `YYYY-MM-DD` (`DayRead.dateKey`). */
