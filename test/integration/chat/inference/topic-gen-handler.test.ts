@@ -16,6 +16,7 @@ import { completeTopicGeneration } from '@/lib/database/services/topic-generatio
 import { generateMoreTopicsForFact } from '@/lib/database/services/topic-planning-service';
 import { createTopics, getByFact } from '@/lib/database/services/topic-service';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
+import { upsertLocation } from '@/lib/database/services/location-service';
 import { startTopicGeneration } from '@/lib/chat-tools/tool-handlers';
 import { handleTopicGenJob } from '@/lib/inference/handlers/topic-gen-handler';
 import { __setJobHandlerForTests, inferenceQueue } from '@/lib/inference/InferenceQueue';
@@ -51,8 +52,52 @@ const run = (payload: Parameters<typeof handleTopicGenJob>[0]) => driveDone(hand
 // Sorted: rows minted in one write share a created_at, so the read order is not a fact.
 const texts = async (factId: string) => (await getByFact(factId)).map((t) => t.text).sort();
 
+describe('cloud: the reader\'s home', () => {
+  const COMMUTE = 'Cycles to work';
+  const homeRow = () => upsertLocation({ countryCode: 'BE', role: 'home', provenance: 'user' });
+  const userMessage = () => gatewayCalls('chat')[0].messages[1].content;
+
+  it('sends a Home line from the residence statement, with the onboarding country when it names none', async () => {
+    await homeRow();
+    await pendingFact('Lives in Sint-Amandsberg, Ghent', HOME);
+    const commute = await pendingFact(COMMUTE);
+    reply('["Ghent cycle lanes"]');
+    await run({ factId: commute.id, factStatement: COMMUTE, useCloud: true });
+    expect(userMessage()).toContain('Home: Sint-Amandsberg, Ghent, Belgium');
+  });
+
+  it('adds no country to a statement that names one', async () => {
+    await homeRow();
+    await pendingFact('Lives in Porto, Portugal', HOME);
+    const commute = await pendingFact(COMMUTE);
+    reply('["Porto cycle lanes"]');
+    await run({ factId: commute.id, factStatement: COMMUTE, useCloud: true });
+    expect(userMessage()).toContain('Home: Porto, Portugal\n');
+  });
+
+  it('never sends one for the residence fact itself, nor with no residence fact', async () => {
+    await homeRow();
+    const home = await pendingFact('Lives in Sint-Amandsberg, Ghent', HOME);
+    reply('["Ghent news"]');
+    await run({ factId: home.id, factStatement: home.statement, useCloud: true });
+    expect(userMessage()).not.toContain('Home:');
+  });
+
+  it('reads the home at run time and stamps the line it used on the fact', async () => {
+    await homeRow();
+    const old = await pendingFact('Lives in Sint-Amandsberg, Ghent', HOME);
+    const commute = await pendingFact(COMMUTE);
+    await deleteFact(old.id);
+    await pendingFact('Lives in Ledeberg, Ghent', HOME);
+    reply('["Ghent cycle lanes"]');
+    await run({ factId: commute.id, factStatement: COMMUTE, useCloud: true });
+    expect(userMessage()).toContain('Home: Ledeberg, Ghent, Belgium');
+    expect((await getFacts()).find((f) => f.id === commute.id)?.metadata?.topic_home).toEqual(['Ledeberg, Ghent, Belgium']);
+  });
+});
+
 describe('cloud: the skill core, isolated', () => {
-  it('makes ONE terminal call for THIS fact only: the small model, 600 tokens, no other fact, no location line', async () => {
+  it('makes ONE terminal call for THIS fact only: the small model, 600 tokens, no other fact, only the Home line', async () => {
     await pendingFact('Lives in Alkmaar, North Holland, Netherlands, EU', HOME);
     const nurse = await pendingFact(JOB, 'profession: job role and industry');
     await pendingFact('From India', 'background: country of origin');
@@ -69,7 +114,8 @@ describe('cloud: the skill core, isolated', () => {
     expect(TOPIC_CALL_MAX_TOKENS).toBe(600);
     const [, user] = gatewayCalls('chat')[0].messages;
     expect(user.content).toContain('paediatric nurse');
-    expect(user.content).not.toMatch(/Alkmaar|India|Other user facts|User location/);
+    expect(user.content).toContain('Home: Alkmaar, North Holland, Netherlands, EU');
+    expect(user.content).not.toMatch(/India|Other user facts|User location/);
   });
 
   it('reads the fact places at RUN time and sends them as a Place line', async () => {

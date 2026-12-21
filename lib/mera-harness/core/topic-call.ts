@@ -6,10 +6,11 @@
 // in the user message. The model returns a list and the job ends.
 //
 // ISOLATED (owner design, which revises the earlier "one call, no halves"
-// rule): the call sees THIS FACT ONLY, never other facts and never a location
-// line. Topics that exist because two facts sit side by side come from the
-// deferred combination pass (lib/inference/handlers/topic-combo-handler.ts),
-// cloud only.
+// rule): the call sees THIS FACT ONLY, never another fact's subject. The one
+// exception is a Home line, where the reader lives, so the guideline can place
+// a fact that plays out at home; it is never sent for the residence fact itself.
+// Topics that exist because two facts sit side by side come from the deferred
+// combination pass (lib/inference/handlers/topic-combo-handler.ts), cloud only.
 
 import { loadSkill as defaultLoadSkill } from './skill-loader';
 import { escapeUntrusted } from './state-line';
@@ -49,6 +50,9 @@ export interface TopicCallFact {
   /** The fact's places as NAMES ("Bhopal, Madhya Pradesh, India"), never codes.
    *  Read at RUN time by the caller, never stored in a job payload. */
   places?: string;
+  /** Where the reader lives ("Nieuw-West, Amsterdam, Netherlands"), from the residence fact's
+   *  statement at RUN time. Absent for the residence fact itself. */
+  home?: string;
 }
 
 export interface GenerateTopicsParams {
@@ -164,6 +168,7 @@ export function buildTopicUserMessage(p: GenerateTopicsParams): string {
     lines.push(`Attribute: ${escapeUntrusted(p.fact.questionnaireAttribute, 120)}`);
   }
   if (p.fact.places) lines.push(`Place: ${escapeUntrusted(p.fact.places, 200)}`);
+  if (p.fact.home) lines.push(`Home: ${escapeUntrusted(p.fact.home, 200)}`);
   // A DEDUPE LIST, NOT CONTEXT (measured): the model read the list as
   // facts about the person, and a school fact whose list held "Poland news"
   // came back with six Poland school topics. So this fact's own topics are

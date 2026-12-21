@@ -35,8 +35,8 @@ a place joins only as a flavour of it.
    workforce, licensing and drug approvals; for a legal role it is rulings and regulation. Name the
    field's live subjects, never the field itself.
 2. **National flavour.** The same field inside the country the fact itself names ("nurse in
-   Dublin" gives Ireland). A fact naming no place skips this band and the next entirely: never
-   guess a country.
+   Dublin" gives Ireland). A fact naming no place uses the `Home:` country only when the work happens
+   there; otherwise it skips this band and the next entirely: never guess a country.
 3. **Bloc flavour.** The same field at that country's bloc, where the bloc genuinely legislates for
    it.
 

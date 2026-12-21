@@ -160,7 +160,7 @@ function countryFromName(name: string): string | null {
   return code ? code.toUpperCase() : null;
 }
 
-function countryName(alpha2: string): string {
+export function countryName(alpha2: string): string {
   const a3 = countries.alpha2ToAlpha3(alpha2);
   return a3 ? getCountryName(a3) : alpha2;
 }
@@ -334,6 +334,37 @@ export function countriesNamedIn(text: string): string[] {
     }
   }
   return [...out];
+}
+
+// ── The reader's home, for topic generation ─────────────────────────────────
+
+const MAX_HOME_CHARS = 200;
+
+export interface HomeLineFact {
+  id: string;
+  statement: string;
+  createdAt?: string;
+  /** The fact is where the reader lives (its stored topic skill, its attribute or its wording). */
+  isResidence: boolean;
+}
+
+/**
+ * Where the reader lives, from the residence facts' own STATEMENTS (never their places, which hold
+ * countries only): "Nieuw-West, Amsterdam, Netherlands". The onboarding country is added to a
+ * statement that names no country. Newest first; null for a residence fact itself, or with none.
+ */
+export function homeLineFor(factId: string, facts: readonly HomeLineFact[], homeCountry: string | null): string | null {
+  if (facts.find((f) => f.id === factId)?.isResidence) return null;
+  const lines = facts
+    .filter((f) => f.isResidence)
+    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+    .map((f) => {
+      const place = f.statement.trim().replace(/^lives?\s+in\s+/i, '').replace(/[.\s]+$/, '');
+      return homeCountry && countriesNamedIn(place).length === 0 ? `${place}, ${countryName(homeCountry)}` : place;
+    })
+    .filter(Boolean);
+  if (lines.length === 0) return null;
+  return [...new Set(lines)].join('; ').slice(0, MAX_HOME_CHARS);
 }
 
 /** Blocs a text names ("European Union", "EU", "Asian"). Never 'UK': that is a country. */

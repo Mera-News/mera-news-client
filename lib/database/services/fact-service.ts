@@ -15,6 +15,7 @@ import {
   RESIDENCE_ROLES,
   factPlaces,
   factPlacesBy,
+  homeLineFor,
   normalizePlaces,
   placesCoverageKey,
   placesSourceHash,
@@ -763,6 +764,35 @@ async function patchMetadataLocal(factId: string, patch: LooseMetadata): Promise
 }
 
 export const patchMetadata = command('patchMetadata', patchMetadataLocal);
+
+/** Fact metadata key: the Home line its topics were last made with, `[line]` (empty for none). */
+export const FACT_TOPIC_HOME = 'topic_home';
+
+/** Whether a fact is where the reader lives: its stored skill, its attribute or its wording. */
+export function isResidenceFact(fact: Pick<Fact, 'statement' | 'metadata' | 'questionnaireAttribute'>): boolean {
+  return topicSkillFor(fact) === 'topics/residence' || /^\s*lives?\s+in\b/i.test(fact.statement);
+}
+
+/** The Home line for one fact's topic call, read now: residence statements, onboarding country. */
+export async function readHomeLine(factId: string, facts?: Fact[]): Promise<string | null> {
+  const all = facts ?? (await getFacts());
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { getAll } = require('./location-service') as typeof import('./location-service');
+  const rows = await getAll();
+  // The country step's row first, else any home place (onboarding-data's homeCountryOf, which loads React).
+  const home = rows.find((l) => l.role === 'home' && !l.city && l.provenance === 'user') ?? rows.find((l) => l.role === 'home');
+  const homeCountry = home ? home.countryCode.toUpperCase() : null;
+  return homeLineFor(
+    factId,
+    all.map((f) => ({ id: f.id, statement: f.statement, createdAt: f.createdAt, isResidence: isResidenceFact(f) })),
+    homeCountry,
+  );
+}
+
+/** Stamps the Home line a fact's topics were made with. */
+export async function stampTopicHome(factId: string, line: string | null): Promise<void> {
+  await patchMetadataLocal(factId, { [FACT_TOPIC_HOME]: [line ?? ''] });
+}
 
 async function residenceReaderPlaces() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
