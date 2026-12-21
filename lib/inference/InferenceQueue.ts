@@ -29,6 +29,7 @@ import { handlePersonaSummaryJob } from './handlers/persona-summary-handler';
 import { handleStoryHeadlineJob } from './handlers/story-headline-handler';
 import { handleTrackedStoryMigrateJob } from './handlers/tracked-story-migrate-handler';
 import { handleTopicComboJob } from './handlers/topic-combo-handler';
+import { handleFactLinkJob } from './handlers/fact-link-handler';
 import { resetContext } from '../platform/on-device-model';
 import { useMeraProtocolStore } from '../stores/mera-protocol-store';
 import { ProcessingMode } from '../generated/graphql-types';
@@ -67,6 +68,7 @@ const JOB_HANDLERS: Record<InferenceJobType, JobHandler> = {
   story_headline: adaptHandler(handleStoryHeadlineJob),
   tracked_story_migrate: adaptHandler(handleTrackedStoryMigrateJob),
   topic_combo: adaptHandler(handleTopicComboJob),
+  fact_link: adaptHandler(handleFactLinkJob),
 };
 
 const REAL_HANDLERS = { ...JOB_HANDLERS };
@@ -85,13 +87,13 @@ export function __setJobHandlerForTests(
  * closes, often exactly when the phone goes offline; a first topic run lost to
  * a brief 503 or a dropped link would leave the reader's Feed without topics.
  */
-const DEFERRABLE_TYPES: ReadonlySet<InferenceJobType> = new Set<InferenceJobType>(['topic_combo', 'topic_gen']);
+const DEFERRABLE_TYPES: ReadonlySet<InferenceJobType> = new Set<InferenceJobType>(['topic_combo', 'topic_gen', 'fact_link']);
 
 /** Types `onDrain` does not wait for. A combination pass can sit deferred for
  *  as long as the device is offline, and a fact's "generating more" spinner
  *  must not wait on it. */
 /** Types that wait while Mera AI access is off. */
-const AI_ONLY_TYPES: readonly InferenceJobType[] = ['topic_gen', 'topic_combo'];
+const AI_ONLY_TYPES: readonly InferenceJobType[] = ['topic_gen', 'topic_combo', 'fact_link'];
 
 const DRAIN_IGNORES: InferenceJobType[] = ['topic_combo'];
 

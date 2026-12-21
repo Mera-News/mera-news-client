@@ -23,6 +23,8 @@ const DEFAULT_PRIORITY: Record<InferenceJobType, number> = {
   // One fact of the deferred combination pass. Behind topic_gen (10) so the
   // isolated topics a chat just saved drain first, ahead of the niceties.
   topic_combo: 15,
+  // Ahead of topic_gen: a fresh fact's topic call reads the links this job writes.
+  fact_link: 5,
 };
 
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -36,7 +38,7 @@ export async function enqueueJob(
   opts?: { priority?: number; maxAttempts?: number },
 ): Promise<string> {
   // Without Mera AI access no topic job is made. '' is the no-job id.
-  if (jobType === 'topic_gen' && !meraAiAllowed()) return '';
+  if ((jobType === 'topic_gen' || jobType === 'fact_link') && !meraAiAllowed()) return '';
   let createdId = '';
   await database.write(async () => {
     const record = await jobsCollection.create((job) => {

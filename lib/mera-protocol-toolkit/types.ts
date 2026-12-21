@@ -24,6 +24,8 @@ export type Fact = {
    */
   topicsStatus?: 'pending' | 'done' | 'error' | null;
   topicsUpdatedAt?: string | null; // ISO timestamp
+  /** Ids of the facts this one is read with; absent when none. Ids may dangle: read them at call time. */
+  supportingFactIds?: string[];
   createdAt: string; // ISO timestamp
   updatedAt: string; // ISO timestamp
 };

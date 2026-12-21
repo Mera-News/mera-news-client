@@ -21,6 +21,7 @@ import { runGeoDerivationSweep } from '../database/services/geo-derivation-servi
 import { useFloatingChatStore } from '../stores/floating-chat-store';
 import logger from '../logger';
 import { triggerTopicGeneration } from './tool-handlers';
+import { queueFactLinks } from '../inference/handlers/fact-link-handler';
 import { command } from '../sync/command';
 
 export interface FactChoiceCommit {
@@ -147,6 +148,10 @@ async function commitFactChoicesLocal(
   useFloatingChatStore.getState().notifyFactMutation();
 
   if (freshEntries.length > 0) {
+    // Queued first: the queue runs a fact's link job before its topic job, which reads the links.
+    await queueFactLinks(freshEntries.map((e) => e.id)).catch((err: unknown) =>
+      logger.warn('[fact-commit] Fact link queue failed', { error: String(err) }),
+    );
     triggerTopicGeneration(freshEntries);
     // Derive countries now instead of waiting up to 24h for the `persona-geo`
     // task. `force` bypasses ONLY the cooldown, never the fact-fingerprint, so

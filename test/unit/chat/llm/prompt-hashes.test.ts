@@ -48,6 +48,7 @@ import { buildStoryHeadlinePrompt, buildStoryLabelEnglishPrompt } from '@/lib/ne
 import type { KevMessage, KevPorts } from '@/lib/news-harness/on-device/kev';
 import { buildOnboardingPrompt, type OnboardingPromptInput } from '@/lib/onboarding-ai/prompts';
 import { buildTranslatePrompt, buildTranslateRetryPrompt } from '@/lib/llm/translate-prompt';
+import { buildFactLinkUserMessage, factLinkSystemPrompt } from '@/lib/mera-harness/core/fact-link-call';
 
 const SNAPSHOT = path.join(__dirname, 'prompt-hashes.json');
 const NONCE = 'f1x3dn0nce';
@@ -277,6 +278,8 @@ function cloudProducers(): Record<string, Producer> {
   p['translate:page/en-hi'] = () => buildTranslatePrompt(['Good morning'], 'en', 'hi');
   p['translate:page-retry/nl-en'] = () =>
     buildTranslateRetryPrompt(['Eerder deze zaterdag', 'dertien mensen in Pernis', ', kilometers verderop.'], [0, 2], 'nl', 'en');
+  p['factLink:system'] = () => factLinkSystemPrompt();
+  p['factLink:user'] = () => buildFactLinkUserMessage('Parents live in Bhopal', ['From India', 'Lives in Nieuw-West, <b>Amsterdam</b>']);
   return p;
 }
 

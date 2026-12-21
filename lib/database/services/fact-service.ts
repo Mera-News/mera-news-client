@@ -39,9 +39,68 @@ function toFact(record: FactModel): Fact {
     questionnaireAttribute: record.questionnaireAttribute ?? undefined,
     topicsStatus: record.topicsStatus ?? null,
     topicsUpdatedAt: record.topicsUpdatedAt?.toISOString() ?? null,
+    ...(record.supportingFactIds.length > 0 ? { supportingFactIds: record.supportingFactIds } : {}),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
+}
+
+// --- Fact links ---
+
+/** The statements of the facts `fact` is read with, from `byId`; an id with no fact is skipped. */
+export function readWithFrom(
+  fact: Pick<Fact, 'supportingFactIds'>,
+  byId: ReadonlyMap<string, Pick<Fact, 'statement'>>,
+): string[] {
+  return (fact.supportingFactIds ?? []).flatMap((id) => {
+    const linked = byId.get(id);
+    return linked ? [linked.statement] : [];
+  });
+}
+
+/** The statements of the facts `fact` is read with, read now. */
+export async function readWithStatements(fact: Pick<Fact, 'supportingFactIds'>): Promise<string[]> {
+  const ids = fact.supportingFactIds ?? [];
+  if (ids.length === 0) return [];
+  const rows = await factsCollection.query(Q.where('id', Q.oneOf(ids))).fetch();
+  return readWithFrom(fact, new Map(rows.map((r) => [r.id, r])));
+}
+
+/**
+ * One link answer, in one write: `factId` is read with `readWith`, and each `supports` fact gains
+ * `factId` in its own list. Merged inside the write. Returns the ids of the facts whose list grew.
+ */
+export async function writeFactLinks(factId: string, readWith: string[], supports: string[]): Promise<string[]> {
+  return database.write(async () => {
+    const ids = [...new Set([factId, ...readWith, ...supports])];
+    const rows = await factsCollection.query(Q.where('id', Q.oneOf(ids))).fetch();
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const fact = byId.get(factId);
+    if (!fact) return [];
+    const now = new Date();
+    const keptReadWith = [...new Set(readWith)].filter((id) => id !== factId && byId.has(id));
+    const updates = [
+      fact.prepareUpdate((f) => {
+        f.supportingFactIdsRaw = JSON.stringify(keptReadWith);
+        f.updatedAt = now;
+      }),
+    ];
+    const grown: string[] = [];
+    for (const id of new Set(supports)) {
+      const target = byId.get(id);
+      if (!target || id === factId || target.supportingFactIds.includes(factId)) continue;
+      const next = [...target.supportingFactIds, factId];
+      updates.push(
+        target.prepareUpdate((f) => {
+          f.supportingFactIdsRaw = JSON.stringify(next);
+          f.updatedAt = now;
+        }),
+      );
+      grown.push(id);
+    }
+    await database.batch(updates);
+    return grown;
+  });
 }
 
 // --- Facts CRUD ---

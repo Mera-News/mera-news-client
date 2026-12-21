@@ -8,7 +8,9 @@ export type InferenceJobType =
   | 'tracked_story_migrate'
   // One fact of the deferred combination pass. Payload `{ factId, passId }`
   // only: the fact and its siblings are read at run time, never carried.
-  | 'topic_combo';
+  | 'topic_combo'
+  // Links one fact to the reader's other facts. Payload `{ factId, supports? }`.
+  | 'fact_link';
 export type InferenceJobStatus = 'pending' | 'running' | 'done' | 'failed';
 
 const sanitizeJson = (raw: unknown) => raw || {};
