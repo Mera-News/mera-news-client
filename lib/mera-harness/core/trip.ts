@@ -22,6 +22,8 @@ const TRIP_WHEN = new RegExp(
     + `|\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:to|-)\\s*\\d{1,2}(?:st|nd|rd|th)?)?\\s+${MONTH}|${MONTH})[^,;()]*`,
   'i',
 );
+/** "back on 10 January": when the trip ends, never when it starts. */
+const RETURN_PHRASE = /\b(?:back|returning|coming\s+back|flying\s+back|home\s+again)\b[^,;()]*/gi;
 /** Where the how starts inside a time phrase: "next week by train". */
 const MODE_TAIL = /\s*\b(?:by|on\s+(?:a|the))\s+(?:train|rail|plane|air|car|bus|coach|ferry|boat)\b.*$|\s*\b(?:fly(?:ing)?|driv(?:e|ing)|taking\s+the\s+train)\b.*$/i;
 const PAST = /\b(?:went|was|were|been|ago|returned|got\s+back|last\s+(?:week(?:end)?|month|year|spring|summer|autumn|fall|winter))\b/i;
@@ -40,7 +42,7 @@ const DEPARTURE = /^(?:travel\w*|flying|driving|taking\s+the\s+train)\s+from\b/i
 
 /** The trip's own time words ("next week", "3 to 5 May"), without how they travel. */
 export function whenOf(text: string): string | null {
-  const hit = TRIP_WHEN.exec(text ?? '')?.[0];
+  const hit = TRIP_WHEN.exec((text ?? '').replace(RETURN_PHRASE, ' '))?.[0];
   const when = hit?.replace(MODE_TAIL, '').replace(/[.!?\s]+$/, '').trim();
   return when ? when : null;
 }

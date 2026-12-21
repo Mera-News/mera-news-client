@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { registerAgentArm, resetAgentArmsForTest } from '@/lib/mera-harness/core/arms';
 import { buildRouterPrompt } from '@/lib/mera-harness/core/router-prompt';
 import { loadSkill } from '@/lib/mera-harness/core/skill-loader';
-import { ACK_CAPABILITY_ROUTER_BODY, NEWS_ASK_ROUTER_BODY, ROUTINE_ROUTER_BODY } from '@/lib/mera-harness/eval/onemera-arms';
+import { ACK_CAPABILITY_ROUTER_BODY, NEWS_ASK_ROUTER_BODY, PLACELESS_ASK_ROUTER_BODY, ROUTINE_ROUTER_BODY } from '@/lib/mera-harness/eval/onemera-arms';
 
 afterEach(() => resetAgentArmsForTest());
 
@@ -13,15 +13,16 @@ const leg0 = (arm?: string): string =>
     .update(['CONFIG', 'ONBOARDING'].map((surface) => buildRouterPrompt({ surface: surface as 'CONFIG', languageName: 'English', arm })).join('\n'))
     .digest('hex');
 
-it('router.md is the routine body, byte for byte, and differs from the news-ask body before it', () => {
-  expect(loadSkill('router')?.trim()).toBe(ROUTINE_ROUTER_BODY.trim());
+it('router.md is the placeless-ask body, byte for byte, and differs from the routine body before it', () => {
+  expect(loadSkill('router')?.trim()).toBe(PLACELESS_ASK_ROUTER_BODY.trim());
+  expect(PLACELESS_ASK_ROUTER_BODY).not.toBe(ROUTINE_ROUTER_BODY);
   expect(ROUTINE_ROUTER_BODY).not.toBe(NEWS_ASK_ROUTER_BODY);
   expect(ROUTINE_ROUTER_BODY).not.toContain('can search the web');
 });
 
 it('a news ask without follow or track is a fact, and a routine of the day is an interest', () => {
   const body = loadSkill('router') ?? '';
-  expect(body).toContain('without saying follow or track is\n  **new_fact** interest');
+  expect(body).toContain('with or without a place) without saying follow or\n  track is **new_fact** interest');
   expect(body).not.toMatch(/Only asking to see news[^\n]*\n[^\n]*\*\*follow_story\*\*/);
   expect(body).toContain('is **interest**, even when it\n  names work');
 });

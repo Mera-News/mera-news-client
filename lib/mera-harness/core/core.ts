@@ -96,6 +96,13 @@ import type {
 } from './types';
 import { createAgentTurnState } from './types';
 
+/** The reader's LOCAL day, YYYY-MM-DD: the day the end-date sweep compares with. */
+function localDayOf(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 /** Legs per user turn. It CLAMPS and sets legBudgetHit; it never throws, because
  *  a throw ends an eval run and loses every later script. */
 export const MAX_AGENT_LEGS = 4;
@@ -982,6 +989,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   /** An undated trip, held so the turn asks when it is (facts/interest's own
    *  rule, which the model skipped on device). */
   let heldTrip: Record<string, unknown> | null = null;
+  /** A fact skill put its own chip question on screen this turn: it replaces the loop's trip questions. */
+  let factSkillAsked = false;
   /** A dated trip whose departure waits for how they travel. */
   let tripToAskHow: Record<string, unknown> | null = null;
   /** Follow legs left: the card, then one required retry (the More options budget). */
@@ -1251,7 +1260,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       // TODAY, on the follow leg (a scope never names an ended year or season) and on a fact leg
       // (an end day is written as a date).
       ...(skillLoaded === FOLLOW_STORY_SKILL || isFactSkill(skillLoaded)
-        ? [{ role: 'user' as const, content: `Today: ${new Date((deps.now ?? Date.now)()).toISOString().slice(0, 10)}` }]
+        ? [{ role: 'user' as const, content: `Today: ${localDayOf((deps.now ?? Date.now)())}` }]
         : []),
       // THE USER'S FILTERS, on legs that can stage a card only:
       // `retire_suppression` must name a real id, and nothing else needs them.
@@ -1743,17 +1752,6 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         continue;
       }
 
-      // A TRIP'S QUESTIONS ARE THE LOOP'S: when (one line) and how (chips), two at
-      // most. Asked by the model, they were "Is this a trip or a move?" and "When
-      // exactly next month?", and a chip question the reader typed past lost the trip.
-      if (call.name === 'ask_choice' && skillLoaded === 'facts/interest' && speaksOfStayNotMove(userMessage)) {
-        const out = { error: 'Ask nothing. Offer the trip now with saveExtractedFacts, in their words.' };
-        leg.toolResults.push({ name: call.name, result: out });
-        toolResultsThisTurn.push({ name: call.name, result: out });
-        sawContinuationTool = true;
-        continue;
-      }
-
       if (call.name === 'ask_choice' && deleteCardOffered) {
         // The delete card already asks; a chip question would ask twice.
         const out = { error: 'The removal card already asks the user. Ask nothing more.' };
@@ -1862,7 +1860,10 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           continue;
         }
         proposedSomething = true;
-        if (isFactSkill(skillLoaded)) turn.detailAsks = (resumedSkill || choiceWasWaiting ? turn.detailAsks ?? 0 : 0) + 1;
+        if (isFactSkill(skillLoaded)) {
+          turn.detailAsks = (resumedSkill || choiceWasWaiting ? turn.detailAsks ?? 0 : 0) + 1;
+          factSkillAsked = true;
+        }
         const chips = expandChoiceLabels(bindChoicePayloads(args.options, placeCandidates));
         turn.pendingChoice = { question, options: chips };
         turn.choiceTurn = turn.turnNumber;
@@ -2325,7 +2326,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           }
           const tripStatement = String(e.statement);
           const when = whenOf(tripStatement) ?? said;
-          if (!when && timeReadable && tripAsk === null && !isTripUnderWayOrPast(`${userMessage} ${tripStatement}`)) {
+          // An end day, or an answer to a question already asked, is never asked when again.
+          const answered = choiceWasWaiting || typeof e.ends_at === 'string';
+          if (!when && timeReadable && tripAsk === null && !answered && !isTripUnderWayOrPast(`${userMessage} ${tripStatement}`)) {
             sanitised.splice(sanitised.indexOf(e), 1);
             const at = proposals.findIndex((p) => p.statement === tripStatement);
             if (at >= 0) proposals.splice(at, 1);
@@ -3149,7 +3152,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       if (from) late.push(from);
     }
     let askWhen = false;
-    if (heldTrip !== null) {
+    // The skill asked its own question: the trip waits for that answer, and the loop asks nothing.
+    if (heldTrip !== null && !factSkillAsked) {
       // One question per turn: beside a chip question the trip goes as it stands.
       if (turn.pendingChoice === null) askWhen = true;
       else late.push(heldTrip, ...[departureEntry(heldTrip, state.persona.facts, travelModeOf(userMessage))].filter((e) => e !== null));
