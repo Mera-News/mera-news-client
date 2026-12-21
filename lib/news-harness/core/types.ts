@@ -91,8 +91,9 @@ export interface ScoringCandidate {
    *  foreign even with no country field at all. */
   languageCode?: string | null;
   userTopicIds: string[];
-  /** `places`: the fact's places as NAMES (`describeFactPlaces`), never codes. */
-  relatedFacts: { id: string; statement: string; places?: string }[];
+  /** `places`: the fact's places as NAMES (`describeFactPlaces`), never codes. `readWith`: the
+   *  statements of the facts this one is read with, read at call time. */
+  relatedFacts: { id: string; statement: string; places?: string; readWith?: string[] }[];
   /** Already-persisted relevance. Populated only by the reason-retry query
    *  (where the row was scored previously but the reason came back empty);
    *  omitted for the unscored-candidates query. */

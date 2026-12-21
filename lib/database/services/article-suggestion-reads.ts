@@ -19,7 +19,7 @@ import type { StageCandidateRow } from '@/lib/news-harness/core/types';
 import { isCulledHeadlineRelevance } from '@/lib/feed-ordering/importance-filter';
 import { normalizeKeyOrEmpty } from '@/lib/algorithms/normalize-key';
 import { FEED_LEVEL_FLOOR, factFeedLevel, getFacts } from './fact-service';
-import { describeFactPlaces } from '@/lib/news-harness/persona-management/fact-places';
+import { scoringPlaces } from '@/lib/news-harness/persona-management/fact-places';
 import logger from '../../logger';
 import { parseJsonArray, toForYouSuggestion, toStageRow, toGroupingRow, hasReadableReason, parseTopicIds, geoTextFromTags, placeValueFromTags } from './article-suggestion-mappers';
 import type { SuggestionGroupingRow } from './article-suggestion-mappers';
@@ -167,11 +167,37 @@ import type { ScoringCandidate } from '@/lib/news-harness/core/types';
 
 export type { ScoringCandidate };
 
-/** A matched fact for scoring. `places` (names) reaches only the cloud prompts, through
- *  relatedFactLine; Kev and the on-device note read `statement` alone. */
-function relatedFactOf(fact: FactModel): ScoringCandidate['relatedFacts'][number] {
-  const places = describeFactPlaces({ statement: fact.statement, metadata: fact.metadata });
-  return places ? { id: fact.id, statement: fact.statement, places } : { id: fact.id, statement: fact.statement };
+interface ScoringFactContext {
+  byId: Map<string, FactModel>;
+  own: string | null;
+}
+
+/** Every fact (read-with statements can name facts no row matched) and the reader's own country. */
+async function loadScoringFactContext(): Promise<ScoringFactContext> {
+  const all = await factsCol.query().fetch();
+  let own: string | null = null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    own = await (require('./location-service') as typeof import('./location-service')).readOwnCountry();
+  } catch {
+    own = null;
+  }
+  return { byId: new Map(all.map((f) => [f.id, f])), own };
+}
+
+/** A matched fact for scoring. `places` (names) and `readWith` reach only the cloud prompts,
+ *  through relatedFactLine; Kev and the on-device note read `statement` alone. */
+function relatedFactOf(fact: FactModel, ctx: ScoringFactContext): ScoringCandidate['relatedFacts'][number] {
+  const readWith = fact.supportingFactIds
+    .map((id) => ctx.byId.get(id)?.statement)
+    .filter((t): t is string => !!t);
+  const places = scoringPlaces({ statement: fact.statement, metadata: fact.metadata }, ctx.own, readWith.length > 0);
+  return {
+    id: fact.id,
+    statement: fact.statement,
+    ...(places ? { places } : {}),
+    ...(readWith.length > 0 ? { readWith } : {}),
+  };
 }
 
 /** Unscored rows, newest published first: what scoring reads next, so the day
@@ -194,18 +220,17 @@ export async function getUnscoredSuggestionsWithFacts(
     .query(Q.where('article_suggestion_id', Q.oneOf(ids)))
     .fetch();
 
-  const factIds = [...new Set(links.map((l) => l.factId))];
-  const facts = factIds.length
-    ? await factsCol.query(Q.where('id', Q.oneOf(factIds))).fetch()
-    : [];
-  const factById = new Map(facts.map((f) => [f.id, f]));
+  const ctx: ScoringFactContext = links.length
+    ? await loadScoringFactContext()
+    : { byId: new Map(), own: null };
+  const factById = ctx.byId;
 
   const factsBySuggestionId = new Map<string, ScoringCandidate['relatedFacts']>();
   for (const link of links) {
     const fact = factById.get(link.factId);
     if (!fact) continue;
     const bucket = factsBySuggestionId.get(link.articleSuggestionId) ?? [];
-    bucket.push(relatedFactOf(fact));
+    bucket.push(relatedFactOf(fact, ctx));
     factsBySuggestionId.set(link.articleSuggestionId, bucket);
   }
 
@@ -269,18 +294,17 @@ export async function getScoredSuggestionsWithoutReasons(
     .query(Q.where('article_suggestion_id', Q.oneOf(ids)))
     .fetch();
 
-  const factIds = [...new Set(links.map((l) => l.factId))];
-  const facts = factIds.length
-    ? await factsCol.query(Q.where('id', Q.oneOf(factIds))).fetch()
-    : [];
-  const factById = new Map(facts.map((f) => [f.id, f]));
+  const ctx: ScoringFactContext = links.length
+    ? await loadScoringFactContext()
+    : { byId: new Map(), own: null };
+  const factById = ctx.byId;
 
   const factsBySuggestionId = new Map<string, ScoringCandidate['relatedFacts']>();
   for (const link of links) {
     const fact = factById.get(link.factId);
     if (!fact) continue;
     const bucket = factsBySuggestionId.get(link.articleSuggestionId) ?? [];
-    bucket.push(relatedFactOf(fact));
+    bucket.push(relatedFactOf(fact, ctx));
     factsBySuggestionId.set(link.articleSuggestionId, bucket);
   }
 

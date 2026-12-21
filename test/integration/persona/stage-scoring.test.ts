@@ -2,7 +2,7 @@
 // DB seeded through the app's services, real stores, the real cloud client over the gateway mock,
 // and the on-device lane through the real completeLocal with only the on-device models scripted.
 
-import { addFact, setFactPlaces } from '@/lib/database/services/fact-service';
+import { addFact, setFactPlaces, writeFactLinks } from '@/lib/database/services/fact-service';
 import { saveScoringResult } from '@/lib/database/services/article-suggestion-scoring-writes';
 import { persistAndLinkV2Suggestions } from '@/lib/database/services/article-suggestion-persist';
 import {
@@ -1023,6 +1023,35 @@ describe('location rule - stage wiring and rescoreLocationCaught', () => {
     installDecide({ scores: { rel: 3 } });
     await run(computeAndScoreForCandidates([inRow]));
     expect(JSON.stringify(decideCalls()[0].request)).not.toContain('news from');
+  });
+
+  it('a fact abroad says where the reader lives, unless its linked facts say where its people are', async () => {
+    const home = await addFact('Lives in Amsterdam');
+    await setFactPlaces(home.id, ['NL'], 'user', { regenerate: false });
+    const pensionId = await seedPension();
+    const [, inRow] = await load(['ro', 'in']);
+    expect(inRow.relatedFacts).toEqual([
+      expect.objectContaining({ places: 'India, read for a reader living in Netherlands' }),
+    ]);
+    server.use(...mockGateway(scoreAll(0.9)));
+    await run(computeAndScoreForCandidates([inRow]));
+    expect(userOf(gatewayCalls('batch')[0])).toContain(
+      'Related User Fact: Pensioner in India (news from: India, read for a reader living in Netherlands)',
+    );
+
+    const parents = await addFact('Parents live in Pune');
+    await writeFactLinks(pensionId, [parents.id], []);
+    const [, linked] = await load(['ro', 'in']);
+    expect(linked.relatedFacts).toEqual([
+      { id: pensionId, statement: 'Pensioner in India', readWith: ['Parents live in Pune'] },
+    ]);
+    server.resetHandlers();
+    server.use(...mockGateway(scoreAll(0.9)));
+    const before = gatewayCalls('batch').length;
+    await run(computeAndScoreForCandidates([linked]));
+    const user = userOf(gatewayCalls('batch')[before]);
+    expect(user).toContain('Related User Fact: Pensioner in India (read with: Parents live in Pune)');
+    expect(user).toMatch(/\[User facts\].*Pensioner in India \(read with: Parents live in Pune\) \(added /);
   });
 
   it('a fact with no places catches nothing', async () => {

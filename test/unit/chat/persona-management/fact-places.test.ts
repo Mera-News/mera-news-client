@@ -15,6 +15,8 @@ import {
   placeFromNames,
   placesCoverCountry,
   placesSourceHash,
+  readWithSuffix,
+  scoringPlaces,
   suggestFactPlaceOptions,
   toCountryLevel,
 } from '@/lib/news-harness/persona-management/fact-places';
@@ -181,5 +183,26 @@ describe('feedback answers', () => {
       publication: 'realitatea.net',
     });
     expect(mistakeFromContext(JSON.stringify({ answers: [{ leafId: 'a', path: [], cause: 'config' }] }))).toBeNull();
+  });
+});
+
+describe('scoringPlaces and readWithSuffix', () => {
+  const abroad = { statement: 'Pensioner in India', metadata: { places: ['IN'] } };
+  it('keeps the places at home, with no own country, or with no country place', () => {
+    expect(scoringPlaces(abroad, 'IN', false)).toBe('India');
+    expect(scoringPlaces(abroad, null, false)).toBe('India');
+    expect(scoringPlaces({ statement: 'x', metadata: { places: ['EU'] } }, 'NL', false)).toBe(
+      describeFactPlaces({ statement: 'x', metadata: { places: ['EU'] } }),
+    );
+  });
+  it('drops abroad places when linked and names the reader home when not', () => {
+    expect(scoringPlaces(abroad, 'NL', true)).toBeNull();
+    expect(scoringPlaces(abroad, 'nl', false)).toBe('India, read for a reader living in Netherlands');
+  });
+  it('caps each statement and the whole suffix', () => {
+    expect(readWithSuffix(undefined)).toBe('');
+    expect(readWithSuffix(['a', 'b'])).toBe(' (read with: a; b)');
+    const long = readWithSuffix(['x'.repeat(300), 'y'.repeat(300)]);
+    expect(long.length).toBe(' (read with: )'.length + 240);
   });
 });

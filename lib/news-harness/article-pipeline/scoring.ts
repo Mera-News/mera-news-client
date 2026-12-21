@@ -23,6 +23,7 @@ import {
   type ArticlePipelineConfig,
 } from '../core/config';
 import { NOOP_LOGGER, type HarnessLogger } from '../core/ports';
+import { readWithSuffix } from '../persona-management/fact-places';
 import {
   resolvePromptVariant,
   systemPromptForSlot,
@@ -231,13 +232,15 @@ export function withAddedDate(line: string, addedAtMs: number | null | undefined
 }
 
 /** A related fact as the cloud prompts show it: the statement, plus where its news should
- *  come from when `places` (names, built by describeFactPlaces) is set. Kev never uses this. */
-export function relatedFactLine(f: { statement: string; places?: string }): string {
-  // The statement takes the builders' old 200-char cap; the suffix comes after it whole.
+ *  come from when `places` (names, built by describeFactPlaces) is set, plus the facts it is
+ *  read with. Kev never uses this. */
+export function relatedFactLine(f: { statement: string; places?: string; readWith?: string[] }): string {
+  // The statement takes the builders' old 200-char cap; the suffixes come after it whole.
   const statement = f.statement.slice(0, RELATED_FACT_MAX_CHARS);
-  return f.places
+  const line = f.places
     ? `${statement} (news from: ${f.places.slice(0, RELATED_FACT_PLACES_MAX_CHARS)})`
     : statement;
+  return `${line}${readWithSuffix(f.readWith)}`;
 }
 
 export function isEligible(c: ScoringCandidate): boolean {

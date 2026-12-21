@@ -53,7 +53,7 @@ import {
   toAlpha2,
   type LocationRuleContext,
 } from '@/lib/news-harness/scoring-engine/location-rule';
-import { factLineWithPlaces, factPlaces } from '@/lib/news-harness/persona-management/fact-places';
+import { factLineWithPlaces, factPlaces, ownCountry } from '@/lib/news-harness/persona-management/fact-places';
 import { localDay, withAddedDate } from '@/lib/news-harness/article-pipeline/scoring';
 import { countriesInBloc } from '@/lib/place-service';
 import { Q } from '@nozbe/watermelondb';
@@ -319,11 +319,15 @@ export function buildStageCandidates(
  *  the day each fact was saved, so a trip can end. Every scoring path reads it from here. */
 export async function loadAllFactStatements(withPlaces = true): Promise<string[]> {
   const facts = await getFacts();
+  const own = withPlaces ? ownCountry(facts, await getAllLocations().catch(() => [])) : null;
+  const byId = new Map(facts.map((f) => [f.id, f.statement]));
   return facts
     .filter((f) => typeof f.statement === 'string' && f.statement.trim().length > 0)
-    .map((f) =>
-      withPlaces ? withAddedDate(factLineWithPlaces(f), f.createdAt ? Date.parse(f.createdAt) : null) : f.statement,
-    );
+    .map((f) => {
+      if (!withPlaces) return f.statement;
+      const readWith = (f.supportingFactIds ?? []).map((id) => byId.get(id)).filter((t): t is string => !!t);
+      return withAddedDate(factLineWithPlaces(f, { own, readWith }), f.createdAt ? Date.parse(f.createdAt) : null);
+    });
 }
 
 /**

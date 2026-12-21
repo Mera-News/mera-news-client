@@ -282,10 +282,40 @@ export function factPlaceParts(fact: FactPlacesInput): { city: string | null; co
     .map((p) => ({ city: p.city ?? null, country: countryName(p.country as string) }));
 }
 
-/** The fact as every cloud prompt shows it: "<statement> (news from: <names>)". */
-export function factLineWithPlaces(fact: FactPlacesInput): string {
+/** Each read-with statement is capped here in a scoring line, and the whole suffix at READ_WITH_MAX_CHARS. */
+export const READ_WITH_STATEMENT_MAX_CHARS = 120;
+export const READ_WITH_MAX_CHARS = 240;
+
+/** " (read with: a; b)" for a scoring line, or '' when the fact is read with nothing. */
+export function readWithSuffix(readWith: readonly string[] | undefined): string {
+  const list = (readWith ?? []).filter(Boolean).map((s) => s.slice(0, READ_WITH_STATEMENT_MAX_CHARS));
+  return list.length > 0 ? ` (read with: ${list.join('; ').slice(0, READ_WITH_MAX_CHARS)})` : '';
+}
+
+/**
+ * The places a scoring prompt shows for a fact. When every country the fact names is abroad, the
+ * bare "news from" would read as the reader's own news: a fact with read-with links shows no places
+ * (its links say where its people are), and one without says where the reader lives.
+ */
+export function scoringPlaces(fact: FactPlacesInput, own: string | null, linked: boolean): string | null {
   const names = describeFactPlaces(fact);
-  return names ? `${fact.statement} (news from: ${names})` : fact.statement;
+  if (!names || !own) return names;
+  const countries = factPlaces(fact).map((p) => parsePlace(p)?.country).filter((c): c is string => !!c);
+  if (countries.length === 0 || countries.includes(own.toUpperCase())) return names;
+  return linked ? null : `${names}, read for a reader living in ${countryName(own.toUpperCase())}`;
+}
+
+/**
+ * The fact as every cloud prompt shows it: "<statement> (news from: <names>)". With `scoring`, the
+ * places follow `scoringPlaces` and the read-with suffix is appended.
+ */
+export function factLineWithPlaces(
+  fact: FactPlacesInput,
+  scoring?: { own: string | null; readWith: readonly string[] },
+): string {
+  const names = scoring ? scoringPlaces(fact, scoring.own, scoring.readWith.length > 0) : describeFactPlaces(fact);
+  const line = names ? `${fact.statement} (news from: ${names})` : fact.statement;
+  return scoring ? `${line}${readWithSuffix(scoring.readWith)}` : line;
 }
 
 /**

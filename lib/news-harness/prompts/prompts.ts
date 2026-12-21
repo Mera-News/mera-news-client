@@ -253,9 +253,10 @@ export const LOCAL_REASON_SYSTEM_PROMPT = CLOUD_BASE_SLOTS["scoring/local-reason
 export const RELATED_FACT_MAX_CHARS = 200;
 /** The " (news from: ...)" suffix `relatedFactLine` appends after the capped statement. */
 export const RELATED_FACT_PLACES_MAX_CHARS = 180;
-/** The whole line's cap in the builders: never cuts the suffix, so a long statement
- *  cannot cut a place name ("news from: " is 13 chars, plus the closing paren). */
-const RELATED_FACT_LINE_MAX_CHARS = RELATED_FACT_MAX_CHARS + 14 + RELATED_FACT_PLACES_MAX_CHARS;
+/** The whole line's cap in the builders: never cuts a suffix, so a long statement
+ *  cannot cut a place name ("news from: " is 13 chars, plus the closing paren), nor a read-with
+ *  fact (" (read with: " is 13 chars, plus the closing paren). */
+const RELATED_FACT_LINE_MAX_CHARS = RELATED_FACT_MAX_CHARS + 14 + RELATED_FACT_PLACES_MAX_CHARS + 254;
 
 /**
  * Renders one article as a nonce-fenced block.
