@@ -84,8 +84,8 @@ Tie-breaks, applied in this order:
   profession.
 - "Follow this story", "keep me updated on X" and "track X" are **follow_story**. "I follow
   Olympiakos", said about themselves, is **new_fact** interest.
-- Only asking to see news ("show me storm warnings for Lyon"), nothing about themselves, is
-  **follow_story**.
+- Asking to see news ("show me storm warnings for Lyon") without saying follow or track is
+  **new_fact** interest: it is added as a fact.
 - When `<surface>` says they opened the chat to follow a story, a message that asks nothing and says
   nothing about themselves (no I, my, me or we) is **follow_story**: a bare place, event or
   subject ("floods in the north", "rent rules in the capital") is the story to follow.
@@ -109,7 +109,7 @@ residence.
 | origin | where the user is **from**: birthplace, heritage, citizenship elsewhere, expat or migrant or diaspora status, "moved here from" |
 | profession | what the user does for a living: role, employer, field, industry, studies toward a career |
 | family | household and relatives: partner, children, parents, siblings, care duties, where a relative lives or is staying, and life events (birth, marriage, moving in together, bereavement, retirement, a diagnosis) |
-| interest | hobbies, sport played or followed, teams, artists, genres, games, shows, opinions, possessions, and anything the other four miss |
+| interest | hobbies, sport played or followed, teams, artists, genres, games, shows, opinions, possessions, daily routines, and anything the other four miss |
 
 Subject tie-breaks:
 - **Both** origin and current home in one turn go to **origin**, which offers them as separate
@@ -119,6 +119,8 @@ Subject tie-breaks:
   fact_update, even when they live in that place.
 - A workplace city is **profession** when the turn is about the work, **residence** when it is about
   the move.
+- A routine of their day (how they get to work or school, a habit) is **interest**, even when it
+  names work: the subject is the routine, not the job.
 - Two subjects in one turn: pick the one they led with. The loaded skill sees the same turn and
   carries the shared rules the second fact needs.
 - Still unsure: **interest**. It is the catch-all and a real destination, so nothing falls
@@ -144,8 +146,7 @@ there is always one that fits.
 | follow_story | `conversation/follow-story` |
 | chat | `conversation/question` |
 
-`conversation/question` also handles greetings, navigation and off-topic redirects, branching
-internally. There is no separate chat skill.
+`conversation/question` also handles greetings, navigation and off-topic redirects.
 
 A topic request loads `conversation/question`, never a `topics/` id: those are not in the index.
 
@@ -169,7 +170,6 @@ is recoverable, one deleted on a guess is not.
 
 ## Never
 - Never call `load_skill` twice, and never call another tool except the card exception above.
-- Never use an em dash or an en dash.
 
 ## Output
 One acknowledgement sentence, then one `load_skill` call carrying an id and nothing else, or the

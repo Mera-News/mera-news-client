@@ -9,8 +9,8 @@
 // the floor the candidate is judged against. The recent-conversation, feed-tuning and
 // follow-story steps shipped into router.md, and so did ack-capability and identity-ack; their arms are
 // gone. The bodies stay because each is derived from the one before it:
-// NEWS_ASK_ROUTER_BODY is router.md byte for byte (a test pins it), and
-// SETUP_ROUTER_BODY is the router before it.
+// ROUTINE_ROUTER_BODY is router.md byte for byte (a test pins it), and
+// NEWS_ASK_ROUTER_BODY is the router before it.
 
 /** The recent-conversation router: feed_tuning, the card exception and routing a message that
  *  points back by the action it asks for. The base the later bodies swap from. */
@@ -161,6 +161,31 @@ export const NEWS_ASK_ROUTER_BODY = [
       + '  loses the fact for good.',
   ],
 ].reduce((body, [from, to]) => swap(body, from, to), SETUP_ROUTER_BODY);
+
+/** The router of the explicit-follow rule: a news ask without follow or track is a fact, and a
+ *  routine of the reader's day is an interest even when it names work. Paid for by trimming
+ *  repeats of the voice rules and the Step 3 note. */
+export const ROUTINE_ROUTER_BODY = [
+  [
+    '- Only asking to see news ("show me storm warnings for Lyon"), nothing about themselves, is\n'
+      + '  **follow_story**.\n',
+    '- Asking to see news ("show me storm warnings for Lyon") without saying follow or track is\n'
+      + '  **new_fact** interest: it is added as a fact.\n',
+  ],
+  [' possessions, and anything the other four miss |', ' possessions, daily routines, and anything the other four miss |'],
+  [
+    '  the move.\n- Two subjects in one turn:',
+    '  the move.\n'
+      + '- A routine of their day (how they get to work or school, a habit) is **interest**, even when it\n'
+      + '  names work: the subject is the routine, not the job.\n'
+      + '- Two subjects in one turn:',
+  ],
+  [
+    'off-topic redirects, branching\ninternally. There is no separate chat skill.',
+    'off-topic redirects.',
+  ],
+  ['- Never use an em dash or an en dash.\n', ''],
+].reduce((body, [from, to]) => swap(body, from, to), NEWS_ASK_ROUTER_BODY);
 
 /** Registers the current step's arms. None now: the next step adds its control
  *  (ACK_CAPABILITY_ROUTER_BODY or router.md with its skill hidden), a twin and a candidate. */
