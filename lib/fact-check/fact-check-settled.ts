@@ -36,6 +36,8 @@ export interface AskedFactCheck {
   suggestionId: string | null;
   title: string | null;
   askedAt: number;
+  /** Asked once more after the server lost the row (another phone read it first). */
+  reasked?: boolean;
 }
 
 export type FactCheckOutcome = 'found' | 'none' | 'unavailable';

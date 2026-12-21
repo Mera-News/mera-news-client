@@ -69,6 +69,32 @@ describe('reconcileAskedFactChecks', () => {
     expect((await storedFor('a9')).map((r) => r.status)).toEqual(['pending']);
   });
 
+  it('a check the server no longer holds (another phone read it first) is asked once more, then settles', async () => {
+    const wire = serveChecks({
+      reread: (_id, n) => (n === 1 ? null : checkRow()),
+      ask: () => pendingRow(),
+    });
+    await upsertFactCheck({ articleId: 'b1', factCheckId: 'x', status: 'pending', payload: null });
+    await ask('b1');
+
+    expect(await reconcileAskedFactChecks()).toBe(1);
+    expect(opsOf(wire, ASK_OP)).toEqual(['b1']);
+    expect(await reconcileAskedFactChecks()).toBe(0);
+    expect((await storedFor('b1')).map((r) => r.status)).toEqual(['complete']);
+    expect(await askedIds()).toEqual([]);
+  });
+
+  it('a second miss after the one re-ask forgets the ask, so it is not re-read forever', async () => {
+    const wire = serveChecks({ reread: () => null, ask: () => null });
+    await upsertFactCheck({ articleId: 'b2', factCheckId: 'x', status: 'pending', payload: null });
+    await ask('b2');
+
+    expect(await reconcileAskedFactChecks()).toBe(0);
+    expect(await askedIds()).toEqual([]);
+    expect(await reconcileAskedFactChecks()).toBe(0);
+    expect(opsOf(wire, ASK_OP)).toEqual(['b2']);
+  });
+
   it('returns zero and touches the wire not at all when nothing was asked', async () => {
     const wire = serveChecks({ reread: () => checkRow() });
     expect(await reconcileAskedFactChecks()).toBe(0);
