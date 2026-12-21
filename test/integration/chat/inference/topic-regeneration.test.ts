@@ -3,7 +3,9 @@
 // topic is retired only after that fact's new topics landed; the setting is stamped once every fact
 // is done. Only the model, at the gateway edge, is faked.
 import database from '@/lib/database';
-import { addFact, getFacts, isFactTopicsAuto, patchMetadata, replaceFact, setFactTopicsAuto } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, isFactTopicsAuto, patchMetadata, readHomeLine, replaceFact, setFactTopicsAuto } from '@/lib/database/services/fact-service';
+import { saveOnboardingCountry } from '@/lib/onboarding-data/answers';
+import { notifyMeraAiAccessChange } from '@/lib/subscription/ai-access-gate';
 import { isComboPending, runEndOfPassRefresh } from '@/lib/database/services/combo-pass-service';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
@@ -11,6 +13,7 @@ import { createTopics, getByFact, setWeight } from '@/lib/database/services/topi
 import {
   TOPIC_GENERATION_VERSION,
   TOPIC_GENERATION_VERSION_KEY,
+  catchUpTopicRegeneration,
   ensureTopicsRegenerated,
   regenerateForHomeChange,
 } from '@/lib/database/services/topic-regeneration-service';
@@ -367,6 +370,87 @@ describe('a home change', () => {
     await moveTo(home.id, 'Lives in Graca, Lisbon, Portugal');
     expect(await driveDone(regenerateForHomeChange())).toBe(0);
     expect((await jobRows('topic_gen')).filter((j) => (j.payload as Record<string, unknown>).mode === 'regenerate')).toHaveLength(0);
+  });
+});
+
+describe('the Home line', () => {
+  it('names the residence fact\'s own country, not the onboarding one, and leaves a commute out', async () => {
+    await saveOnboardingCountry('NL');
+    const berlin = await addFact('Lives in Berlin', { places: ['DE'] });
+    await addFact('Travels to Utrecht every day for work', { topic_skill: ['topics/residence'] });
+    const other = await addFact('Plays chess');
+    expect(berlin.id).toBeTruthy();
+    expect(await readHomeLine(other.id)).toBe('Berlin, Germany');
+  });
+
+  it('adds the onboarding country to a residence fact with no places yet', async () => {
+    await saveOnboardingCountry('NL');
+    await addFact('Lives in Nieuw-West, Amsterdam');
+    const other = await addFact('Plays chess');
+    expect(await readHomeLine(other.id)).toBe('Nieuw-West, Amsterdam, Netherlands');
+  });
+});
+
+describe('a home change the write skipped', () => {
+  const TOPICS = '["Lisbon cycle lanes", "Lisbon bike theft", "Lisbon road works", "Lisbon transit strikes", "Portugal cycling rules", "Portugal fuel prices"]';
+  const regenFor = async () =>
+    (await jobRows('topic_gen'))
+      .filter((j) => (j.payload as Record<string, unknown>).mode === 'regenerate')
+      .map((j) => (j.payload as Record<string, unknown>).factId);
+  async function stampedInstall() {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    const home = await addFact('Lives in Alfama, Lisbon, Portugal', undefined, undefined, { topicsStatus: 'done' });
+    const commute = await addFact('Cycles to work', { topic_skill: ['topics/interest'], topic_home: ['Alfama, Lisbon, Portugal'] }, undefined, { topicsStatus: 'done' });
+    await createTopics([
+      { factId: home.id, text: 'Lisbon news', weight: 1, provenance: 'llm' },
+      { factId: commute.id, text: 'Cycling news', weight: 1, provenance: 'llm' },
+    ]);
+    return { home, commute };
+  }
+
+  it('is queued on the next start once the phone is back on cloud', async () => {
+    const { home, commute } = await stampedInstall();
+    useMeraProtocolStore.getState().setProcessingMode(ProcessingMode.OnDevice);
+    await driveDone(replaceFact(home.id, { statement: 'Lives in Graca, Lisbon, Portugal' }));
+    expect(await driveDone(regenerateForHomeChange())).toBe(0);
+    useMeraProtocolStore.getState().setProcessingMode(ProcessingMode.Cloud);
+    await driveDone(catchUpTopicRegeneration());
+    expect(await regenFor()).toEqual([commute.id]);
+  });
+
+  it('is queued when Mera AI access begins', async () => {
+    const { home, commute } = await stampedInstall();
+    let allowed = false;
+    testHost.meraAiAllowed = () => allowed;
+    try {
+      notifyMeraAiAccessChange();
+      await driveDone(replaceFact(home.id, { statement: 'Lives in Graca, Lisbon, Portugal' }));
+      expect(await regenFor()).toEqual([]);
+      allowed = true;
+      notifyMeraAiAccessChange();
+      await driveUntil(async () => (await regenFor()).length > 0, 'home change queued on the access flip');
+      expect(await regenFor()).toEqual([commute.id]);
+    } finally {
+      delete testHost.meraAiAllowed;
+      notifyMeraAiAccessChange();
+    }
+  });
+
+  it('two home writes in a row queue each fact once', async () => {
+    const { commute } = await stampedInstall();
+    await driveDone(patchMetadata(commute.id, { topic_home: ['Somewhere else'] }));
+    await driveDone(Promise.all([regenerateForHomeChange(), regenerateForHomeChange()]));
+    expect(await regenFor()).toEqual([commute.id]);
+  });
+
+  it('a Suggest more run keeps the old stamp, so the mismatch is still seen', async () => {
+    const { home, commute } = await stampedInstall();
+    useMeraProtocolStore.getState().setProcessingMode(ProcessingMode.OnDevice);
+    await driveDone(replaceFact(home.id, { statement: 'Lives in Graca, Lisbon, Portugal' }));
+    useMeraProtocolStore.getState().setProcessingMode(ProcessingMode.Cloud);
+    reply(TOPICS);
+    await driveDone(handleTopicGenJob({ factId: commute.id, factStatement: 'Cycles to work', useCloud: true, mode: 'append' }));
+    expect((await getFacts()).find((f) => f.id === commute.id)?.metadata?.topic_home).toEqual(['Alfama, Lisbon, Portugal']);
   });
 });
 

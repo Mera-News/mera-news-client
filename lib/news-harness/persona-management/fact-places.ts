@@ -357,14 +357,26 @@ export interface HomeLineFact {
   id: string;
   statement: string;
   createdAt?: string;
-  /** The fact is where the reader lives (its stored topic skill, its attribute or its wording). */
+  /** The fact says where the reader lives ("Lives in ..."). */
   isResidence: boolean;
+  /** The fact's own stored places (`metadata.places`), when known. */
+  places?: readonly string[];
+}
+
+/** The country a fact's own places name first, else null. */
+function ownPlaceCountry(places: readonly string[] | undefined): string | null {
+  for (const raw of places ?? []) {
+    const country = parsePlace(raw)?.country;
+    if (country) return country;
+  }
+  return null;
 }
 
 /**
  * Where the reader lives, from the residence facts' own STATEMENTS (never their places, which hold
- * countries only): "Nieuw-West, Amsterdam, Netherlands". The onboarding country is added to a
- * statement that names no country. Newest first; null for a residence fact itself, or with none.
+ * countries only): "Nieuw-West, Amsterdam, Netherlands". A statement that names no country gets the
+ * fact's own country place, else the onboarding country. Newest first; null for a residence fact
+ * itself, or with none.
  */
 export function homeLineFor(factId: string, facts: readonly HomeLineFact[], homeCountry: string | null): string | null {
   if (facts.find((f) => f.id === factId)?.isResidence) return null;
@@ -373,7 +385,9 @@ export function homeLineFor(factId: string, facts: readonly HomeLineFact[], home
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
     .map((f) => {
       const place = f.statement.trim().replace(/^lives?\s+in\s+/i, '').replace(/[.\s]+$/, '');
-      return homeCountry && countriesNamedIn(place).length === 0 ? `${place}, ${countryName(homeCountry)}` : place;
+      if (countriesNamedIn(place).length > 0) return place;
+      const country = ownPlaceCountry(f.places) ?? homeCountry;
+      return country ? `${place}, ${countryName(country)}` : place;
     })
     .filter(Boolean);
   if (lines.length === 0) return null;

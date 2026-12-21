@@ -310,7 +310,42 @@ export function ensureTopicsRegenerated(): Promise<number> {
  * paired phone, without Mera AI access and in on-device mode. Returns the number of jobs queued; never
  * throws. Stored articles are never pruned: the 48h prune hold covers the retired texts' rows.
  */
-export async function regenerateForHomeChange(): Promise<number> {
+let homeRun: Promise<number> | null = null;
+let homeAgain = false;
+
+/** One run at a time: residence writes fire this unawaited and the queue does not dedupe, so a
+ *  call during a run asks for one more run after it instead of racing it past `hasPendingJob`. */
+export function regenerateForHomeChange(): Promise<number> {
+  if (homeRun) {
+    homeAgain = true;
+    return homeRun;
+  }
+  const run = (async () => {
+    let queued = 0;
+    do {
+      homeAgain = false;
+      queued += await homeChangeOnce();
+    } while (homeAgain);
+    return queued;
+  })();
+  homeRun = run;
+  void run.finally(() => {
+    if (homeRun === run) homeRun = null;
+  });
+  return run;
+}
+
+/**
+ * The version sweep, then a home change a write could not act on (Mera AI off, on-device, paired):
+ * from startClient and when Mera AI access begins. A fact whose stamp differs from today's Home line
+ * regenerates once; facts the sweep just queued are skipped by their pending job. Never throws.
+ */
+export async function catchUpTopicRegeneration(): Promise<void> {
+  await ensureTopicsRegenerated();
+  await regenerateForHomeChange();
+}
+
+async function homeChangeOnce(): Promise<number> {
   try {
     if (platform('lib/database/services/topic-regeneration-service').podCommand) return 0;
     if (!meraAiAllowed()) return 0;

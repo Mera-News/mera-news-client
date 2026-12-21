@@ -35,10 +35,10 @@ export function startClient({ afterHydrate }: { afterHydrate?: () => void } = {}
         void ensureEnglishStoryLabels();
 
         // Once per topic-generation version: fact-made topics are rebuilt after an update that changed
-        // how they are made (skipped on a paired phone).
-        const { ensureTopicsRegenerated } =
+        // how they are made (skipped on a paired phone), then any home change a write had to skip.
+        const { catchUpTopicRegeneration } =
           require('@/lib/database/services/topic-regeneration-service') as typeof import('@/lib/database/services/topic-regeneration-service');
-        void ensureTopicsRegenerated();
+        void catchUpTopicRegeneration();
       })
       .catch((error) =>
         logger.captureException(error, {
