@@ -13,7 +13,7 @@
 // cloud batch — the same round trip a multi-fact turn used to make — instead of
 // one batch per card.
 
-import { addFact, getFacts, replaceFact } from '../database/services/fact-service';
+import { FACT_TOPIC_SKILL, addFact, getFacts, replaceFact } from '../database/services/fact-service';
 import { TOPICS_FROM_CHAT } from '../database/services/topic-generation-status-service';
 import { detectFactConflicts } from '@/lib/news-harness/persona-management/fact-conflict';
 import { normalizeStatement } from '@/lib/news-harness/persona-management/fact-rules';
@@ -112,13 +112,16 @@ async function commitFactChoicesLocal(
     // addFact otherwise leaves the column NULL, which renders as done, so a
     // saved fact would flash done while its generation run is still ahead of
     // it. This path always enqueues, so it always owns that status.
+    // The skill is stored on the fact so a later regenerate run uses it, not the attribute's guess.
+    const skill = choice.skillId ? { [FACT_TOPIC_SKILL]: [choice.skillId] } : {};
     const saved = choice.replaces
       ? await replaceFact(choice.replaces, {
           statement,
+          ...(choice.skillId ? { metadata: skill } : {}),
           questionnaire: choice.questionnaire,
           topicsStatus: 'pending',
         })
-      : await addFact(statement, { [TOPICS_FROM_CHAT]: true } as unknown as Record<string, string[]>, choice.questionnaire, {
+      : await addFact(statement, { [TOPICS_FROM_CHAT]: true, ...skill } as unknown as Record<string, string[]>, choice.questionnaire, {
           topicsStatus: 'pending',
         });
     if (choice.replaces) replacedFactIds.push(choice.replaces);

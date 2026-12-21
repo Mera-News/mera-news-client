@@ -192,6 +192,19 @@ describe('commitFactChoices', () => {
 });
 
 describe('commitFactChoices with `replaces`', () => {
+  it('stores the topic skill on the fact, on an add and on a replace, so a regenerate run keeps it', async () => {
+    const [old] = await seedFacts(['Works in a bakery']);
+    await commitFactChoices([
+      { statement: 'Cycles to work', skillId: 'topics/interest' },
+      { statement: 'Plays chess' },
+      { statement: 'Runs a bakery', skillId: 'topics/profession', replaces: old.id },
+    ]);
+    const meta = new Map((await getFacts()).map((f) => [f.statement, f.metadata ?? {}]));
+    expect(meta.get('Cycles to work')?.topic_skill).toEqual(['topics/interest']);
+    expect(meta.get('Plays chess')).not.toHaveProperty('topic_skill');
+    expect(meta.get('Runs a bakery')?.topic_skill).toEqual(['topics/profession']);
+  });
+
   it('replaces in ONE write: the old fact and its topics are gone, the new fact is pending, none is added twice', async () => {
     const [old] = await seedFacts(['Lives in Amsterdam']);
     await createTopics([

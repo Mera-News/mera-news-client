@@ -2,7 +2,7 @@
 // the skill core on cloud and the local engine on device. Combination topics
 // come only from the deferred pass (topic-combo-handler.ts), cloud only.
 
-import { getFacts, isFactTopicsAuto } from '../../database/services/fact-service';
+import { getFacts, isFactTopicsAuto, topicSkillFor } from '../../database/services/fact-service';
 import { enqueueJob } from '../../database/services/inference-job-service';
 import { generateTopicsForFact } from '../../mera-protocol/topic-generation-service';
 import { useFloatingChatStore } from '../../stores/floating-chat-store';
@@ -22,7 +22,7 @@ import {
   settleEmptyTopicGeneration,
 } from '../../database/services/topic-generation-status-service';
 import { describeFactPlaces } from '../../news-harness/persona-management/fact-places';
-import { generateTopicsForFact as generateViaSkill, topicSkillForAttribute } from '@/lib/mera-harness';
+import { generateTopicsForFact as generateViaSkill } from '@/lib/mera-harness';
 import { topicCountRange } from '@/lib/mera-harness/core/topic-call';
 import { flushRemovedFacts } from '../../chat-session/chat-session';
 import { resolveEmptyChatFact } from '../../chat-session/fact-removal';
@@ -153,7 +153,7 @@ async function runSkillGuided(
       questionnaireAttribute: fact.questionnaireAttribute ?? null,
       ...(describeFactPlaces(fact) ? { places: describeFactPlaces(fact)! } : {}),
     },
-    skillId: payload.skillId ?? topicSkillForAttribute(fact.questionnaireAttribute),
+    skillId: topicSkillFor(fact, payload.skillId),
     existingTopics: ownTopics,
     declinedTopics: [...declined],
     append: payload.mode === 'append',
@@ -205,7 +205,7 @@ async function runSkillGuided(
 /** What a run reports. Never the statement or a topic text: both are persona content. */
 function topicGenFailureContext(payload: TopicGenPayload, fact: Fact): Record<string, unknown> {
   return {
-    skillId: payload.skillId ?? topicSkillForAttribute(fact.questionnaireAttribute),
+    skillId: topicSkillFor(fact, payload.skillId),
     attribute: fact.questionnaireAttribute ?? null,
   };
 }
@@ -365,7 +365,7 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
       generated,
       ownTopics,
       declined,
-      payload.skillId ?? topicSkillForAttribute(fact.questionnaireAttribute),
+      topicSkillFor(fact, payload.skillId),
     );
 
   const topics = freshTopics(generated, ownTopics, declined);
