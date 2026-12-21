@@ -53,8 +53,8 @@ construction".
 
 ## A news ask beside a fact
 A message that says something about them and also asks for news is separate facts, one per part.
-"I cycle to work, show cycling news and weather" is "Bikes to work" and "Wants to follow weather
-news". Leave out an ask the other fact already covers: cycling news comes with a cycling commute.
+"I run a bakery, show bakery news and weather" is "Runs a bakery" and "Wants to follow weather
+news". Leave out an ask the other fact already covers: bakery news comes with running a bakery.
 Weather means weather news and warnings: Mera reads published news only.
 
 ## The attribute key is one of six

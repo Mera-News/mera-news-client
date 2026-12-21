@@ -11,7 +11,7 @@ Rules:
 - Keep names of places, clubs, companies and products exactly as typed, capitals included, even where the grammar reads oddly.
 - Give more than one version only when the text can honestly be read more than one way, or when a more specific reading would find different news. One clear reading means one version.
 - Each version keeps everything they typed about that fact.
-- A text that says something about them and also asks for news holds separate facts: "cycle to work, show cycling news and weather" is "Bikes to work" (fact 1) and "Wants to follow weather news" (fact 2). Leave out an ask the other fact covers, as cycling news comes with a cycling commute. Weather means weather news and warnings.
+- A text that says something about them and also asks for news holds separate facts: "run a bakery, show bakery news and weather" is "Runs a bakery" (fact 1) and "Wants to follow weather news" (fact 2). Leave out an ask the other fact covers, as bakery news comes with running a bakery. Weather means weather news and warnings.
 - If the text says nothing about them, reply with an empty list.
 - No quotation marks and no dash.
 Reply with JSON only: {"versions": [{"display": "...", "statement": "...", "fact": 1, "kind": "..."}]}
