@@ -17,7 +17,7 @@ import { FACT_TOPIC_SKILL, addFact, getFacts, replaceFact } from '../database/se
 import { FACT_ENDS_AT } from '../database/services/fact-expiry';
 import { TOPICS_FROM_CHAT } from '../database/services/topic-generation-status-service';
 import { detectFactConflicts } from '@/lib/news-harness/persona-management/fact-conflict';
-import { normalizeStatement, upcomingEndDate } from '@/lib/news-harness/persona-management/fact-rules';
+import { normalizeStatement, upcomingEndDate, withKeptEndDate } from '@/lib/news-harness/persona-management/fact-rules';
 import { runGeoDerivationSweep } from '../database/services/geo-derivation-service';
 import { useFloatingChatStore } from '../stores/floating-chat-store';
 import logger from '../logger';
@@ -98,7 +98,8 @@ async function commitFactChoicesLocal(
   const freshEntries: { id: string; statement: string }[] = [];
 
   for (const choice of wanted) {
-    const statement = choice.statement.trim();
+    const endsAt = upcomingEndDate(choice.endsAt, Date.now());
+    const statement = withKeptEndDate(choice.statement.trim(), choice.endsAt, endsAt);
     const already = existingByStatement.get(normalizeStatement(statement));
     if (already) {
       // Already saved — a double tap, or the same reading arrived twice. Report
@@ -116,7 +117,6 @@ async function commitFactChoicesLocal(
     // saved fact would flash done while its generation run is still ahead of
     // it. This path always enqueues, so it always owns that status.
     // The skill is stored on the fact so a later regenerate run uses it, not the attribute's guess.
-    const endsAt = upcomingEndDate(choice.endsAt, Date.now());
     const skill: Record<string, string[]> = {
       ...(choice.skillId ? { [FACT_TOPIC_SKILL]: [choice.skillId] } : {}),
       ...(endsAt ? { [FACT_ENDS_AT]: [endsAt] } : {}),
