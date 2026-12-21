@@ -54,6 +54,8 @@ export interface PendingFactGroup {
    *  it and ADDS, which degrades to a duplicate the user can delete, never to
    *  a fact destroyed by a build that did not understand the field. */
   replaces?: string;
+  /** The day the fact ends (YYYY-MM-DD), committed as `metadata.ends_at`. Absent: kept. */
+  endsAt?: string;
 }
 
 /**
@@ -209,6 +211,7 @@ function parseSpine(value: unknown): PendingFactGroup[] {
       ...(typeof rec.topicSkillId === 'string' && rec.topicSkillId.trim().length > 0
         ? { topicSkillId: rec.topicSkillId }
         : {}),
+      ...(typeof rec.endsAt === 'string' ? { endsAt: rec.endsAt } : {}),
     });
   });
   return out;

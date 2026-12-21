@@ -238,6 +238,8 @@ export type ChatThreadItem =
       /** The topic guideline this fact's topics generate under, carried from
        *  the chat turn's route. null falls back to the shipped prompt. */
       topicSkillId: string | null;
+      /** The day the fact ends (YYYY-MM-DD), saved with it. Absent: kept. */
+      endsAt?: string | null;
       /** Set once the user skipped this group: renders the "Not saved" line
        *  with Undo, in place, instead of the readings. */
       dismissed: boolean;
@@ -267,6 +269,7 @@ export type ChatThreadItem =
         topicSkillId: string | null;
         /** The fact this group would replace, or null for a plain add. */
         replaces: string | null;
+        endsAt?: string | null;
       }[];
     }
   /**

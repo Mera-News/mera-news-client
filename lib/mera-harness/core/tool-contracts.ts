@@ -161,6 +161,7 @@ export const SAVE_FACTS_TOOL: ToolDefinition = {
               questionnaire_attribute: { type: 'string' },
               alternatives: { type: 'array', items: { type: 'string' } },
               replaces: { type: 'string' },
+              ends_at: { type: 'string' },
               placeChain: { type: 'object', properties: {} },
             },
             required: ['statement'],

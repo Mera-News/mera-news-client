@@ -218,6 +218,7 @@ export async function handleSaveExtractedFacts(
       // HONOURED is decided at commit time against a confirmed choice.
       ...(g.replaces ? { replaces: g.replaces } : {}),
       ...(g.topicSkillId ? { topicSkillId: g.topicSkillId } : {}),
+      ...(g.endsAt ? { endsAt: g.endsAt } : {}),
     })),
   };
 }

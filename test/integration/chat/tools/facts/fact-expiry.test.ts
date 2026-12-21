@@ -1,0 +1,84 @@
+// A fact that holds only for a while carries its end day. The day after, it goes with its topics and
+// one inbox row says so, with Undo for 7 days. No end day: kept.
+import database from '@/lib/database';
+import type NotificationModel from '@/lib/database/models/Notification';
+import { commitFactChoices } from '@/lib/chat-tools/fact-commit';
+import { handleSaveExtractedFacts } from '@/lib/chat-tools/tool-handlers';
+import { readPendingGroups } from '@/lib/chat-tools/fact-choice-resolution';
+import { getFacts } from '@/lib/database/services/fact-service';
+import { createTopics, getByFact } from '@/lib/database/services/topic-service';
+import { ENDED_UNDO_MS, expireEndedFacts, factEndsAt, restoreEndedFacts, setFactEndsAt } from '@/lib/database/services/fact-expiry';
+import { runGeoDerivationSweep } from '@/lib/database/services/geo-derivation-service';
+import { resetChatModules, setProcessingMode } from '@/test/integration/chat/_helpers';
+import { factNamed } from './kit';
+
+jest.setTimeout(30_000);
+
+const notifications = () => database.get<NotificationModel>('notifications').query().fetch();
+const at = (day: string) => new Date(`${day}T12:00:00`).getTime();
+
+beforeEach(async () => {
+  resetChatModules();
+  await setProcessingMode('cloud');
+  const { AppScheduler } = require('@/lib/scheduler/AppScheduler');
+  jest.spyOn(AppScheduler, 'trigger').mockResolvedValue('started');
+});
+afterEach(async () => {
+  jest.restoreAllMocks();
+  await runGeoDerivationSweep();
+});
+
+it('stages the end day the model gave on the card spine, and drops one that is not a date', async () => {
+  const out = await handleSaveExtractedFacts({
+    extracted_user_information: [
+      { statement: 'Visiting family in Porto', ends_at: '2027-01-10' },
+      { statement: 'Plays the cello', ends_at: 'soon' },
+    ],
+  });
+  expect(readPendingGroups(out).map((g) => g.endsAt)).toEqual(['2027-01-10', undefined]);
+});
+
+it('a commit with an end day stores it on the fact; the end day can be changed and cleared', async () => {
+  await commitFactChoices([{ statement: 'Visiting family in Porto', endsAt: '2027-01-10' }, { statement: 'Plays the cello' }]);
+  const porto = await factNamed('Visiting family in Porto');
+  expect(factEndsAt(porto)).toBe('2027-01-10');
+  expect(factEndsAt(await factNamed('Plays the cello'))).toBeNull();
+
+  await setFactEndsAt(porto.id, '2027-02-01');
+  expect(factEndsAt(await factNamed('Visiting family in Porto'))).toBe('2027-02-01');
+  await setFactEndsAt(porto.id, null);
+  expect(factEndsAt(await factNamed('Visiting family in Porto'))).toBeNull();
+});
+
+it('the day after its end day the fact and its topics go, one inbox row says so, and Undo brings it back', async () => {
+  await commitFactChoices([
+    { statement: 'Visiting family in Porto', endsAt: '2027-01-10' },
+    { statement: 'At a conference in Oslo', endsAt: '2027-01-09' },
+    { statement: 'Plays the cello' },
+  ]);
+  const porto = await factNamed('Visiting family in Porto');
+  await createTopics([{ factId: porto.id, text: 'Porto weather warnings', weight: 1 }]);
+
+  expect(await expireEndedFacts(at('2027-01-10'))).toBe(1); // Oslo only: Porto still holds on its last day
+  expect(await expireEndedFacts(at('2027-01-11'))).toBe(1);
+
+  expect((await getFacts()).map((f) => f.statement)).toEqual(['Plays the cello']);
+  expect(await getByFact(porto.id)).toHaveLength(0);
+  const rows = (await notifications()).filter((n) => n.type === 'facts_ended');
+  expect(rows).toHaveLength(2);
+  const context = JSON.parse(rows[1].contextJson!);
+  expect(context.statements).toBe('Visiting family in Porto');
+  expect(JSON.parse(rows[1].actionsJson!)).toEqual([{ id: 'restore-ended-facts', labelKey: 'notifications.factsEndedUndo' }]);
+
+  expect(await restoreEndedFacts(context, at('2027-01-11') + ENDED_UNDO_MS + 1)).toBe(false);
+  expect(await restoreEndedFacts(context, at('2027-01-12'))).toBe(true);
+  const back = await factNamed('Visiting family in Porto');
+  expect(factEndsAt(back)).toBeNull();
+  expect(back.topicsStatus).toBe('pending');
+});
+
+it('a fact with no end day is never removed', async () => {
+  await commitFactChoices([{ statement: 'Plays the cello' }]);
+  expect(await expireEndedFacts(at('2099-01-01'))).toBe(0);
+  expect(await notifications()).toHaveLength(0);
+});
