@@ -322,6 +322,8 @@ export type Mutation = {
   advanceOnboardingStage: UserPersona;
   deleteExpoPushToken: UserPersona;
   issueLlmWarning: UserPersona;
+  /** "Fact check again". Runs a fresh check of the article when its last check is more than 24h old, finding the article by `articleUrl` (the URL the check was served with) once the article and the stored check are gone. Null means it was checked within the last 24h and nothing was started; keep the answer you have. NOT_FOUND means the article can no longer be checked. Poll `cachedFactCheck` for the result. */
+  recheckFactCheck?: Maybe<FactCheck>;
   /** Create or find the cached fact check for an article. Idempotent — an existing check is returned as-is and costs nothing. Poll `factCheck` until status leaves pending/running. New clients need only `factCheck`, which creates on a miss by itself. `recheck: true` ("Fact check again") runs a fresh check when the stored one is complete/failed and older than 24h for this article; otherwise the row comes back unchanged with `recheckAvailableAt` in the future. */
   requestFactCheck: FactCheck;
   requestUnblock: UnblockRequest;
@@ -347,6 +349,13 @@ export type MutationDeleteExpoPushTokenArgs = {
 
 export type MutationIssueLlmWarningArgs = {
   input: IssueLlmWarningInput;
+};
+
+
+export type MutationRecheckFactCheckArgs = {
+  articleId: Scalars['ID']['input'];
+  articleTitle?: InputMaybe<Scalars['String']['input']>;
+  articleUrl: Scalars['String']['input'];
 };
 
 
@@ -411,7 +420,7 @@ export type NewsArticle = {
   entities?: Maybe<Array<Scalars['String']['output']>>;
   /** @deprecated Filled only when article enrichment runs. */
   event_type?: Maybe<Scalars['String']['output']>;
-  /** The article's cached fact check, or null when none exists. READ-ONLY: unlike the `factCheck` query it never creates one and never starts a job, so it is safe on every article open. Use the `factCheck` query to ASK for a check. */
+  /** Always null. Fact checks are read only by the device that asked, through the `factCheck` and `cachedFactCheck` queries. */
   factCheck?: Maybe<FactCheck>;
   /** @deprecated v1-only link to the fetch state machine; unused by the v3 pipeline. */
   fetchPublicationId?: Maybe<Scalars['ID']['output']>;

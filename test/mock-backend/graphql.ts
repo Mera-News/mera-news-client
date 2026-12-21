@@ -423,6 +423,9 @@ query<'cachedFactCheck'>('GetCachedFactCheckSourced', (c) => ({
 mutation<'requestFactCheck'>('RequestFactCheckAgainSourced', (c) => ({
     requestFactCheck: factCheckFor(c.variables.articleId ?? ARTICLE_IDS[0], c.now),
 }));
+mutation<'recheckFactCheck'>('RecheckFactCheckSourced', (c) => ({
+    recheckFactCheck: factCheckFor(c.variables.articleId ?? ARTICLE_IDS[0], c.now),
+}));
 query<'factCheck'>('GetFactCheck', (c) => ({
     factCheck: factCheckFor(c.variables.articleId ?? ARTICLE_IDS[0], c.now),
 }));

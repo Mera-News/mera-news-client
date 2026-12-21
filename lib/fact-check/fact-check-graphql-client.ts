@@ -87,6 +87,18 @@ const REQUEST_FACT_CHECK_AGAIN_SOURCED = gql`
   }
 `;
 
+/** "Fact check again" with the article URL the stored check was served with:
+ *  the server keeps a check only until the phone has it, and the article
+ *  itself only 48h, so the URL is how it finds the article. Null means checked
+ *  within the last 24h; the stored answer stays. */
+const RECHECK_FACT_CHECK_SOURCED = gql`
+  mutation RecheckFactCheckSourced($articleId: ID!, $articleUrl: String!, $articleTitle: String) {
+    recheckFactCheck(articleId: $articleId, articleUrl: $articleUrl, articleTitle: $articleTitle) {
+      ${FACT_CHECK_FIELDS_SOURCED}
+    }
+  }
+`;
+
 const REQUEST_FACT_CHECK_AGAIN = gql`
   mutation RequestFactCheckAgain($articleId: ID!) {
     requestFactCheck(articleId: $articleId, recheck: true) {
@@ -116,11 +128,15 @@ let recheckUnsupported = false;
 /** Set once a server rejects claim `sources` (deployed before it): the
  *  session then uses today's documents. */
 let claimSourcesUnsupported = false;
+/** Set once a server rejects `recheckFactCheck` (deployed before it): the
+ *  session then rechecks with `requestFactCheck(recheck: true)`. */
+let recheckByUrlUnsupported = false;
 
 /** Test seam: forget what an earlier test learned about the server. */
 export function resetFactCheckSchemaForTest(): void {
     recheckUnsupported = false;
     claimSourcesUnsupported = false;
+    recheckByUrlUnsupported = false;
 }
 
 interface FactCheckDocuments {
@@ -366,6 +382,17 @@ export async function requestFactCheckAgain(
     if (recheckUnsupported) return 'not-asked';
     try {
         await recordFactCheckAsked({ articleId, suggestionId: null, title: articleTitle ?? null }, Date.now(), true);
+        const byUrl = await recheckByUrl(articleId, articleTitle);
+        if (byUrl !== undefined) {
+            if (byUrl === null) {
+                // Checked recently: nothing started, so nothing to wait for.
+                await forgetFactCheckAsked(articleId);
+                return 'not-asked';
+            }
+            await storeServerFactCheck(articleId, byUrl, articleTitle);
+            if (!isTerminalStatus(byUrl.status)) ensureAskedFactCheckPoller();
+            return 'asked';
+        }
         const send = (mutation: ReturnType<typeof gql>) => client.mutate<{ requestFactCheck: FactCheckRow | null }>({
             mutation,
             variables: { articleId },
@@ -399,6 +426,31 @@ export async function requestFactCheckAgain(
             });
         }
         return 'not-asked';
+    }
+}
+
+/** `recheckFactCheck` with the stored check's URL. Undefined when it was not
+ *  sent (no stored URL, or a server without it, which latches the session);
+ *  otherwise the server's answer. Throws like the other sends. */
+async function recheckByUrl(
+    articleId: string,
+    articleTitle?: string | null,
+): Promise<FactCheckRow | null | undefined> {
+    if (recheckByUrlUnsupported || claimSourcesUnsupported) return undefined;
+    const stored = await getFactCheckForClaim(articleId);
+    const articleUrl = (stored?.payload as FactCheckRow | null)?.articleUrl;
+    if (!articleUrl) return undefined;
+    try {
+        const { data } = await client.mutate<{ recheckFactCheck: FactCheckRow | null }>({
+            mutation: RECHECK_FACT_CHECK_SOURCED,
+            variables: { articleId, articleUrl, articleTitle: articleTitle ?? stored?.articleTitle ?? null },
+            context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_FOUND'] },
+        });
+        return data?.recheckFactCheck ?? null;
+    } catch (err) {
+        if (!isValidationFailure(err)) throw err;
+        recheckByUrlUnsupported = true;
+        return undefined;
     }
 }
 

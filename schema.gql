@@ -383,6 +383,11 @@ type Mutation {
   issueLlmWarning(input: IssueLlmWarningInput!): UserPersona!
 
   """
+  "Fact check again". Runs a fresh check of the article when its last check is more than 24h old, finding the article by `articleUrl` (the URL the check was served with) once the article and the stored check are gone. Null means it was checked within the last 24h and nothing was started; keep the answer you have. NOT_FOUND means the article can no longer be checked. Poll `cachedFactCheck` for the result.
+  """
+  recheckFactCheck(articleId: ID!, articleTitle: String, articleUrl: String!): FactCheck
+
+  """
   Create or find the cached fact check for an article. Idempotent — an existing check is returned as-is and costs nothing. Poll `factCheck` until status leaves pending/running. New clients need only `factCheck`, which creates on a miss by itself. `recheck: true` ("Fact check again") runs a fresh check when the stored one is complete/failed and older than 24h for this article; otherwise the row comes back unchanged with `recheckAvailableAt` in the future.
   """
   requestFactCheck(articleId: ID!, recheck: Boolean! = false): FactCheck!
@@ -416,7 +421,7 @@ type NewsArticle {
   event_type: String @deprecated(reason: "Filled only when article enrichment runs.")
 
   """
-  The article's cached fact check, or null when none exists. READ-ONLY: unlike the `factCheck` query it never creates one and never starts a job, so it is safe on every article open. Use the `factCheck` query to ASK for a check.
+  Always null. Fact checks are read only by the device that asked, through the `factCheck` and `cachedFactCheck` queries.
   """
   factCheck: FactCheck
   fetchPublicationId: ID @deprecated(reason: "v1-only link to the fetch state machine; unused by the v3 pipeline.")
