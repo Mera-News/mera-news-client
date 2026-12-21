@@ -369,8 +369,9 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
       topicSkillFor(fact, payload.skillId),
       home,
     );
-  // The home this answer was made with, so a later home change knows to regenerate it.
-  if (home !== undefined && generated.length > 0) await stampTopicHome(payload.factId, home);
+  // The home this answer was made with, so a later home change knows to regenerate it. Never on
+  // Suggest more: it adds to topics made with the old home, and a new stamp would hide that.
+  if (home !== undefined && generated.length > 0 && !append) await stampTopicHome(payload.factId, home);
 
   const topics = freshTopics(generated, ownTopics, declined);
   // Counts only: a debug line is a breadcrumb in development builds and on anyone's console.

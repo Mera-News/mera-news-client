@@ -84,7 +84,7 @@ async function addFactLocal(
 
 /** A write that adds, rewords or removes a residence fact changes every other fact's Home line:
  *  their topics regenerate once. Fire-and-forget; lazy, as topic-regeneration-service imports this. */
-function afterHomeWrite(facts: readonly Pick<Fact, 'statement' | 'metadata' | 'questionnaireAttribute'>[]): void {
+function afterHomeWrite(facts: readonly Pick<Fact, 'statement'>[]): void {
   if (!facts.some(isResidenceFact)) return;
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const regen = require('./topic-regeneration-service') as typeof import('./topic-regeneration-service');
@@ -786,9 +786,10 @@ export const patchMetadata = command('patchMetadata', patchMetadataLocal);
 /** Fact metadata key: the Home line its topics were last made with, `[line]` (empty for none). */
 export const FACT_TOPIC_HOME = 'topic_home';
 
-/** Whether a fact is where the reader lives: its stored skill, its attribute or its wording. */
-export function isResidenceFact(fact: Pick<Fact, 'statement' | 'metadata' | 'questionnaireAttribute'>): boolean {
-  return topicSkillFor(fact) === 'topics/residence' || /^\s*lives?\s+in\b/i.test(fact.statement);
+/** Whether a fact says where the reader lives. Its wording only: the residence skill also files a
+ *  place travelled to every day, which is not home. */
+export function isResidenceFact(fact: Pick<Fact, 'statement'>): boolean {
+  return /^\s*lives?\s+in\b/i.test(fact.statement);
 }
 
 /** The Home line for one fact's topic call, read now: residence statements, onboarding country. */
@@ -802,7 +803,7 @@ export async function readHomeLine(factId: string, facts?: Fact[]): Promise<stri
   const homeCountry = home ? home.countryCode.toUpperCase() : null;
   return homeLineFor(
     factId,
-    all.map((f) => ({ id: f.id, statement: f.statement, createdAt: f.createdAt, isResidence: isResidenceFact(f) })),
+    all.map((f) => ({ id: f.id, statement: f.statement, createdAt: f.createdAt, isResidence: isResidenceFact(f), places: factPlaces(f) })),
     homeCountry,
   );
 }
