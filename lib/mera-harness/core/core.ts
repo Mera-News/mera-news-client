@@ -1829,6 +1829,15 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           sawContinuationTool = true;
           continue;
         }
+        // TWO QUESTIONS AT MOST PER FACT (owner rule). Each answer resumes the
+        // skill; after two the fact is offered with what they answered.
+        if (isFactSkill(skillLoaded) && (resumedSkill || choiceWasWaiting) && (turn.detailAsks ?? 0) >= 2) {
+          const out = { error: 'You already asked twice. Offer the fact now with saveExtractedFacts, with their answers written into the statement.' };
+          leg.toolResults.push({ name: call.name, result: out });
+          toolResultsThisTurn.push({ name: call.name, result: out });
+          sawContinuationTool = true;
+          continue;
+        }
         // Four or more chips: the first three, rather than a turn that ends
         // malformed with no question on screen (staging: "I like to read about").
         if (Array.isArray(args.options) && args.options.length > MAX_CHOICE_OPTIONS) args.options = args.options.slice(0, MAX_CHOICE_OPTIONS);
@@ -1850,6 +1859,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           continue;
         }
         proposedSomething = true;
+        if (isFactSkill(skillLoaded)) turn.detailAsks = (resumedSkill || choiceWasWaiting ? turn.detailAsks ?? 0 : 0) + 1;
         const chips = expandChoiceLabels(bindChoicePayloads(args.options, placeCandidates));
         turn.pendingChoice = { question, options: chips };
         turn.choiceTurn = turn.turnNumber;
@@ -3318,6 +3328,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   turn.lastRoute = routeKind;
   turn.lastSkill = skillLoaded;
   if (turn.pendingChoice === null) turn.choiceTurn = null;
+  if (turn.pendingChoice === null) turn.detailAsks = 0;
   // Held for the turn that answers, which arrives carrying only a chip label.
   turn.lastUserMessage = userMessage;
   turn.lastReply = (reply.trim() || acknowledgement.trim()) || null;

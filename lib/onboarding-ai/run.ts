@@ -29,6 +29,12 @@ function cloudSchema(task: OnboardingPromptInput['task']): JsonSchema {
   if (task !== 'clean-fact') return schema;
   const loose = JSON.parse(JSON.stringify(schema)) as { properties: { versions: { items: { properties: { kind: { enum?: string[] } } } } } };
   delete loose.properties.versions.items.properties.kind.enum;
+  // The cloud prompt alone may ask for one missing detail (the device prompt has no room for it).
+  (loose.properties as Record<string, unknown>).ask = {
+    type: 'object',
+    properties: { question: { type: 'string' }, options: { type: 'array', items: { type: 'string' }, maxItems: 3 } },
+    required: ['question', 'options'],
+  };
   return loose as unknown as JsonSchema;
 }
 

@@ -1,0 +1,59 @@
+// A clarifying question before a fact is saved: at most two per fact. A third is refused and the
+// fact is offered with what the reader answered.
+import { createAgentState, runAgentTurn, type AgentPersona } from '@/lib/mera-harness/core/core';
+import type { AgentDeps, AgentModelResult } from '@/lib/mera-harness/core/types';
+
+function res(over: Partial<AgentModelResult> = {}): AgentModelResult {
+  return { content: '', toolCalls: [], finishReason: 'stop', truncated: false, usage: null, modelSent: 'fake', latencyMs: 1, error: null, ...over };
+}
+const tc = (name: string, args: unknown = {}) => ({ name, argumentsRaw: JSON.stringify(args) });
+const ask = (question: string, options: string[]) => res({ toolCalls: [tc('ask_choice', { question, options })] });
+const save = (statement: string) => res({ toolCalls: [tc('saveExtractedFacts', { extracted_user_information: [{ statement }] })] });
+
+function harness(script: AgentModelResult[]) {
+  let i = 0;
+  const saveExtractedFacts = jest.fn(async (a: Record<string, unknown>) => ({ staged: true, factsSaved: 0, groupResolutions: {}, pendingFacts: a.extracted_user_information }));
+  const deps: AgentDeps = {
+    callModel: async () => script[Math.min(i++, script.length - 1)],
+    tools: {
+      findSimilarFacts: async () => ({ candidates: [] }),
+      lookupPlace: async () => ({ status: 'no_match', query: '' }) as never,
+      deleteUserFacts: async () => ({}),
+      saveExtractedFacts,
+    },
+    loadSkill: (id) => (id === 'facts/interest' ? 'INTEREST BODY' : null),
+    skillIds: () => ['facts/interest'],
+    now: () => 0,
+  };
+  return { deps, saveExtractedFacts, rest: (next: AgentModelResult[]) => { script.splice(0, script.length, ...next); i = 0; } };
+}
+const PERSONA: AgentPersona = { surface: 'CONFIG', languageName: 'English', facts: [] };
+
+it('asks twice at most, then offers the fact with the answers in it', async () => {
+  const h = harness([res({ content: 'Traffic.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }), ask('Which city?', ['Ghent', 'Brussels'])]);
+  const state = createAgentState(PERSONA);
+  const t1 = await runAgentTurn({ state, userMessage: 'Show me traffic news', deps: h.deps });
+  expect(t1.terminalReason).toBe('awaiting-user');
+
+  h.rest([ask('Which roads?', ['Ring road', 'E40'])]);
+  const t2 = await runAgentTurn({ state, userMessage: 'Ghent', deps: h.deps });
+  expect(t2.terminalReason).toBe('awaiting-user');
+
+  h.rest([ask('Mornings or evenings?', ['Mornings', 'Evenings']), save('Wants traffic news for the Ghent ring road'), res({ content: 'Here it is.' })]);
+  await runAgentTurn({ state, userMessage: 'Ring road', deps: h.deps });
+  expect(state.turn.pendingChoice).toBeNull();
+  expect(h.saveExtractedFacts).toHaveBeenCalledTimes(1);
+  expect(h.saveExtractedFacts.mock.calls[0][0].extracted_user_information).toEqual([{ statement: 'Wants traffic news for the Ghent ring road' }]);
+});
+
+it('counts again from zero for the next fact', async () => {
+  const h = harness([res({ content: 'Weather.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }), ask('Which place?', ['Ghent', 'Brussels'])]);
+  const state = createAgentState(PERSONA);
+  await runAgentTurn({ state, userMessage: 'Show me the weather', deps: h.deps });
+  h.rest([save('Wants weather news for Ghent')]);
+  await runAgentTurn({ state, userMessage: 'Ghent', deps: h.deps });
+
+  h.rest([res({ content: 'Traffic.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }), ask('Which road?', ['Ring road', 'E40'])]);
+  const t3 = await runAgentTurn({ state, userMessage: 'Show me traffic news', deps: h.deps });
+  expect(t3.terminalReason).toBe('awaiting-user');
+});

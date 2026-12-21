@@ -195,6 +195,20 @@ describe('cloud mode', () => {
     ]);
   });
 
+  it('carries a question for a missing detail on the first version, and none when the reply has none', async () => {
+    server.use(...mockGateway(reply({
+      versions: [{ display: 'Ik wil weernieuws', statement: 'Wants weather news', kind: 'interest' }],
+      ask: { question: 'Voor welke plek?', options: ['Amsterdam', 'Utrecht', 'Amsterdam'] },
+    })));
+    const out = await run(cleanFact({ typed: 'laat het weer zien', country: NL, place: 'Amsterdam' }, OPTS));
+    expect(out).toEqual([
+      { display: 'Ik wil weernieuws', statement: 'Wants weather news', skillId: 'topics/interest', ask: { question: 'Voor welke plek?', options: ['Amsterdam', 'Utrecht'] } },
+    ]);
+
+    server.use(...mockGateway(reply({ versions: [{ display: 'Ik speel cello', statement: 'Plays the cello', kind: 'interest' }] })));
+    expect((await run(cleanFact({ typed: 'speel cello', country: NL }, OPTS)))?.[0]).not.toHaveProperty('ask');
+  });
+
   it('reads a home kind written in capitals or as home or location as residence, so the home key is not lost', async () => {
     server.use(...mockGateway(reply({ versions: [
       { display: 'Ik woon in Amsterdam', statement: 'Lives in Amsterdam', kind: 'Residence' },

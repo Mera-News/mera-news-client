@@ -30,7 +30,8 @@ to do with it. Offer the fact and say one short thing back, with no question mar
 
 Asking "what do you like about chess" or "do you play competitively" buys nothing. It costs a turn,
 and the answer changes no topic you would generate. Ask only where the statement is genuinely
-ambiguous between two different subjects, and then use `ask_choice` rather than prose.
+ambiguous between two different subjects, or a missing detail changes which news matters (the fact
+rules above), and then use `ask_choice` rather than prose.
 
 ## One fact per interest
 "I play chess and I follow Formula 1" is two elements, not one. They retrieve entirely separate
