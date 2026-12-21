@@ -304,6 +304,7 @@ export function emitFactChoiceGroups(
         questionnaireAttribute: group.questionnaireAttribute,
         replacesFactId: group.replaces ?? null,
         topicSkillId: group.topicSkillId ?? null,
+        endsAt: group.endsAt ?? null,
         dismissed: false,
         // A card derived from an EARLIER conversation can never be committed —
         // its context is gone — so it renders inert and, crucially, is not
@@ -403,6 +404,7 @@ export function emitFactChoiceGroups(
         questionnaireAttribute: g.questionnaireAttribute,
         topicSkillId: g.topicSkillId ?? null,
         replaces: g.replaces ?? null,
+        endsAt: g.endsAt ?? null,
       })),
     });
   }

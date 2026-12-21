@@ -1246,8 +1246,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
             content: `user followed: ${(state.followedInChat ?? []).slice(0, 12).map((l) => escapeUntrusted(l, 80)).join(', ')}`,
           }]
         : []),
-      // TODAY, on the follow leg: a scope never names an ended year or season.
-      ...(skillLoaded === FOLLOW_STORY_SKILL
+      // TODAY, on the follow leg (a scope never names an ended year or season) and on a fact leg
+      // (an end day is written as a date).
+      ...(skillLoaded === FOLLOW_STORY_SKILL || isFactSkill(skillLoaded)
         ? [{ role: 'user' as const, content: `Today: ${new Date((deps.now ?? Date.now)()).toISOString().slice(0, 10)}` }]
         : []),
       // THE USER'S FILTERS, on legs that can stage a card only:

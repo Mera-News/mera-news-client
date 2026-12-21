@@ -1,0 +1,101 @@
+// A fact that holds only for a while carries the day it ends (`metadata.ends_at`, YYYY-MM-DD). The day
+// after, the fact and its topics go, and one inbox row says so with Undo for 7 days. Stored articles are
+// never pruned for it. No date means the fact is kept.
+
+import { platform } from '../../platform';
+import logger from '../../logger';
+import type { Fact } from '../../mera-protocol-toolkit/types';
+import { deleteFact, getFacts, patchMetadata } from './fact-service';
+
+export const FACT_ENDS_AT = 'ends_at';
+export const FACTS_ENDED = 'facts_ended';
+export const RESTORE_ENDED_FACTS = 'restore-ended-facts';
+export const ENDED_UNDO_MS = 7 * 24 * 60 * 60 * 1000;
+
+const END_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isEndDate(value: unknown): value is string {
+  return typeof value === 'string' && END_DATE.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+/** The fact's end day, or null when it is kept. */
+export function factEndsAt(fact: Pick<Fact, 'metadata'>): string | null {
+  const raw = (fact.metadata as Record<string, unknown> | null)?.[FACT_ENDS_AT];
+  const value = Array.isArray(raw) ? raw[0] : null;
+  return isEndDate(value) ? value : null;
+}
+
+/** Sets or clears (null) the end day. */
+export async function setFactEndsAt(factId: string, endsAt: string | null): Promise<void> {
+  if (endsAt !== null && !isEndDate(endsAt)) throw new Error('ends_at must be YYYY-MM-DD');
+  await patchMetadata(factId, { [FACT_ENDS_AT]: endsAt === null ? null : [endsAt] } as never);
+}
+
+/** The reader's calendar day. */
+function localDay(now: number): string {
+  const d = new Date(now);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export interface EndedFact {
+  statement: string;
+  attribute: string | null;
+  skillId: string | null;
+}
+
+/**
+ * Removes every fact whose end day has passed and leaves ONE inbox row naming them, with Undo for 7 days.
+ * Skipped on a paired phone: the pod runs the same sweep. Returns how many facts went.
+ */
+export async function expireEndedFacts(now = Date.now()): Promise<number> {
+  if (platform('lib/database/services/fact-expiry').podCommand) return 0;
+  const today = localDay(now);
+  const ended = (await getFacts()).filter((f) => {
+    const end = factEndsAt(f);
+    return end !== null && end < today;
+  });
+  if (ended.length === 0) return 0;
+  const gone: EndedFact[] = [];
+  for (const f of ended) {
+    try {
+      await deleteFact(f.id, { keepArticles: true });
+      const skill = (f.metadata as Record<string, unknown> | null)?.topic_skill;
+      gone.push({ statement: f.statement, attribute: f.questionnaireAttribute ?? null, skillId: Array.isArray(skill) && typeof skill[0] === 'string' ? skill[0] : null });
+    } catch (err) {
+      logger.warn('[fact-expiry] delete failed', { factId: f.id, error: String(err) });
+    }
+  }
+  if (gone.length === 0) return 0;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { notify } = require('./notification-service') as typeof import('./notification-service');
+  await notify({
+    type: FACTS_ENDED,
+    title: 'notifications.factsEndedTitle',
+    body: 'notifications.factsEndedBody',
+    context: { statements: gone.map((g) => g.statement).join('; '), facts: gone, undoUntil: now + ENDED_UNDO_MS },
+    actions: [{ id: RESTORE_ENDED_FACTS, labelKey: 'notifications.factsEndedUndo' }],
+    source: 'fact-expiry',
+  });
+  logger.info('[fact-expiry] ended facts removed', { count: gone.length });
+  return gone.length;
+}
+
+/** Undo: the facts come back with no end day, and their topics are made again. False after 7 days. */
+export async function restoreEndedFacts(context: { facts?: unknown; undoUntil?: unknown }, now = Date.now()): Promise<boolean> {
+  if (typeof context.undoUntil !== 'number' || now > context.undoUntil) return false;
+  const facts = (Array.isArray(context.facts) ? context.facts : []).filter(
+    (f): f is EndedFact => !!f && typeof (f as EndedFact).statement === 'string' && (f as EndedFact).statement.trim() !== '',
+  );
+  if (facts.length === 0) return false;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { commitFactChoices } = require('../../chat-tools/fact-commit') as typeof import('../../chat-tools/fact-commit');
+  await commitFactChoices(
+    facts.map((f) => ({
+      statement: f.statement,
+      ...(f.attribute ? { questionnaire: { attribute: f.attribute } } : {}),
+      ...(f.skillId ? { skillId: f.skillId } : {}),
+    })),
+  );
+  return true;
+}

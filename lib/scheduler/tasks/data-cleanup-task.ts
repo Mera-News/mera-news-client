@@ -8,6 +8,7 @@ import { refreshSuggestionsInStoreUnsafe } from '@/lib/services/SuggestionSyncSe
 import { AppScheduler } from '../AppScheduler';
 import { backgroundWorkIsIdle } from '../background-idle';
 import { pruneOldJobs } from '../scheduler-persistence';
+import { expireEndedFacts } from '@/lib/database/services/fact-expiry';
 
 const SUGGESTION_TTL_MS = 48 * 60 * 60 * 1000;
 const IMPRESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -38,6 +39,10 @@ AppScheduler.register({
   exclusive: true,
   handler: async (_input, ctx) => {
     await pruneOldJobs();
+
+    // A fact past its end day goes with its topics; one inbox row offers Undo.
+    const endedCount = await expireEndedFacts();
+    if (endedCount > 0) ctx.log(`removed ${endedCount} facts past their end day`);
 
     // Before the sweep deletes them: rows that reached the Feed mark their topics as live.
     await stampTopicSignalsFromFeed();

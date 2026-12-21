@@ -24,6 +24,8 @@ export type FactEntry =
        *  Absent means the shipped one-size prompt generates this fact's
        *  topics. */
       topic_skill_id?: string;
+      /** The day a fact that holds only for a while ends, YYYY-MM-DD. */
+      ends_at?: string;
       /**
        * 0-3 ALTERNATIVE readings of the same thing the user said, offered
        * alongside `statement` so the user picks which one Mera saves.
@@ -190,6 +192,8 @@ export interface FactChoiceGroup {
    *  the chat turn's route. Without it every fact takes the shipped one-size
    *  prompt and the per-kind `topics/*` skills never run at all. */
   topicSkillId?: string;
+  /** The day a fact that holds only for a while ends, YYYY-MM-DD, as the model gave it. */
+  endsAt?: string;
 }
 
 /**
@@ -240,6 +244,7 @@ export function filterFactChoiceGroups(
       questionnaire,
       ...(replaces ? { replaces } : {}),
       ...(topicSkillId ? { topicSkillId } : {}),
+      ...(typeof entry !== 'string' && typeof entry.ends_at === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.ends_at) ? { endsAt: entry.ends_at } : {}),
     });
   }
 

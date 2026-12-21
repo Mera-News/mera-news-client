@@ -183,11 +183,13 @@ export async function markTopicsReviewed(id: string, at: Date = new Date()): Pro
   await patchMetadataLocal(id, { topicsReviewedAt: [at.toISOString()] });
 }
 
-async function deleteFactLocal(id: string): Promise<void> {
+async function deleteFactLocal(id: string, opts: { keepArticles?: boolean } = {}): Promise<void> {
   const record = await factsCollection.find(id);
   const gone = toFact(record);
   await record.destroyCascade();
   afterHomeWrite([gone]);
+  // An ended fact keeps the articles it brought: they age out on their own.
+  if (opts.keepArticles) return;
   const purged = await purgeDeadTopicSuggestions();
   if (purged > 0) {
     logger.warn('[fact-service] Purged suggestions for deleted fact', { factId: id, purged });

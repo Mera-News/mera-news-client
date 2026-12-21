@@ -14,6 +14,7 @@
 // one batch per card.
 
 import { FACT_TOPIC_SKILL, addFact, getFacts, replaceFact } from '../database/services/fact-service';
+import { FACT_ENDS_AT, isEndDate } from '../database/services/fact-expiry';
 import { TOPICS_FROM_CHAT } from '../database/services/topic-generation-status-service';
 import { detectFactConflicts } from '@/lib/news-harness/persona-management/fact-conflict';
 import { normalizeStatement } from '@/lib/news-harness/persona-management/fact-rules';
@@ -42,6 +43,8 @@ export interface FactChoiceCommit {
    * can be deleted and a lost fact cannot.
    */
   replaces?: string;
+  /** The day a fact that holds only for a while ends (YYYY-MM-DD): stored as `metadata.ends_at`. */
+  endsAt?: string;
 }
 
 export interface FactCommitResult {
@@ -113,11 +116,14 @@ async function commitFactChoicesLocal(
     // saved fact would flash done while its generation run is still ahead of
     // it. This path always enqueues, so it always owns that status.
     // The skill is stored on the fact so a later regenerate run uses it, not the attribute's guess.
-    const skill: Record<string, string[]> = choice.skillId ? { [FACT_TOPIC_SKILL]: [choice.skillId] } : {};
+    const skill: Record<string, string[]> = {
+      ...(choice.skillId ? { [FACT_TOPIC_SKILL]: [choice.skillId] } : {}),
+      ...(isEndDate(choice.endsAt) ? { [FACT_ENDS_AT]: [choice.endsAt] } : {}),
+    };
     const saved = choice.replaces
       ? await replaceFact(choice.replaces, {
           statement,
-          ...(choice.skillId ? { metadata: skill } : {}),
+          ...(Object.keys(skill).length > 0 ? { metadata: skill } : {}),
           questionnaire: choice.questionnaire,
           topicsStatus: 'pending',
         })
