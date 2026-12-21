@@ -181,6 +181,20 @@ describe('cloud mode', () => {
     expect(gatewayCalls('chat')[0].messages[0].content).toContain('Dutch');
   });
 
+  it('reads a fact and a news ask in one text as separate facts: the first fact leads, each later one carries its part', async () => {
+    server.use(...mockGateway(reply({ versions: [
+      { display: 'Ik wil weernieuws volgen', statement: 'Wants to follow weather news', kind: 'interest', fact: 2 },
+      { display: 'Ik fiets naar mijn werk', statement: 'Bikes to work', kind: 'interest', fact: 1 },
+      { display: 'Ik fiets naar kantoor', statement: 'Cycles to the office', kind: 'interest', fact: 1 },
+    ] })));
+    const out = await run(cleanFact({ typed: 'fiets naar werk, laat fietsnieuws en weer zien', country: NL }, OPTS));
+    expect(out).toEqual([
+      { display: 'Ik fiets naar mijn werk', statement: 'Bikes to work', skillId: 'topics/interest' },
+      { display: 'Ik fiets naar kantoor', statement: 'Cycles to the office', skillId: 'topics/interest' },
+      { display: 'Ik wil weernieuws volgen', statement: 'Wants to follow weather news', skillId: 'topics/interest', part: 1 },
+    ]);
+  });
+
   it('reads a home kind written in capitals or as home or location as residence, so the home key is not lost', async () => {
     server.use(...mockGateway(reply({ versions: [
       { display: 'Ik woon in Amsterdam', statement: 'Lives in Amsterdam', kind: 'Residence' },
