@@ -31,6 +31,12 @@ export function upcomingEndDate(value: unknown, now: number): string | null {
   return isEndDate(next) && next >= today ? next : null;
 }
 
+/** The statement with a written end day replaced by the day kept, so a moved year never leaves the old
+ *  date in the fact's own words. */
+export function withKeptEndDate(statement: string, written: unknown, kept: string | null): string {
+  return kept && isEndDate(written) && written !== kept ? statement.split(written).join(kept) : statement;
+}
+
 /** A fact entry from the LLM — either a plain string (legacy) or an object with
  *  questionnaire metadata. */
 export type FactEntry =
@@ -257,9 +263,10 @@ export function filterFactChoiceGroups(
     rejected.push(...groupRejected);
     if (accepted.length === 0) continue;
 
-    const endsAt = typeof entry === 'string' ? null : upcomingEndDate(entry.ends_at, Date.now());
+    const written = typeof entry === 'string' ? undefined : entry.ends_at;
+    const endsAt = upcomingEndDate(written, Date.now());
     groups.push({
-      options: accepted.slice(0, MAX_FACT_CHOICE_OPTIONS).map((a) => a.statement),
+      options: accepted.slice(0, MAX_FACT_CHOICE_OPTIONS).map((a) => withKeptEndDate(a.statement, written, endsAt)),
       // The attribute belongs to the FACT, not to a reading of it, so it is
       // taken from the entry rather than from whichever option survived.
       // It must reach `addFact`: resolveUserLocationFact keys on it, and a

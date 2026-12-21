@@ -110,6 +110,19 @@ describe('an end day already past', () => {
     expect(factEndsAt(await factNamed('At a fair in Lyon'))).toBeNull();
     expect(await expireEndedFacts(at('2026-12-22'))).toBe(0);
   });
+
+  it('a statement that writes the moved day gets next year too, on the card and in the saved fact', async () => {
+    const out = await handleSaveExtractedFacts({
+      extracted_user_information: [{ statement: 'Working on a project in Berlin until 2026-01-20', ends_at: '2026-01-20' }],
+    });
+    expect(readPendingGroups(out)[0].options).toEqual(['Working on a project in Berlin until 2027-01-20']);
+
+    await commitFactChoices([{ statement: 'On a course in Ghent until 2026-01-15', endsAt: '2026-01-15' }]);
+    const facts = (await getFacts()).map((f) => f.statement);
+    expect(facts).toContain('On a course in Ghent until 2027-01-15');
+    expect(facts).not.toContain('On a course in Ghent until 2026-01-15');
+    expect(factEndsAt(await factNamed('On a course in Ghent until 2027-01-15'))).toBe('2027-01-15');
+  });
 });
 
 it('a fact on screen is not removed until the next sweep after the reader leaves it', async () => {
