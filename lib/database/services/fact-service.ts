@@ -139,25 +139,27 @@ async function addFactLocal(
 
 export const addFact = command('addFact', addFactLocal);
 
+/** A statement never changes in place: a new wording is a new fact (`replaceFact`), so its links,
+ *  topics and places are worked out again. */
+export class FactStatementImmutable extends Error {
+  constructor() {
+    super('A fact statement cannot be edited; replace the fact instead');
+    this.name = 'FactStatementImmutable';
+  }
+}
+
 async function updateFactLocal(
   id: string,
   updates: Partial<Pick<Fact, 'statement' | 'metadata'>>,
 ): Promise<Fact> {
   const record = await factsCollection.find(id);
+  if (updates.statement !== undefined && updates.statement !== record.statement) throw new FactStatementImmutable();
   const metadata = updates.metadata !== undefined ? updates.metadata : record.metadata;
-  const reworded = updates.statement !== undefined && updates.statement !== record.statement;
-  await record.updateFact(updates.statement ?? record.statement, reworded ? dropEmptyClock(metadata) : metadata);
+  await record.updateFact(record.statement, metadata);
   return toFact(record);
 }
 
 export const updateFact = command('updateFact', updateFactLocal);
-
-/** A reworded fact is a new question: its empty runs say nothing about it. */
-function dropEmptyClock(metadata: Fact['metadata']): Fact['metadata'] {
-  if (!metadata) return metadata;
-  const { topics_empty_since: _s, topics_empty_runs: _r, topics_retry_at: _a, topics_unreadable_runs: _u, topics_ask_removal: _t, ...rest } = metadata as LooseMetadata;
-  return rest as Fact['metadata'];
-}
 
 /**
  * APPEND topic texts onto a fact's `metadata.topics`, preserving what is there.

@@ -2,6 +2,7 @@
 // append / prune, the topics_status transitions and the rescue sweep, replaceFact's one batch, and
 // the live observables the fact card renders.
 import {
+  FactStatementImmutable,
   PENDING_TOPICS_STALE_MS,
   addFact,
   appendFactMetadataTopics,
@@ -93,13 +94,16 @@ describe('addFact', () => {
 });
 
 describe('updateFact', () => {
-  it('writes a new statement and keeps the metadata', async () => {
+  it('refuses a new statement and changes nothing; the same statement passes', async () => {
     const f = await addFact('old', { topics: ['original'] });
 
-    const out = await updateFact(f.id, { statement: 'new statement' });
+    await expect(updateFact(f.id, { statement: 'new statement', metadata: { topics: ['x'] } })).rejects.toBeInstanceOf(
+      FactStatementImmutable,
+    );
+    expect(await factOf(f.id)).toMatchObject({ statement: 'old', metadata: { topics: ['original'] } });
 
-    expect(out).toMatchObject({ id: f.id, statement: 'new statement', metadata: { topics: ['original'] } });
-    expect(await factOf(f.id)).toMatchObject({ statement: 'new statement', metadata: { topics: ['original'] } });
+    await updateFact(f.id, { statement: 'old', metadata: { topics: ['updated'] } });
+    expect(await factOf(f.id)).toMatchObject({ statement: 'old', metadata: { topics: ['updated'] } });
   });
 
   it('writes new metadata and keeps the statement', async () => {

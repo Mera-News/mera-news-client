@@ -10,7 +10,9 @@
 //   filter that eats everything; an empty append is not reported; a throw records a failure;
 //   deleted fact is a no-op. On-device: no location and no other facts; first run with nothing
 //   usable settles as an error. Only non-combo own topics listed.
-import { addFact, getFacts, getTopicsStatus, deleteFact, updateFact, writeFactLinks } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, getTopicsStatus, deleteFact, writeFactLinks } from '@/lib/database/services/fact-service';
+import database from '@/lib/database';
+import type FactModel from '@/lib/database/models/Fact';
 import * as changeLog from '@/lib/database/services/persona-change-log-service';
 import { completeTopicGeneration } from '@/lib/database/services/topic-generation-status-service';
 import { generateMoreTopicsForFact } from '@/lib/database/services/topic-planning-service';
@@ -441,18 +443,14 @@ describe('cloud: the skill core, isolated', () => {
       expect(await lifecycle()).not.toHaveProperty('topicGenError');
     });
 
-    it('rewording a fact drops its clock', async () => {
-      const fact = await emptied();
-
-      await updateFact(fact.id, { statement: 'Works as a midwife' });
-
-      expect(await lifecycle()).not.toHaveProperty('topics_empty_since');
-    });
-
     it('drops an answer for words the fact no longer says, and a first run owes the new wording a run', async () => {
       const fact = await pendingFact(JOB, 'profession: job role and industry');
       server.use(...mockGateway(() => {
-        void updateFact(fact.id, { statement: 'Works as a midwife' });
+        // An older writer that still rewords in place.
+        void database.write(async () => {
+          const row = await database.get<FactModel>('facts').find(fact.id);
+          await row.update((r) => { r.statement = 'Works as a midwife'; });
+        });
         return '["Nurse staffing"]';
       }));
 

@@ -1,6 +1,6 @@
 // The empty-fact lifecycle: stuck facts move on, background ladders run on their slots, and a fact
 // goes only when every guard holds, in one write with its inbox row and audit entry.
-import { addFact, getFacts, getTopicsStatus, isRemovableEmptyFact, patchMetadata, removeEmptyFact, setFactTopicsAuto, updateFact } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, getTopicsStatus, isRemovableEmptyFact, patchMetadata, removeEmptyFact, setFactTopicsAuto } from '@/lib/database/services/fact-service';
 import { enqueueJob } from '@/lib/database/services/inference-job-service';
 import { getByTypes } from '@/lib/database/services/notification-service';
 import { countEmptyFactRemovals, getRecent } from '@/lib/database/services/persona-change-log-service';
@@ -263,9 +263,6 @@ describe('removal', () => {
 
     await enqueueJob('topic_gen', { factId: fact.id, factStatement: STATEMENT, useCloud: true, mode: 'append' });
     expect(await removeEmptyFact(fact.id, STATEMENT, T0)).toBe(false);
-
-    await updateFact(fact.id, { statement: 'Reworded' });
-    expect(await meta(fact.id)).not.toHaveProperty('topics_empty_since');
   });
 
   it('nothing promises removal while the flag is off', async () => {

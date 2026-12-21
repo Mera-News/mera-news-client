@@ -4,7 +4,7 @@
 import { Q } from '@nozbe/watermelondb';
 import database from '@/lib/database';
 import { isComboPending } from '@/lib/database/services/combo-pass-service';
-import { addFact, deleteFact, getFacts, updateFact } from '@/lib/database/services/fact-service';
+import { addFact, deleteFact, getFacts, replaceFact } from '@/lib/database/services/fact-service';
 import * as settingService from '@/lib/database/services/setting-service';
 import type InferenceJobModel from '@/lib/database/models/InferenceJob';
 import {
@@ -69,10 +69,10 @@ describe('opening and closing a draft', () => {
   it.each([
     ['an added fact', async () => void (await addFact('Works as a nurse'))],
     [
-      'an updated fact',
+      'a replaced fact',
       async () => {
         const [first] = await getFacts();
-        await updateFact(first.id, { statement: 'Lives in Lisbon' });
+        await replaceFact(first.id, { statement: 'Lives in Lisbon' });
       },
     ],
     [

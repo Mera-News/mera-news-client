@@ -3,6 +3,7 @@
 // mints its own change-log row); the cloud-only ones run on the gateway mock.
 import { getFacts } from '@/lib/database/services/fact-service';
 import * as factService from '@/lib/database/services/fact-service';
+import * as geoDerivation from '@/lib/database/services/geo-derivation-service';
 import { createTopics, getAllByNormalizedText } from '@/lib/database/services/topic-service';
 import * as suppressions from '@/lib/database/services/suppression-service';
 import { getPreferenceKind } from '@/lib/database/services/publication-preference-service';
@@ -32,6 +33,9 @@ beforeEach(async () => {
   showDialog.mockReset().mockResolvedValue(true);
   testHost.submitFeatureRequest = submitFeatureRequest;
   testHost.showDialog = showDialog;
+  // update_fact replaces through the fact commit, which starts a geo sweep it does not wait for;
+  // its cloud call would outlive the test and hold the next one's gateway.
+  jest.spyOn(geoDerivation, 'runGeoDerivationSweep').mockResolvedValue(undefined as never);
 });
 
 afterEach(() => {
@@ -61,15 +65,18 @@ describe('fact actions', () => {
     expect(await getFacts()).toEqual([]);
   });
 
-  it('update_fact rewrites the statement and regenerates that fact\'s own topics, isolated', async () => {
-    const [fact] = await seedFacts(['old']);
+  it('update_fact replaces the fact: a new id, the old one gone, then a link job and its own topics', async () => {
+    const fact = (await seedFacts(['old', 'Lives in Pune'])).find((f) => f.statement === 'old')!;
 
     const result = await executeProposalActions([{ type: 'update_fact', fact_id: fact.id, new_statement: 'new statement' }]);
 
-    expect((await getFacts())[0].statement).toBe('new statement');
-    expect((await pollUntil(() => queuedJobs('topic_gen'), (j) => j.length > 0)).map((j) => j.payload)).toEqual([
-      { factId: fact.id, factStatement: 'new statement', useCloud: true },
-    ]);
+    const after = await getFacts();
+    expect(after.map((f) => f.statement).sort()).toEqual(['Lives in Pune', 'new statement']);
+    const fresh = after.find((f) => f.statement === 'new statement')!;
+    expect(fresh.id).not.toBe(fact.id);
+    expect(after.some((f) => f.id === fact.id)).toBe(false);
+    expect((await queuedJobs('fact_link')).map((j) => j.payload.factId)).toEqual([fresh.id]);
+    expect((await pollUntil(() => queuedJobs('topic_gen'), (j) => j.length > 0)).map((j) => j.payload.factId)).toEqual([fresh.id]);
     expect(result).toEqual({ ...NOTHING, applied: 1 });
   });
 

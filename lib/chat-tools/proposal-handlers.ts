@@ -8,11 +8,12 @@ import {
   getFacts,
   setFactPlaces,
   patchMetadata,
-  updateFact,
 } from '../database/services/fact-service';
 import type { Fact } from '../mera-protocol-toolkit/types';
 import { useFloatingChatStore } from '../stores/floating-chat-store';
 import { triggerTopicGeneration } from './tool-handlers';
+import { commitFactChoices } from './fact-commit';
+import { queueFactLinks } from '../inference/handlers/fact-link-handler';
 import { blockIfOnDevice } from '../llm/cloud-only-notice';
 import type { ProposalAction } from '../llm/types';
 import { submitFeatureRequest } from '../platform/feedback';
@@ -171,10 +172,8 @@ export async function executeProposalActions(
             errors.push(`update_fact: empty statement for ${action.fact_id}`);
             break;
           }
-          await updateFact(action.fact_id, { statement });
-          // A reworded fact gets topics for its new wording, isolated like
-          // every other run; the job excludes what it already has.
-          newFactEntries.push({ id: action.fact_id, statement });
+          // A new wording is a new fact: one replace, which links it, queues its topics and clears the old one.
+          await commitFactChoices([{ statement, replaces: action.fact_id }]);
           applied++;
           break;
         }
@@ -484,6 +483,12 @@ export async function executeProposalActions(
   }
 
   // Added and reworded facts need topics generated (same trigger as chat fact-saving).
+  if (newFactEntries.length > 0) {
+    // Queued first: the queue runs a fact's link job before its topic job, which reads the links.
+    await queueFactLinks(newFactEntries.map((e) => e.id)).catch((err: unknown) =>
+      logger.warn('[proposal-handlers] fact link queue failed', { error: String(err) }),
+    );
+  }
   triggerTopicGeneration(newFactEntries);
 
   useFloatingChatStore.getState().notifyFactMutation();
