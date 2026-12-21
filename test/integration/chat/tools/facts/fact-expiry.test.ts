@@ -68,6 +68,7 @@ it('the day after its end day the fact and its topics go, one inbox row says so,
   expect(rows).toHaveLength(2);
   const context = JSON.parse(rows[1].contextJson!);
   expect(context.statements).toBe('Visiting family in Porto');
+  expect(context.count).toBe(1);
   expect(JSON.parse(rows[1].actionsJson!)).toEqual([{ id: 'restore-ended-facts', labelKey: 'notifications.factsEndedUndo' }]);
 
   expect(await restoreEndedFacts(context, at('2027-01-11') + ENDED_UNDO_MS + 1)).toBe(false);

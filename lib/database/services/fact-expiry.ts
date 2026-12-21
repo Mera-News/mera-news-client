@@ -73,7 +73,7 @@ export async function expireEndedFacts(now = Date.now()): Promise<number> {
     type: FACTS_ENDED,
     title: 'notifications.factsEndedTitle',
     body: 'notifications.factsEndedBody',
-    context: { statements: gone.map((g) => g.statement).join('; '), facts: gone, undoUntil: now + ENDED_UNDO_MS },
+    context: { statements: gone.map((g) => g.statement).join('; '), count: gone.length, facts: gone, undoUntil: now + ENDED_UNDO_MS },
     actions: [{ id: RESTORE_ENDED_FACTS, labelKey: 'notifications.factsEndedUndo' }],
     source: 'fact-expiry',
   });
