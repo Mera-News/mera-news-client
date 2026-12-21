@@ -236,6 +236,8 @@ export interface AgentTurnState {
    *  they travel (chips). Holds the trip, so an answer finishes it with no model
    *  call and a message about something else still gets what was held. */
   tripAsk?: { stage: 'when' | 'how'; trip: Record<string, unknown>; mode: 'flight' | 'train' | 'car' | null } | null;
+  /** Questions asked on a fact skill since its fact was last offered: two at most. */
+  detailAsks?: number;
 }
 
 export function createAgentTurnState(): AgentTurnState {

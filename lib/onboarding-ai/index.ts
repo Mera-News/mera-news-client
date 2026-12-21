@@ -35,6 +35,9 @@ export interface FactVersion {
   /** Which fact of the typed text this reads, when the text holds several: absent for the first, 1 for
    *  the second. Readings of one part are alternatives; different parts are separate facts. */
   part?: number;
+  /** On the first version only: one question for a missing detail that changes which news matters,
+   *  with 2 or 3 likely answers. Cloud only. */
+  ask?: { question: string; options: string[] };
 }
 
 const norm = comparableStatement;
@@ -171,6 +174,14 @@ const HOME_KIND_WORDS = new Set(['home', 'location', 'residency']);
 
 /** What the reader typed after "I", as up to three readings per fact (a text can hold several facts):
  *  shown text, English statement, topic skill. The first fact's readings come first. */
+function readAsk(raw: unknown): FactVersion['ask'] | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const question = text((raw as { question?: unknown }).question);
+  const list = (raw as { options?: unknown }).options;
+  const options = [...new Set((Array.isArray(list) ? list : []).map(text).filter(Boolean))].slice(0, 3);
+  return question && options.length >= 1 ? { question, options } : null;
+}
+
 export async function cleanFact(
   input: { typed: string; country: OnboardingCountry; place?: string | null },
   opts: OnboardingCallOptions,
@@ -201,10 +212,13 @@ export async function cleanFact(
     parts.set(part, versions);
   }
   // Renumbered in order, so a reply that skipped a number still leads with its first fact.
-  return [...parts.keys()].sort((a, b) => a - b).flatMap((k, i) =>
+  const out: FactVersion[] = [...parts.keys()].sort((a, b) => a - b).flatMap((k, i) =>
     parts.get(k)!.map((v) => {
       const { part: _part, ...rest } = v;
       return i > 0 ? { ...rest, part: i } : rest;
     }),
   );
+  const ask = readAsk((value as { ask?: unknown } | null)?.ask);
+  if (ask && out.length > 0) out[0] = { ...out[0], ask };
+  return out;
 }

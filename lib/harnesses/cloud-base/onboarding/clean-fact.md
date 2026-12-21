@@ -12,6 +12,7 @@ Rules:
 - Give more than one version only when the text can honestly be read more than one way, or when a more specific reading would find different news. One clear reading means one version.
 - Each version keeps everything they typed about that fact.
 - A text that says something about them and also asks for news holds separate facts: "run a bakery, show bakery news and weather" is "Runs a bakery" (fact 1) and "Wants to follow weather news" (fact 2). Leave out an ask the other fact covers, as bakery news comes with running a bakery. Weather means weather news and warnings.
+- When a missing detail would change which news matters (which place for weather, traffic or local rules; where they travel from and how; when something that holds only for a while ends), add "ask" beside the versions: one short question in {{languageName}} and 2 or 3 likely answers, the place they live first where it fits. A text that gives the detail, or a fact that needs none, has no ask.
 - If the text says nothing about them, reply with an empty list.
 - No quotation marks and no dash.
-Reply with JSON only: {"versions": [{"display": "...", "statement": "...", "fact": 1, "kind": "..."}]}
+Reply with JSON only: {"versions": [{"display": "...", "statement": "...", "fact": 1, "kind": "..."}], "ask": {"question": "...", "options": ["..."]}} with "ask" left out when there is none.
