@@ -77,7 +77,18 @@ async function addFactLocal(
       }
     });
   });
-  return toFact(record);
+  const fact = toFact(record);
+  afterHomeWrite([fact]);
+  return fact;
+}
+
+/** A write that adds, rewords or removes a residence fact changes every other fact's Home line:
+ *  their topics regenerate once. Fire-and-forget; lazy, as topic-regeneration-service imports this. */
+function afterHomeWrite(facts: readonly Pick<Fact, 'statement' | 'metadata' | 'questionnaireAttribute'>[]): void {
+  if (!facts.some(isResidenceFact)) return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const regen = require('./topic-regeneration-service') as typeof import('./topic-regeneration-service');
+  void regen.regenerateForHomeChange();
 }
 
 export const addFact = command('addFact', addFactLocal);
@@ -99,8 +110,11 @@ async function updateFactLocal(
   const record = await factsCollection.find(id);
   const metadata = updates.metadata !== undefined ? updates.metadata : record.metadata;
   const reworded = updates.statement !== undefined && updates.statement !== record.statement;
+  const before = toFact(record);
   await record.updateFact(updates.statement ?? record.statement, reworded ? dropEmptyClock(metadata) : metadata);
-  return toFact(record);
+  const after = toFact(record);
+  if (reworded) afterHomeWrite([before, after]);
+  return after;
 }
 
 export const updateFact = command('updateFact', updateFactLocal);
@@ -171,7 +185,9 @@ export async function markTopicsReviewed(id: string, at: Date = new Date()): Pro
 
 async function deleteFactLocal(id: string): Promise<void> {
   const record = await factsCollection.find(id);
+  const gone = toFact(record);
   await record.destroyCascade();
+  afterHomeWrite([gone]);
   const purged = await purgeDeadTopicSuggestions();
   if (purged > 0) {
     logger.warn('[fact-service] Purged suggestions for deleted fact', { factId: id, purged });
@@ -632,7 +648,9 @@ export async function replaceFact(oldId: string, input: NewFactInput): Promise<F
     }
   }
 
-  return toFact(created);
+  const fact = toFact(created);
+  afterHomeWrite([fact, ...(oldRecord ? [toFact(oldRecord)] : [])]);
+  return fact;
 }
 
 /**

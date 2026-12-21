@@ -22,7 +22,7 @@ import { ProcessingMode } from '../../generated/graphql-types';
 import { enqueueJob, hasPendingJob } from './inference-job-service';
 import { prepareAppend } from './persona-change-log-service';
 import { holdOrphanPrune, markComboPending, runPendingComboPass } from './combo-pass-service';
-import { getFacts } from './fact-service';
+import { FACT_TOPIC_HOME, getFacts, isResidenceFact, readHomeLine } from './fact-service';
 import { getSetting, setSetting } from './setting-service';
 import { normalizeTopicText } from './topic-service';
 import type FactModel from '../models/Fact';
@@ -30,7 +30,7 @@ import type TopicModel from '../models/Topic';
 import type TrackedStoryModel from '../models/TrackedStory';
 
 /** Bump when topic generation changes. A device with no row reads as 1. */
-export const TOPIC_GENERATION_VERSION = 2;
+export const TOPIC_GENERATION_VERSION = 5;
 export const TOPIC_GENERATION_VERSION_KEY = 'topic_generation_version';
 /** Fact metadata key: the version that last regenerated this fact's topics. */
 export const FACT_TOPIC_GEN_VERSION = 'topic_gen_version';
@@ -235,4 +235,48 @@ export function ensureTopicsRegenerated(): Promise<number> {
     if (sweep === run) sweep = null;
   });
   return run;
+}
+
+/**
+ * After a residence fact is added, reworded or deleted: every other fact whose topics were made with
+ * another Home line regenerates once, through the same regenerate run as a version bump. Facts never
+ * stamped (made before the stamp existed, or on device) are left to the version sweep. Skipped on a
+ * paired phone, without Mera AI access and in on-device mode. Returns the number of jobs queued; never
+ * throws. Stored articles are never pruned: the 48h prune hold covers the retired texts' rows.
+ */
+export async function regenerateForHomeChange(): Promise<number> {
+  try {
+    if (platform('lib/database/services/topic-regeneration-service').podCommand) return 0;
+    if (!meraAiAllowed()) return 0;
+    if (useMeraProtocolStore.getState().processingMode !== ProcessingMode.Cloud) return 0;
+    const facts = await getFacts();
+    const withTopics = await factIdsWithFactMadeTopics();
+    let queued = 0;
+    for (const fact of facts) {
+      if (!withTopics.has(fact.id) || isResidenceFact(fact)) continue;
+      const stamp = (fact.metadata as Record<string, unknown> | undefined)?.[FACT_TOPIC_HOME];
+      if (!Array.isArray(stamp)) continue;
+      if ((stamp[0] ?? '') === ((await readHomeLine(fact.id, facts)) ?? '')) continue;
+      if (await hasPendingJob('topic_gen', 'factId', fact.id)) continue;
+      if (queued === 0) await holdOrphanPrune(FEED_WINDOW_MS);
+      await enqueueJob('topic_gen', {
+        factId: fact.id,
+        factStatement: fact.statement,
+        useCloud: true,
+        mode: 'regenerate',
+        background: true,
+      });
+      queued++;
+    }
+    if (queued > 0) {
+      // One combo pass once the facts are done: the recover task runs a pending pass.
+      await markComboPending();
+      inferenceQueue.notify();
+    }
+    logger.info('[topic-regen] home change', { queued });
+    return queued;
+  } catch (err) {
+    logger.warn('[topic-regen] home change failed', { error: String(err) });
+    return 0;
+  }
 }

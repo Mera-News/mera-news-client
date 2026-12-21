@@ -265,7 +265,8 @@ async function finishRegenerate(
   generated: string[],
   ownTopics: string[],
   declined: Set<string>,
-  skillId?: string,
+  skillId: string | undefined,
+  home: string | null | undefined,
 ): Promise<TopicGenResult> {
   const wanted = freshTopics(generated, [], declined);
   // A thin answer must not thin the feed: below the kind's floor the old topics stay.
@@ -273,6 +274,7 @@ async function finishRegenerate(
     await noteRegenerateFailure(factId);
     return { topics: [], outcome: 'nothing-new' };
   }
+  if (home !== undefined) await stampTopicHome(factId, home);
   const fresh = freshTopics(wanted, ownTopics, declined);
   if (fresh.length > 0) await completeTopicGeneration(factId, fresh);
   const retired = await retireReplacedFactTopics(factId, new Set(wanted.map(normalizeTopicText)));
@@ -359,16 +361,16 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
     return { topics: [], outcome: 'nothing-new' };
   }
 
-  // The home this answer was made with, so a later home change knows to regenerate it.
-  if (home !== undefined && generated.length > 0) await stampTopicHome(payload.factId, home);
-
   if (regenerate) return finishRegenerate(
       payload.factId,
       generated,
       ownTopics,
       declined,
       topicSkillFor(fact, payload.skillId),
+      home,
     );
+  // The home this answer was made with, so a later home change knows to regenerate it.
+  if (home !== undefined && generated.length > 0) await stampTopicHome(payload.factId, home);
 
   const topics = freshTopics(generated, ownTopics, declined);
   // Counts only: a debug line is a breadcrumb in development builds and on anyone's console.
