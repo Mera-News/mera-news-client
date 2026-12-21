@@ -21,7 +21,12 @@ import {
   removeFactMetadataTopics,
   replaceFact,
   updateFact,
+  writeFactLinks,
 } from '@/lib/database/services/fact-service';
+import database from '@/lib/database';
+import type FactModel from '@/lib/database/models/Fact';
+import type InferenceJobModel from '@/lib/database/models/InferenceJob';
+import type TopicModel from '@/lib/database/models/Topic';
 import {
   beginTopicGeneration,
   failTopicGeneration,
@@ -41,6 +46,7 @@ import {
   resetTopicsMemory,
   seedFact,
   seedSuggestion,
+  seedTopics,
   suggestionIds,
   until,
 } from './support';
@@ -133,6 +139,60 @@ describe('deleteFact', () => {
 
   it('rejects for a fact that does not exist', async () => {
     await expect(deleteFact('ghost')).rejects.toThrow(/not found/i);
+  });
+});
+
+describe('after a fact is deleted: its links and bridge topics', () => {
+  const regenJobs = async () =>
+    (await database.get<InferenceJobModel>('inference_jobs').query().fetch())
+      .filter((j) => j.jobType === 'topic_gen' && j.payload.mode === 'regenerate')
+      .map((j) => j.payload.factId);
+
+  async function seedBridge(ownerId: string, text: string, sources: string[]) {
+    const [row] = await seedTopics(ownerId, [{ text, provenance: 'combo' }]);
+    await database.write(async () => {
+      const t = await database.get<TopicModel>('topics').find(row.id);
+      await t.update((r) => { r.sourceFactIdsRaw = JSON.stringify(sources); });
+    });
+    return row;
+  }
+
+  it('drops the id from every list, retires the bridge topic it fed, purges its rows and regenerates the fact', async () => {
+    const a = await seedFact('Parents live in Pune', ['Pune news']);
+    const b = await seedFact('Pensioner in India', ['India pensions']);
+    await writeFactLinks(a.fact.id, [b.fact.id], []);
+    const bridge = await seedBridge(a.fact.id, 'Pune pension offices', [a.fact.id, b.fact.id]);
+    await seedSuggestion('s-bridge', bridge);
+    await seedSuggestion('s-own', a.topics[0]);
+
+    await deleteFact(b.fact.id);
+
+    expect((await factOf(a.fact.id)).supportingFactIds).toBeUndefined();
+    expect((await database.get<TopicModel>('topics').find(bridge.id)).status).toBe('retired');
+    expect((await database.get<TopicModel>('topics').find(a.topics[0].id)).status).toBe('active');
+    expect(await suggestionIds()).toEqual(['s-own']);
+    expect(await regenJobs()).toEqual([a.fact.id]);
+  });
+
+  it('skips a dangling id an older writer left, without a throw', async () => {
+    const a = await seedFact('Parents live in Pune', ['Pune news']);
+    const b = await seedFact('Pensioner in India', ['India pensions']);
+    await writeFactLinks(a.fact.id, [b.fact.id], []);
+    await database.write(async () => {
+      const f = await database.get<FactModel>('facts').find(a.fact.id);
+      await f.update((r) => { r.supportingFactIdsRaw = JSON.stringify(['ghost', b.fact.id]); });
+    });
+
+    await expect(deleteFact(b.fact.id)).resolves.toBeUndefined();
+    expect((await factOf(a.fact.id)).supportingFactIds).toBeUndefined();
+  });
+
+  it('a fact nobody linked changes nothing else', async () => {
+    const a = await seedFact('Parents live in Pune', ['Pune news']);
+    const b = await seedFact('Likes chess', ['Chess']);
+    await deleteFact(b.fact.id);
+    expect(await regenJobs()).toEqual([]);
+    expect((await factOf(a.fact.id)).supportingFactIds).toBeUndefined();
   });
 });
 

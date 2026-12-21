@@ -223,6 +223,60 @@ async function deleteFactLocal(id: string): Promise<void> {
   if (purged > 0) {
     logger.warn('[fact-service] Purged suggestions for deleted fact', { factId: id, purged });
   }
+  await afterFactsDeleted([id]);
+}
+
+/**
+ * What a deleted fact leaves behind in the facts that remain: its id leaves every read-with list
+ * (ids no fact holds go with it), the bridge topics it fed are retired (never destroyed: a followed
+ * story may point at one) with the rows only they held, and each fact whose list shrank regenerates
+ * its topics, which also runs the bridge pass. Never throws: the delete has already landed.
+ */
+async function afterFactsDeleted(ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  try {
+    const gone = new Set(ids);
+    const [facts, bridges] = await Promise.all([
+      factsCollection.query().fetch(),
+      database.get<TopicModel>('topics').query(Q.where('status', 'active'), Q.where('source_fact_ids', Q.notEq(null))).fetch(),
+    ]);
+    const existing = new Set(facts.map((f) => f.id));
+    const shrunk = facts.filter((f) => f.supportingFactIds.some((id) => gone.has(id)));
+    const fed = bridges.filter((t) => t.sourceFactIds.some((id) => gone.has(id)));
+    if (shrunk.length === 0 && fed.length === 0) return;
+    await database.write(() =>
+      database.batch([
+        ...shrunk.map((f) =>
+          f.prepareUpdate((r) => {
+            const kept = r.supportingFactIds.filter((id) => !gone.has(id) && existing.has(id));
+            r.supportingFactIdsRaw = kept.length > 0 ? JSON.stringify(kept) : null;
+          }),
+        ),
+        ...fed.map((t) =>
+          t.prepareUpdate((r) => {
+            r.status = 'retired';
+            r.updatedAt = new Date();
+          }),
+        ),
+      ]),
+    );
+    if (fed.length > 0) {
+      // A retired topic still counts as existing for the purge, so these are left out by hand.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const topics = require('./topic-service') as typeof import('./topic-service');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const suggestions = require('./article-suggestion-lifecycle') as typeof import('./article-suggestion-lifecycle');
+      const live = await topics.getAllTopicIds();
+      for (const t of fed) live.delete(t.id);
+      await suggestions.purgeSuggestionsForDeadTopics(live);
+    }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { regenerateFactTopics } = require('./topic-regeneration-service') as typeof import('./topic-regeneration-service');
+    for (const f of shrunk) await regenerateFactTopics(f.id);
+    logger.info('[fact-service] cleared links to deleted facts', { shrunk: shrunk.length, retired: fed.length });
+  } catch (error) {
+    logger.warn('[fact-service] clearing links to deleted facts failed', { error: String(error) });
+  }
 }
 
 export const deleteFact = command('deleteFact', deleteFactLocal);
@@ -251,6 +305,7 @@ async function purgeDeadTopicSuggestions(): Promise<number> {
 async function deleteAllFactsLocal(): Promise<void> {
   const records = await factsCollection.query().fetch();
   for (const record of records) await record.destroyCascade();
+  await afterFactsDeleted(records.map((r) => r.id));
   const factPlaceRows = await database.get('locations').query(Q.where('source_fact_id', Q.notEq(null))).fetch();
   await database.write(() => database.batch(factPlaceRows.map((r) => r.prepareDestroyPermanently())));
 }
@@ -422,7 +477,10 @@ export async function removeEmptyFact(id: string, statement: string, now = Date.
     ]);
     return true;
   });
-  if (removed) await purgeDeadTopicSuggestions();
+  if (removed) {
+    await purgeDeadTopicSuggestions();
+    await afterFactsDeleted([id]);
+  }
   return removed;
 }
 
@@ -461,7 +519,10 @@ async function removeFailedChatFactLocal(id: string, statement: string, opts: { 
     ]);
     return true;
   });
-  if (removed) await purgeDeadTopicSuggestions();
+  if (removed) {
+    await purgeDeadTopicSuggestions();
+    await afterFactsDeleted([id]);
+  }
   return removed;
 }
 
@@ -678,6 +739,7 @@ export async function replaceFact(oldId: string, input: NewFactInput): Promise<F
       logger.warn('[fact-service] Purged suggestions for replaced fact', { oldId, purged });
     }
   }
+  if (oldRecord) await afterFactsDeleted([oldId]);
 
   return toFact(created);
 }
