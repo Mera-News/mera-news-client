@@ -78,6 +78,16 @@ export interface SimilarFactCandidate {
 
 export type FindSimilarFactsResult = { candidates: SimilarFactCandidate[] };
 
+/** What `read_profile` returns: read-only, inside the encrypted body, never in an argument. */
+export interface ReadProfileResult {
+  /** Where the reader lives: residence statements, then the onboarding country. */
+  home: string[];
+  facts: string[];
+  followedStories: string[];
+  /** The app language first, then English. */
+  languages: string[];
+}
+
 export type LookupPlaceResult =
   | {
       status: 'resolved';
@@ -338,6 +348,9 @@ export interface AgentToolPort {
    */
   findSimilarFacts(args: FindSimilarFactsArgs): Promise<FindSimilarFactsResult>;
   lookupPlace(args: LookupPlaceArgs): Promise<LookupPlaceResult>;
+  /** The reader's home, facts, followed stories and languages. NO argument, so
+   *  no personal text leaves in cleartext. Absent: the tool is not declared. */
+  readProfile?(): Promise<ReadProfileResult>;
   saveExtractedFacts(args: Record<string, unknown>): Promise<Record<string, unknown>>;
   deleteUserFacts(args: { fact_ids: string[] }): Promise<Record<string, unknown>>;
   /** The web, from the device. ABSENT when the user switched "Web search in

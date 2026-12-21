@@ -12,6 +12,7 @@ outputs:
   - "nothing saved: this skill offers no facts"
 tools:
   - "find_similar_facts"
+  - "read_profile"
   - "lookup_place"
   - "ask_choice"
   - "webSearch"

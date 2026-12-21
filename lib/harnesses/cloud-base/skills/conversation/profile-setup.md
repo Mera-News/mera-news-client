@@ -10,6 +10,7 @@ outputs:
   - "nothing saved: the answer, on the next turn, is what gets offered"
 tools:
   - "find_similar_facts"
+  - "read_profile"
 ---
 
 The user asked for help setting up or finishing their profile. Help them, warmly, one question at a
