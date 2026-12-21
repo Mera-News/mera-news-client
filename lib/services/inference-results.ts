@@ -20,6 +20,7 @@ import { CLOUD_SCORE_CHUNK_SIZE } from '@/lib/mera-protocol/scoring-service';
 import type { ExecutionContext } from '@/lib/llm/execution-context';
 import type { BatchCompletionResult } from '@/lib/llm/cloudComplete';
 import { INFERENCE_ENDPOINT } from '@/lib/config/endpoints';
+import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
 import { linkedAbort, raceSignal } from '@/lib/llm/abort-race';
 
 const TAG = '[inference-results]';
@@ -59,6 +60,13 @@ export class TaskNoAuthError extends Error {
 // feed-visible without ever getting a reason queued, or vice versa). If you
 // change one, change the other.
 export const REASON_RELEVANCE_THRESHOLD = 0.4;
+
+/**
+ * A freshly scored row is owed a note only from the Medium band up (inclusive). A Low row is kept
+ * and shown with no note; the reader can ask for one (`writeNoteOnRequest`). Rows already owed a
+ * note below it keep it: the orphaned-reasons sweep still reads REASON_RELEVANCE_THRESHOLD.
+ */
+export const NOTE_RELEVANCE_THRESHOLD = DEFAULT_HARNESS_CONFIG.articlePipeline.mediumPriorityCutoff;
 
 // ---------------------------------------------------------------------------
 // Result shape

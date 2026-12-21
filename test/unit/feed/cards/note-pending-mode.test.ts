@@ -1,7 +1,7 @@
 // notePendingMode: the ONE rule for what a scored row with no note shows.
 // reason_pending always writes (the orphaned-reasons sweep always brings the
 // note); under the cloud reading hold it says when instead.
-import { noteBoxState, notePendingMode, showsBelowGate, showsChipOnly } from '@/lib/feed-ordering/note-pending-mode';
+import { isNoteOnRequest, noteBoxState, notePendingMode, showsBelowGate, showsChipOnly } from '@/lib/feed-ordering/note-pending-mode';
 import { ArticleSuggestionStatus as S } from '@/lib/database/article-suggestion-status';
 
 describe('notePendingMode', () => {
@@ -72,5 +72,22 @@ describe('showsBelowGate', () => {
     ['a row with a note', { status: S.Complete, reason: 'Why.', relevance: 0.2 }],
   ])('is false for %s', (_name, row) => {
     expect(showsBelowGate(row as never)).toBe(false);
+  });
+});
+
+describe('a note on request', () => {
+  it('is a kept Low story with no note; Medium with no note is a failure, below the gate is discarded', () => {
+    const row = (relevance: number) => ({ status: S.Complete, reason: '', relevance, scoredWithV3: null });
+    expect(isNoteOnRequest(row(0.4))).toBe(true);
+    expect(isNoteOnRequest(row(0.6))).toBe(false);
+    expect(isNoteOnRequest(row(0.3))).toBe(false);
+    expect(isNoteOnRequest({ ...row(0.4), reason: 'Why.' })).toBe(false);
+  });
+  it('shows on-request unless the note is on its way, held, discarded or Skip notes is on', () => {
+    expect(noteBoxState(undefined, false, false, true)).toBe('on-request');
+    expect(noteBoxState(undefined, true, false, true)).toBe('off');
+    expect(noteBoxState('writing', false, false, true)).toBe('writing');
+    expect(noteBoxState(undefined, false, true, true)).toBe('discarded');
+    expect(noteBoxState(undefined, false)).toBe('failed');
   });
 });

@@ -5,6 +5,7 @@
 import { ArticleSuggestionStatus } from '@/lib/database/article-suggestion-status';
 import { isReadBelowGate } from '@/lib/feed-ordering/pending-visibility';
 import type { ForYouSuggestion } from '@/lib/stores/for-you-store';
+import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
 
 /**
  * The state of a note that is not there yet:
@@ -52,17 +53,37 @@ export function showsChipOnly(s: Pick<ForYouSuggestion, 'status' | 'reason' | 'r
  *  - `discarded`: Mera read it and scored it below its bar, so no note is
  *    owed (the Show filter's "Discarded by Mera").
  */
-export type NoteBoxState = 'writing' | 'paused' | 'off' | 'failed' | 'discarded';
+export type NoteBoxState = 'writing' | 'paused' | 'off' | 'failed' | 'discarded' | 'on-request';
 
+/**
+ *  - `on-request`: a kept story below the Medium band, owed no note; the reader can ask
+ *    for one (`writeNoteOnRequest`). See `isNoteOnRequest`.
+ */
 export function noteBoxState(
     pending: ReasonNotePendingMode | undefined,
     skipNotes: boolean,
     belowGate = false,
+    onRequest = false,
 ): NoteBoxState {
     if (pending === 'writing') return 'writing';
     if (pending === 'held') return 'paused';
     if (belowGate) return 'discarded';
-    return skipNotes ? 'off' : 'failed';
+    if (skipNotes) return 'off';
+    return onRequest ? 'on-request' : 'failed';
+}
+
+/**
+ * A kept story with no note below the Medium band: scoring owes it none, so a note comes only when
+ * the reader asks. Above the band a missing note is a failure, and below the gate it is discarded.
+ */
+export function isNoteOnRequest(
+    s: Pick<ForYouSuggestion, 'status' | 'reason' | 'relevance' | 'scoredWithV3' | 'factLevelFloor'>,
+): boolean {
+    return (
+        showsChipOnly(s) &&
+        !isReadBelowGate(s) &&
+        (s.relevance ?? 0) < DEFAULT_HARNESS_CONFIG.articlePipeline.mediumPriorityCutoff
+    );
 }
 
 /**

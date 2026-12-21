@@ -28,6 +28,7 @@ import { applyPersonaAction, applyPersonaActions } from '../database/services/pe
 import { acceptProposal, rejectProposal } from '../database/services/hygiene-service';
 import { addUserLocation, deleteUserLocation, setLocationWeightLogged } from '../database/services/location-persona-actions';
 import { setRole } from '../database/services/location-service';
+import { writeNoteOnRequest } from '../mera-protocol/scoring-service';
 import { trackStoryWithProposal, deleteTrackedStoryById, disownStoryMember, setStoryKeepFor } from '../tracking/track-actions';
 import { saveSuggestion, saveStandaloneArticle, moveSavedToList, deleteSavedSuggestion } from '../database/services/saved-article-suggestion-service';
 import { commitSourcePrefPurge, setSourcePrefFromUi, revertSourcePrefChange } from '../database/services/publication-pref-ui-actions';
@@ -109,4 +110,5 @@ export const COMMANDS = {
   undoPendingDelete,
   updateFact,
   upsertSubscription,
+  writeNoteOnRequest,
 };

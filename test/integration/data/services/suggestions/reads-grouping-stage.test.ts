@@ -208,7 +208,8 @@ describe('getScoredDonorRows(sinceMs)', () => {
 
     const viaCreated = (await getScoredDonorRows(since)).find((r) => r.id === 'viaCreated');
 
-    expect(viaCreated).toMatchObject({ relevance: 0.5, reason: '', status: 'reason_pending', scoredWithV3: true });
+    // Low: kept with no note owed, and still a donor (a real score).
+    expect(viaCreated).toMatchObject({ relevance: 0.5, reason: '', status: 'complete', scoredWithV3: true });
   });
 
   it('is [] when no row is in the window', async () => {

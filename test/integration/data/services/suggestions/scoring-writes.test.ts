@@ -54,12 +54,20 @@ describe('saveScoringResult', () => {
     expect(await snapshot('a1')).toMatchObject({ status: 'complete', relevance: 0.8, reason: GROUNDED, scoredAt: T0, scoredWithV3: false });
   });
 
-  it('lands reason_pending when the note is empty and one is still owed', async () => {
+  it('lands reason_pending when the note is empty and one is still owed (Medium and above)', async () => {
+    await seed([article('a1')]);
+
+    await saveScoringResult('a1', { relevance: 0.6, reason: '', reasonSkipped: false });
+
+    expect(await snapshot('a1')).toMatchObject({ status: 'reason_pending', relevance: 0.6, reason: '' });
+  });
+
+  it('lands complete with no note owed below the Medium band', async () => {
     await seed([article('a1')]);
 
     await saveScoringResult('a1', { relevance: 0.5, reason: '', reasonSkipped: false });
 
-    expect(await snapshot('a1')).toMatchObject({ status: 'reason_pending', relevance: 0.5, reason: '' });
+    expect(await snapshot('a1')).toMatchObject({ status: 'complete', relevance: 0.5, reason: '' });
   });
 
   it('lands complete with no note when none was owed (reasonSkipped)', async () => {

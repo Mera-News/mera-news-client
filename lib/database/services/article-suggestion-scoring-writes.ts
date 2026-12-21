@@ -4,7 +4,7 @@ import { Q } from '@nozbe/watermelondb';
 import database from '../index';
 import { ArticleSuggestionStatus } from '../article-suggestion-status';
 import type ArticleSuggestionModel from '../models/ArticleSuggestion';
-import { REASON_RELEVANCE_THRESHOLD } from '@/lib/services/inference-results';
+import { NOTE_RELEVANCE_THRESHOLD } from '@/lib/services/inference-results';
 import { groundedReasonFor, isTerminalStatus } from './article-suggestion-mappers';
 import { holdForOwnNote, releaseNoteHold } from '@/lib/feed-ordering/note-hold';
 
@@ -80,8 +80,9 @@ export async function saveScoringResult(
       // Stamp scored_at the moment the row leaves `unscored`. Only set
       // it once (a later reason write must not slide the "added" time forward).
       if (r.scoredAt == null) r.scoredAt = Date.now();
+      // Below the note gate no note is owed: the row is kept, and a note comes only on request.
       r.status =
-        grounded.length > 0 || reasonSkipped
+        grounded.length > 0 || reasonSkipped || relevance < NOTE_RELEVANCE_THRESHOLD
           ? ArticleSuggestionStatus.Complete
           : ArticleSuggestionStatus.ReasonPending;
     });
@@ -339,7 +340,7 @@ export async function batchMarkGateSkipped(ids: string[]): Promise<void> {
  * `saveReason` while the propagated sibling never does. Leaving it
  * `reason_pending` costs exactly one reason call and hands the row to the
  * recovery sweep that already exists (`enqueueOrphanedReasons` keeps rows with
- * `relevance > REASON_RELEVANCE_THRESHOLD`, which an inherited above-gate
+ * `relevance >= REASON_RELEVANCE_THRESHOLD`, which an inherited above-gate
  * relevance satisfies). Do not restore the unconditional write.
  *
  * `reason` is deliberately NOT written when empty, so a propagation from a
@@ -390,7 +391,7 @@ export async function batchPropagateScores(
   holdForOwnNote(
     live
       .filter((row) => propagatedOf(row).length > 0 && groundedById.get(row.id)!.length === 0)
-      .filter((row) => entryById.get(row.id)!.relevance >= REASON_RELEVANCE_THRESHOLD)
+      .filter((row) => entryById.get(row.id)!.relevance >= NOTE_RELEVANCE_THRESHOLD)
       .map((row) => row.id),
   );
   releaseNoteHold(live.filter((row) => groundedById.get(row.id)!.length > 0).map((row) => row.id));
@@ -417,20 +418,48 @@ export async function batchPropagateScores(
           if (grounded.length > 0) {
             r.reason = grounded;
             r.status = ArticleSuggestionStatus.Complete;
-          } else if (entry.relevance < REASON_RELEVANCE_THRESHOLD) {
-            // Below the reason gate nothing will ever write a note (inference-results.ts
-            // KEEP/REASON thresholds: no band in between), so finalize like batchMarkReasonSkipped.
+          } else if (entry.relevance < NOTE_RELEVANCE_THRESHOLD) {
+            // Below the note gate no note is owed (a Low one comes only on request), so finalize
+            // like batchMarkReasonSkipped.
             r.status = ArticleSuggestionStatus.Complete;
           } else {
             r.status = ArticleSuggestionStatus.ReasonPending;
           }
         });
-        if (grounded.length === 0 && entry.relevance >= REASON_RELEVANCE_THRESHOLD) leftPending.push(row.id);
+        if (grounded.length === 0 && entry.relevance >= NOTE_RELEVANCE_THRESHOLD) leftPending.push(row.id);
         return update;
       }),
     );
   });
   return leftPending;
+}
+
+/**
+ * A kept row with no note, asked for one: it reads `reason_pending` while the note is written.
+ * False when it has a note, was never kept, or is gone.
+ */
+export async function markNoteRequested(id: string): Promise<boolean> {
+  return database.write(async () => {
+    const row = await articleSuggestionsCol.find(id).catch(() => null);
+    if (!row || row.status !== ArticleSuggestionStatus.Complete || (row.reason ?? '').trim() || !(row.relevance > 0)) {
+      return false;
+    }
+    await row.update((r) => {
+      r.status = ArticleSuggestionStatus.ReasonPending;
+    });
+    return true;
+  });
+}
+
+/** A requested note that did not come: the row goes back to `complete` with no note. */
+export async function returnNoteRequest(id: string): Promise<void> {
+  await database.write(async () => {
+    const row = await articleSuggestionsCol.find(id).catch(() => null);
+    if (!row || row.status !== ArticleSuggestionStatus.ReasonPending || (row.reason ?? '').trim()) return;
+    await row.update((r) => {
+      r.status = ArticleSuggestionStatus.Complete;
+    });
+  });
 }
 
 /**

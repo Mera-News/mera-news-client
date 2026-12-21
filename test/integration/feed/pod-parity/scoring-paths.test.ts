@@ -70,11 +70,11 @@ const ARTICLES: Record<string, { title: string; description: string; country: st
   nhs: { title: 'Dutch hospitals short of night nurses', description: 'Unions warn of burnout as winter admissions climb.', country: 'NL' },
   utr: { title: 'Rail strike halts trains across Utrecht', description: 'NS cancelled most services during the 24-hour walkout.', country: 'NL' },
   utc: { title: 'Utrecht council approves new cycle bridge', description: 'The bridge links Leidsche Rijn with the city centre.', country: 'NL' },
-  // Exactly at the feed gate and the note threshold (both 0.4, inclusive), and just under it.
+  // Exactly at the note threshold (0.6, inclusive), and just under it (kept at Low, with no note owed).
   atg: { title: 'Utrecht hospital opens night clinic', description: 'The clinic takes walk-in patients after ten.', country: 'NL' },
   ung: { title: 'Grand Prix ticket prices rise', description: 'Organisers blame higher circuit costs.', country: null },
 };
-const FIXED_SCORE: Record<string, number> = { [ARTICLES.atg.title]: 0.4, [ARTICLES.ung.title]: 0.39 };
+const FIXED_SCORE: Record<string, number> = { [ARTICLES.atg.title]: 0.6, [ARTICLES.ung.title]: 0.59 };
 /** On the Feed of the inline path only: the gateway path never writes the note of a row exactly at
  *  the gate (see the failing case below), so that row stays owed a note and off its Feed. */
 const ONLY_ON_THE_INLINE_FEED = ['atg'];
@@ -254,8 +254,10 @@ describe('scoring on a host transport matches scoring through the gateway', () =
     // Membership, not order: the gateway path stores no raw score, so its Feed ranks ties by age
     // and id (the case below), while the inline path ranks by the score it keeps.
     expect([...host.feed].sort()).toEqual([...gateway.feed, ...ONLY_ON_THE_INLINE_FEED].sort());
-    for (const id of host.feed) expect(host.byArticle[id].reason).not.toBe('');
-    for (const id of gateway.feed) expect(gateway.byArticle[id].reason).not.toBe('');
+    // Medium and above carries a note; a Low story is kept with its note on request.
+    const owesNote = (c: typeof gateway, id: string) => c.byArticle[id].relevance >= 0.6;
+    for (const id of host.feed) expect(host.byArticle[id].reason === '').toBe(!owesNote(host, id));
+    for (const id of gateway.feed) expect(gateway.byArticle[id].reason === '').toBe(!owesNote(gateway, id));
   });
 
   it('the OpenAI transport sends, stores and shows what the in-process host transport does', async () => {
@@ -275,9 +277,9 @@ describe('scoring on a host transport matches scoring through the gateway', () =
     expect(wire.relevance).toEqual(host.relevance);
     expect(wire.byArticle).toEqual(host.byArticle);
     expect(wire.feed).toEqual(host.feed);
-    // One read of the eight fixture articles: two relevance requests, then one note per Feed story.
+    // One read of the eight fixture articles: two relevance requests, then one note per Medium+ Feed story.
     expect(wire.modelRequests).toBe(host.calls);
-    expect(wire.modelRequests).toBe(2 + wire.feed.length);
+    expect(wire.modelRequests).toBe(2 + wire.feed.filter((id) => wire.byArticle[id].relevance >= 0.6).length);
   });
 
   // Today's gateway behaviour, kept as is for now. Fails until the gateway path writes the note of a row whose raw score is exactly the gate:

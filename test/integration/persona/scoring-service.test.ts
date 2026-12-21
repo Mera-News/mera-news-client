@@ -37,6 +37,8 @@ import {
   rependSkippedNotes,
   retryMissingReasons,
   runFeedVerifierPass,
+  writeNoteOnRequest,
+  NoteOnRequestError,
 } from '@/lib/mera-protocol/scoring-service';
 import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
 import { NOTE_SYSTEM } from '@/lib/news-harness/on-device/notes/prompt';
@@ -906,9 +908,11 @@ describe('processAllUnscored', () => {
     // Raw 0.5 buckets to LOW (0.4), raw 0.7 to MEDIUM (0.6); the raw score is kept for ordering.
     expect([rows.a.relevance, rows.b.relevance]).toEqual([0.4, 0.6]);
     expect([rows.a.rawScore, rows.b.rawScore]).toEqual([0.5, 0.7]);
-    expect(rows.a.reason).toBe('Why story a matters here.');
+    // Only Medium and above is owed a note; Low is kept with its note on request.
+    expect(rows.a.reason).toBe('');
     expect(rows.b.reason).toBe('Why story b matters here.');
-    expect(rows.a.status).toBe('complete');
+    expect([rows.a.status, rows.b.status]).toEqual(['complete', 'complete']);
+    expect(gatewayCalls('batch').filter((c) => REASON_SYSTEMS.has(systemOf(c))).flatMap(ids)).toEqual(['b']);
   });
 
   it('calls onBatchComplete with the succeeded updates', async () => {
@@ -1566,13 +1570,13 @@ describe('retryMissingReasons - on-device path', () => {
 
   it('fetches every owed row at once and writes the most relevant first', async () => {
     installLocal();
-    await seedOwed(['low'], {}, 0.4);
-    await seedOwed(['top'], {}, 1);
     await seedOwed(['mid'], {}, 0.6);
+    await seedOwed(['top'], {}, 1);
+    await seedOwed(['high'], {}, 0.8);
 
     expect(await run(retryMissingReasons(1))).toBe(3);
 
-    expect(events).toEqual(['note:top', 'note:mid', 'note:low']);
+    expect(events).toEqual(['note:top', 'note:high', 'note:mid']);
   });
 
   it('writes one note per story and copies it onto the story\'s other copies', async () => {
@@ -1661,5 +1665,49 @@ describe('retryMissingReasons - an ungrounded note', () => {
     await run(retryMissingReasons());
 
     expect(asked()).toBe(1);
+  });
+});
+
+// ===========================================================================
+// writeNoteOnRequest: Why? on a Low story
+// ===========================================================================
+
+describe('writeNoteOnRequest', () => {
+  async function lowRow(): Promise<void> {
+    gateway({ scores: { a: 0.5 } });
+    await seed(['a']);
+    await run(processAllUnscored());
+    expect((await stored()).a).toMatchObject({ status: 'complete', reason: '', relevance: 0.4 });
+  }
+
+  it('writes one note for a Low story and leaves it complete', async () => {
+    await lowRow();
+    const before = gatewayCalls().length;
+
+    await run(writeNoteOnRequest('a'));
+
+    expect((await stored()).a).toMatchObject({ status: 'complete', reason: 'Why story a matters here.', relevance: 0.4 });
+    const asked = gatewayCalls().slice(before);
+    expect(asked.map(systemOf)).toEqual([ART.reasonSystemPrompt]);
+  });
+
+  it('a failed call puts the row back with no note and throws a note error', async () => {
+    await lowRow();
+    server.use(...mockGateway(() => ({ status: 400, body: { error: 'nope' } })));
+
+    await expect(run(writeNoteOnRequest('a'))).rejects.toBeInstanceOf(NoteOnRequestError);
+
+    expect((await stored()).a).toMatchObject({ status: 'complete', reason: '' });
+  });
+
+  it('is refused on this phone, with no model call', async () => {
+    await lowRow();
+    await useMode('on-device');
+    const before = gatewayCalls().length;
+
+    await expect(run(writeNoteOnRequest('a'))).rejects.toMatchObject({ name: 'NoteOnRequestError', reason: 'refused' });
+
+    expect(gatewayCalls()).toHaveLength(before);
+    expect((await stored()).a.reason).toBe('');
   });
 });

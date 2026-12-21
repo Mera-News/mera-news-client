@@ -30,9 +30,14 @@ export async function seedArticles(ids: string[]): Promise<void> {
   });
 }
 
-/** Score a row the way the scorer does when its note is still owed: it lands in `reason_pending`. */
+/** A scored row whose note is still owed (`reason_pending`) at any relevance. Scoring now owes a note
+ *  only from Medium up; a row below it left owed by an older build keeps it, so the row is written
+ *  straight to that state for the lower scores. */
 export async function scorePendingReason(id: string, relevance: number): Promise<void> {
   await saveScoringResult(id, { relevance, reason: '', reasonSkipped: false });
+  const row = await database.get<ArticleSuggestionModel>('article_suggestions').find(id);
+  if (row.status === 'reason_pending') return;
+  await database.write(() => row.update((r) => { r.status = 'reason_pending'; }));
 }
 
 /** The stored status and relevance of each row. A row that is not there reads as `undefined`. */

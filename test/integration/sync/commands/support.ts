@@ -120,6 +120,7 @@ export const CALLS: Record<string, (c: Ctx) => unknown[]> = {
   deleteTrackedStoryById: (c) => [c.storyId],
   disownStoryMember: (c) => [c.storyId, c.suggestion.articleId],
   setStoryKeepFor: (c) => [c.storyId, '1w'],
+  writeNoteOnRequest: () => ['no-such-suggestion'],
   saveSuggestion: (c) => [c.suggestion],
   saveStandaloneArticle: () => [standalone(freshId('standalone'))],
   moveSavedToList: (c) => [c.suggestion._id, 'archive'],

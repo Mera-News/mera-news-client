@@ -407,15 +407,15 @@ describe('soft suppression on the legacy path', () => {
     expect((await rows()).a0.relevance).toBe(0);
   });
 
-  it('demotes below the reason gate — a penalised row earns no reasons job', async () => {
-    // 0.5 buckets to 0.4 and clears the reason gate; 0.5 - 0.15 = 0.35 does not.
-    const script: Script = { scores: { a0: 0.5, a1: 0.5 } };
+  it('demotes below the note gate — a penalised row earns no reasons job', async () => {
+    // 0.7 buckets to MEDIUM (0.6) and is owed a note; 0.7 - 0.15 = 0.55 buckets to LOW and is not.
+    const script: Script = { scores: { a0: 0.7, a1: 0.7 } };
     const batch = await submitted(script);
 
     await collect(batch, script);
 
     expect(lastJobCalls()).toEqual(['reason:0']);
-    expect((await rows()).a0.relevance).toBeCloseTo(0.35, 10);
+    expect((await rows()).a0.relevance).toBe(0.4);
   });
 
   it('penalises tagged and untagged rows of one batch alike (both ride the one legacy prompt)', async () => {
@@ -465,7 +465,7 @@ describe('reasons completion', () => {
   it('saves reasons, discards low-relevance, marks done', async () => {
     // a0 is impactful and gets a note; a1 is not and is discarded when the batch completes
     const reasonsBatch = await toWaitingReasons({ scores: { a0: 0.9, a1: 0.2 } }, ['a0', 'a1']);
-    expect((await rows()).a1.status).toBe('reason_pending');
+    expect((await rows()).a1.status).toBe('complete');
 
     await completeReasons(reasonsBatch);
 
@@ -668,13 +668,11 @@ describe('top-headline cull — legacy path', () => {
 
     await collect(batch, script);
 
-    expect((await rows()).t0).toMatchObject({ relevance: 0.4, status: 'reason_pending' });
-    // Same BOUNDARY as the judge path: the reason gate is INCLUSIVE at 0.4, so a row exactly on
-    // the LOW cutoff DOES get a reason round trip (renders ⇒ reason-eligible) — the batch advances
-    // to the reasons phase instead of finalizing at relevance.
-    const b = (await batches())[0];
-    expect(b.phase).toBe('waiting-reasons');
-    expect(b.reasonCandidateIds).toEqual(['t0']);
+    // Kept at LOW with no note owed (a Low note is written on request), so the batch finalizes at
+    // relevance instead of advancing to the reasons phase.
+    expect((await rows()).t0).toMatchObject({ relevance: 0.4, status: 'complete' });
+    // A single batch that ends at relevance finalizes the run.
+    expect(await currentRun()).toBeNull();
   });
 });
 

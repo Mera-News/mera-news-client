@@ -12,6 +12,8 @@ import { meraAiAllowed } from '@/lib/subscription/ai-access-gate';
 import { completeLocal } from '../llm/completeLocal';
 import { isOnDeviceDeferrable } from '../inference/job-defer';
 import { cloudComplete, cloudBatchComplete, transportServesJobs } from '../llm/cloudComplete';
+import type { CloudCallOptions } from '../llm/gateway-fetch';
+import { command } from '../sync/command';
 import logger from '../logger';
 import {
   CLOUD_RELEVANCE_SYSTEM_PROMPT,
@@ -28,6 +30,8 @@ import {
   batchMarkReasonSkipped,
   rependNotelessRows,
   saveReason,
+  markNoteRequested,
+  returnNoteRequest,
   saveScoringResult,
 } from '../database/services/article-suggestion-scoring-writes';
 import {
@@ -202,6 +206,7 @@ async function generateReasonForCandidate(
   candidate: ScoringCandidate,
   userContext: string,
   relevance: number,
+  options: CloudCallOptions = {},
 ): Promise<{ reason: string; rescore?: ReasonRescore }> {
   if (isOnDeviceMode()) {
     // On-device notes have their own prompt (news-harness/on-device/notes): a
@@ -262,7 +267,7 @@ async function generateReasonForCandidate(
         maxTokens: ARTICLE_CFG.reasonMaxTokens,
         temperature: ARTICLE_CFG.reasonTemperature,
         route: 'scoring',
-      });
+      }, options);
   const decoded = parseReasonResult(output, candidate.id, userMessage, appHarnessLogger);
   return onDevice ? { reason: decoded.reason } : decoded;
 }
@@ -439,7 +444,7 @@ export async function batchScoreAndReason(
     if (comps) componentsJsonMap.set(c.id, JSON.stringify(comps));
   }
 
-  // ---- Reason pass: every survivor >= reasonRelevanceThreshold. ----
+  // ---- Reason pass: every survivor in the Medium band or above (a Low note is written on request). ----
   // Top-headline cull, decided here and carried out by the caller. Dropping the
   // culled rows from the survivor set spends no reason tokens on a row that
   // ends up terminally `excluded` (its reason would be discarded with it).
@@ -455,7 +460,7 @@ export async function batchScoreAndReason(
     const r = scoreMap.get(c.id);
     return (
       typeof r === 'number' &&
-      r >= ARTICLE_CFG.reasonRelevanceThreshold &&
+      r >= ARTICLE_CFG.mediumPriorityCutoff &&
       !reasonMap.has(c.id) &&
       !failedIds.has(c.id) &&
       !culledHeadlineIds.has(c.id)
@@ -1000,14 +1005,14 @@ async function scoreUnscoredRows(
           return;
         const relevance = scoreMap.get(candidate.id) ?? 0.3;
         const reason = reasonMap.get(candidate.id) ?? '';
-        // A row below the feed's gate (0.4) is never written a note, on either lane, as the
-        // gateway's async pipeline does; with Skip notes on no row is. Both end `complete` with
-        // no note, never `reason_skipped`, which the feed does not show. A location-caught row
-        // is owed no note on either lane.
+        // A row below the Medium band is owed no note, on either lane, as the gateway's async
+        // pipeline does (a Low one is written on request); with Skip notes on no row is. Both end
+        // `complete` with no note, never `reason_skipped`, which the feed does not show. A
+        // location-caught row is owed no note on either lane.
         const reasonSkipped =
           locationCaughtIds.has(candidate.id) ||
           !notesOn() ||
-          relevance < (isOnDeviceMode() ? ARTICLE_CFG.lowPriorityScore : ARTICLE_CFG.reasonRelevanceThreshold);
+          relevance < ARTICLE_CFG.mediumPriorityCutoff;
         try {
           await saveScoringResult(candidate.id, {
             relevance,
@@ -1157,14 +1162,14 @@ async function writeNotesOnDevice(): Promise<number> {
 }
 
 /**
- * Skip notes turned off, in either mode: rows at or above the feed's gate
- * that were finalised without a note are owed one again (`reason_pending`). Each
- * mode's sweep writes them: on this phone the notes sweep at the end of the next
- * scoring pass, in the cloud the orphaned-reasons sweep (`enqueueOrphanedReasons`)
- * of the next scoring cycle. The cloud gate equals this one (REASON_RELEVANCE_THRESHOLD, 0.4).
+ * Skip notes turned off, in either mode: rows in the Medium band or above
+ * that were finalised without a note are owed one again (`reason_pending`); a Low
+ * row stays on request. Each mode's sweep writes them: on this phone the notes
+ * sweep at the end of the next scoring pass, in the cloud the orphaned-reasons
+ * sweep (`enqueueOrphanedReasons`) of the next scoring cycle.
  */
 export function rependSkippedNotes(): Promise<number> {
-  return rependNotelessRows(ARTICLE_CFG.lowPriorityScore);
+  return rependNotelessRows(ARTICLE_CFG.mediumPriorityCutoff);
 }
 
 // --- Reason retry: regenerate reasons for rows where the first pass returned empty ---
@@ -1174,6 +1179,44 @@ export function rependSkippedNotes(): Promise<number> {
  * previous sync but whose reason came back empty. Quiet background pass.
  * Returns the count of rows whose reason was successfully populated.
  */
+/** Why a note on request was not written: `refused` (Mera AI off, or on this phone) or `failed`. */
+export class NoteOnRequestError extends Error {
+  readonly reason: 'refused' | 'failed';
+  constructor(reason: 'refused' | 'failed', cause?: unknown) {
+    super(reason === 'refused' ? 'A note on request needs Mera AI in the private cloud' : 'The note could not be written');
+    this.name = 'NoteOnRequestError';
+    this.reason = reason;
+    if (cause !== undefined) (this as { cause?: unknown }).cause = cause;
+  }
+}
+
+/**
+ * Writes the note for one kept story the reader asked about (Why? on a Low card). The row reads
+ * `reason_pending` while it is written, so its card shows the writing state; when no grounded note
+ * comes back it returns to `complete` with none and the error is thrown for the host to show.
+ */
+async function writeNoteOnRequestLocal(suggestionId: string): Promise<void> {
+  if (!meraAiAllowed() || isOnDeviceMode()) throw new NoteOnRequestError('refused');
+  if (!(await markNoteRequested(suggestionId))) return;
+  try {
+    const candidate = (await getScoredSuggestionsWithoutReasons()).find((c) => c.id === suggestionId);
+    if (!candidate) throw new Error('row left');
+    const userContext = buildUserContext(await loadAllFactStatements(), localDay(Date.now()));
+    const { reason } = await generateReasonForCandidate(candidate, userContext, candidate.relevance ?? ARTICLE_CFG.lowPriorityScore, {
+      lane: 'interactive',
+    });
+    if (reason) await saveReason(suggestionId, reason);
+    // saveReason drops an ungrounded note and leaves the row pending.
+    if ((await getScoredSuggestionsWithoutReasons()).some((c) => c.id === suggestionId)) throw new Error('no grounded note');
+  } catch (err) {
+    await returnNoteRequest(suggestionId);
+    logger.warn('[writeNoteOnRequest] note failed', { id: suggestionId, error: err instanceof Error ? err.name : 'unknown' });
+    throw new NoteOnRequestError('failed', err);
+  }
+}
+
+export const writeNoteOnRequest = command('writeNoteOnRequest', writeNoteOnRequestLocal);
+
 export async function retryMissingReasons(batchSize = 10): Promise<number> {
   const useOnDevice = isOnDeviceMode();
   if (useOnDevice) return writeNotesOnDevice();

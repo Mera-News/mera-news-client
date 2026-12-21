@@ -355,14 +355,14 @@ describe('useForYouStore', () => {
       await land({ 'formula 1': ids(4) });
       await saveScoringResult('a000', scored(0.5));
       await saveScoringResult('a001', scored(0.9));
-      await saveScoringResult('a002', { relevance: 0.2, reason: '', reasonSkipped: false }); // reason_pending
+      await saveScoringResult('a002', { relevance: 0.7, reason: '', reasonSkipped: false }); // reason_pending
 
       await store().hydrateSuggestionsFromDb();
 
       const rows = store().suggestions;
-      expect(rows.slice(0, 3).map((s) => s._id)).toEqual(['a001', 'a000', 'a002']);
+      expect(rows.slice(0, 3).map((s) => s._id)).toEqual(['a001', 'a002', 'a000']);
       expect(rows[3]._id).toBe('a003');
-      expect(rows.map((s) => s.status)).toEqual(['complete', 'complete', 'reason_pending', 'unscored']);
+      expect(rows.map((s) => s.status)).toEqual(['complete', 'reason_pending', 'complete', 'unscored']);
       expect(store().unscoredCount).toBe(1);
       expect(store().suggestionsHydrated).toBe(true);
     });

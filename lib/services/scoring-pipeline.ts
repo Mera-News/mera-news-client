@@ -97,6 +97,7 @@ import {
   reconstructLookups,
   toBatchResult,
   REASON_RELEVANCE_THRESHOLD,
+  NOTE_RELEVANCE_THRESHOLD,
   TaskNoAuthError,
   type ServerResults,
 } from './inference-results';
@@ -2324,7 +2325,7 @@ async function handleRelevanceResults(
     ? []
     : Object.keys(relevanceMap).filter(
         (id) =>
-          relevanceMap[id] >= REASON_RELEVANCE_THRESHOLD &&
+          relevanceMap[id] >= NOTE_RELEVANCE_THRESHOLD &&
           (rawRelevanceMap[id] ?? 0) >= REASON_MIN_RAW_SCORE,
       );
 
@@ -2658,7 +2659,7 @@ async function submitNeedsReasonsHeld(
   const bundle = await buildReasonCallsForSubset(
     subset,
     batch.rawRelevanceMap ?? {},
-    REASON_RELEVANCE_THRESHOLD,
+    NOTE_RELEVANCE_THRESHOLD,
     // Read off the BATCH, not the live config: a batch submitted under v3 (or
     // under `legacyNoteDemote`) must decode the same way even if the flag
     // flipped while it was in flight, or its responses would be parsed by the

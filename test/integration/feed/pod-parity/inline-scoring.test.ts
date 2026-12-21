@@ -81,10 +81,10 @@ describe('inline scoring on a host transport', () => {
     server.use(servePersona({ topics }), ...served.handlers);
   }
 
-  it('writes no note for a row below the 0.4 gate, and one for a row at it', async () => {
+  it('writes no note for a row below the 0.6 note gate, and one for a row at it', async () => {
     const atGate = (call: HostCall): string => {
       if (!call.id?.startsWith('score:')) return defaultHostResponder(call);
-      return JSON.stringify([...call.prompt.matchAll(BLOCK)].map((m) => (/News Title: at/.test(m[2]) ? 0.4 : 0.39)));
+      return JSON.stringify([...call.prompt.matchAll(BLOCK)].map((m) => (/News Title: at/.test(m[2]) ? 0.6 : 0.59)));
     };
     const transport = hostTransport(atGate);
     testHost.llmTransport = transport;
