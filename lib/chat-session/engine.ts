@@ -106,10 +106,6 @@ export interface ChatEngine<A extends ChatAgent = IAgent> {
      *  persistence and never stages a proposal: the card merges the result.
      *  Absent on an engine that cannot do it, and then the card hides the button. */
     moreOptions?(req: MoreOptionsRequest): Promise<MoreOptionsResult>;
-    /** "Add to my profile instead": the fixed question joins the thread as an
-     *  assistant row and the next turn reads the answer against it. No model call.
-     *  Absent on device, where no card carries the offer. */
-    askImpact?(question: string): Promise<void>;
     /** Adds the rows and tells the next turn what they asked. False, adding
      *  nothing, while a turn runs. Absent on device: onboarding chat is cloud only. */
     scriptedExchange?(exchange: ScriptedExchange): Promise<boolean>;

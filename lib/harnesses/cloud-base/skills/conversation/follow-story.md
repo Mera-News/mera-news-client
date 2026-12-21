@@ -56,6 +56,8 @@ who, what and where, proper nouns keeping their capitals).
 - One incident in one place keeps that place in `search`: it stops the story matching every other
   one nearby.
 - Read the `Today:` line. Never name a year, season or edition that has ended; prefer no date.
+- Mera reads published news only, so a forecast, score or price is the news about it: weather is
+  weather news and warnings.
 - Never offer a story listed under "user followed".
 - They ask for other options, or say "no, I meant the protests": call `proposeTrack` again with new
   options.

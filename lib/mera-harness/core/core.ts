@@ -82,7 +82,6 @@ import { buildStateLine, escapeUntrusted } from './state-line';
 import { loadSkill as defaultLoadSkill, skillThinking, skillTools } from './skill-loader';
 import { CONTINUATION_TOOLS, MAX_CHOICE_OPTIONS, PROPOSE_TRACK_TOOL, toolsForLeg, validateChoiceOptions } from './tool-contracts';
 import { profileSetupNote } from './profile-gap';
-import { NO_IMPACT_NOTE, followHandoverNote, profileOfferEntry, storySubjects, subjectsFirst, withoutStakeSlots } from './stake-handover';
 import type {
   PendingProposalView,
   AgentDeps,
@@ -279,7 +278,7 @@ export const REPLY_PROCESS_FALLBACK = "Sorry, I didn't get to that. Could you sa
  *  wrote nothing usable either. The app passes the reader-language line. */
 export const REPLY_NO_ANSWER_FALLBACK = "I couldn't do that. Try asking another way.";
 
-/** Beside a handover's follow card when the leg wrote nothing. Never about the
+/** Beside every follow card: the leg's own sentence is never kept. Never about the
  *  profile. The app passes the reader-language line. */
 export const REPLY_FOLLOW_CARD_FALLBACK = 'This one is good to follow. Tick what you want and new articles land in Followed stories.';
 /** The loop's own trip questions, in English; the app passes them translated. */
@@ -524,21 +523,6 @@ export const QUESTION_SKILL = 'conversation/question';
 export type ForcedSkill = typeof FOLLOW_STORY_SKILL | typeof QUESTION_SKILL;
 
 /**
- * "Add to my profile instead" asked how the subject affects the reader. A fixed
- * string the app wrote, so no model call: it only tells the next turn what its
- * answer answers. `lastUserMessage` stays the message that named the subject.
- */
-export function withImpactQuestion(turn: AgentTurnState, question: string): void {
-  turn.lastQuestion = question;
-  turn.lastSkill = 'facts/interest';
-  turn.lastRoute = 'interest';
-  turn.lastTurnAskedQuestion = true;
-  turn.lastReply = question;
-  turn.impactAsked = true;
-  turn.recentExchanges = withExchange(turn.recentExchanges, turn.lastUserMessage ?? '', question);
-}
-
-/**
  * The app asked a fixed question, optionally after a fixed line from the reader
  * (a tapped option). No model call: it only tells the next turn what its answer
  * answers. A scripted line ends on its question, as its own last line, and these
@@ -558,7 +542,6 @@ export function withScriptedQuestion(turn: AgentTurnState, line: string, readerL
 export function withAppQuestion(turn: AgentTurnState, question: string): void {
   turn.pendingChoice = null;
   turn.choiceTurn = null;
-  turn.impactAsked = false;
   turn.scriptedAsked = true;
   turn.lastQuestion = question;
   turn.lastTurnAskedQuestion = true;
@@ -616,7 +599,6 @@ async function answerTripQuestion(
   const { state, userMessage, deps } = params;
   const turn = state.turn;
   turn.turnNumber += 1;
-  turn.impactAsked = false;
   turn.scriptedAsked = false;
   const legs: AgentLeg[] = [];
   const trip = ask.stage === 'when' ? withWhen(ask.trip, answer.when) : ask.trip;
@@ -778,13 +760,10 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   turn.turnNumber += 1;
   const pendingCard = state.pendingProposal ?? null;
   const cardTurn = pendingCard && turn.lastCard && turn.lastCard.proposalId === pendingCard.id ? turn.lastCard.turn : 0;
-  // The impact question was asked after the follow card it came from.
-  const impactAsked = turn.impactAsked === true;
-  turn.impactAsked = false;
   const scriptedAsked = turn.scriptedAsked === true;
   turn.scriptedAsked = false;
   const cardIsNewest =
-    pendingCard !== null && !impactAsked && !scriptedAsked && (!choiceWasWaiting || cardTurn > (turn.choiceTurn ?? 0));
+    pendingCard !== null && !scriptedAsked && (!choiceWasWaiting || cardTurn > (turn.choiceTurn ?? 0));
   /** The skill a route-leg answer to the card resumes. */
   const cardSkill =
     pendingCard && turn.lastCard && turn.lastCard.proposalId === pendingCard.id
@@ -1003,11 +982,6 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   let heldTrip: Record<string, unknown> | null = null;
   /** A dated trip whose departure waits for how they travel. */
   let tripToAskHow: Record<string, unknown> | null = null;
-  /** Entries the model marked as having no stake: out of the save, on their way
-   *  to a follow card, and back as a fact card if no card comes. */
-  let noStakeEntries: Record<string, unknown>[] = [];
-  /** Set once the turn hands over to the follow skill. */
-  let handover: { subjects: string[]; note: string } | null = null;
   /** Follow legs left: the card, then one required retry (the More options budget). */
   let followLegsLeft = 0;
   let followCardStaged = false;
@@ -1131,12 +1105,6 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
    *  cricket" invented "No longer follows cricket news" as a replace of an
    *  unrelated fact. */
   let noOfferIsTheAnswer = onlyAcknowledges;
-  // A PLAIN NO TO THE IMPACT QUESTION: one line, and nothing to save.
-  if (impactAsked && plainAnswer === 'no' && resumedSkill) {
-    noOfferIsTheAnswer = true;
-    closingLegNow = true;
-    closingNote = NO_IMPACT_NOTE;
-  }
   /** Waiting cards by their compared form, so the note quotes them as shown. */
   const waitingCards = new Map(pendingCardList.map((s) => [s.trim().toLowerCase(), s]));
   /** A waiting card that is a REWORDING of `statement` (the near-twin rule,
@@ -1378,7 +1346,6 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     // The subject to ask about is the loop's, from Known Facts, never the model's pick.
     if (skillLoaded === 'conversation/profile-setup') messages.push({ role: 'user', content: profileSetupNote(state.persona.facts) });
     if (moreOptionsNote !== null) messages.push({ role: 'user', content: moreOptionsNote });
-    if (followLegsLeft > 0 && handover !== null) messages.push({ role: 'user', content: handover.note });
 
     const inputTokens =
       estimateTokens(systemPrompt) + messages.reduce((n, m) => n + estimateTokens(m.content), 0);
@@ -1526,13 +1493,11 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       const callKey = `${call.name}:${call.argumentsRaw}`;
       const isRepeat = continuationsSeen.has(callKey);
 
-      // A SEARCH THE LEG DID NOT DECLARE IS ANSWERED, NEVER RUN. The handover
-      // keeps its own searchNews answer below.
+      // A SEARCH THE LEG DID NOT DECLARE IS ANSWERED, NEVER RUN.
       if (
         (call.name === 'webSearch' || call.name === 'searchNews')
         && typeof deps.tools[call.name] === 'function'
         && !declared.has(call.name)
-        && !(handover && call.name === 'searchNews')
       ) {
         const onFollow = skillLoaded === FOLLOW_STORY_SKILL;
         const out = {
@@ -1703,9 +1668,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         // Mera's own index, from the device.
         const query = typeof args.query === 'string' ? args.query.trim().slice(0, 200) : '';
         if (query) subjectsThisTurn.push(query);
-        const out = handover
-          ? { error: 'Already searched. Call proposeTrack now.' }
-          : deps.tools.searchNews
+        const out = deps.tools.searchNews
             ? query
               ? await deps.tools.searchNews({ query })
               : { error: 'query must be a non-empty string' }
@@ -2127,18 +2090,6 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
             continue;
           }
           proposedStatements.add(statement.toLowerCase());
-          // NO STAKE, BY THE MODEL'S SLOT AND THE LOOP'S HAND. Strictly false:
-          // a missing or malformed value is today's fact card. Past every guard
-          // above, so a duplicate or an invented forced offer never gets a card.
-          // A trip is always a stake: it is the reader's own, and the loop asks when and how.
-          if (entry.has_stake === false && !isTripEntry(entry) && skillLoaded === 'facts/interest' && deps.tools.proposeTrack) {
-            noStakeEntries.push({
-              ...entry,
-              statement,
-              ...((deps.skillIds() as readonly string[]).includes('topics/interest') ? { topic_skill_id: 'topics/interest' } : {}),
-            });
-            continue;
-          }
           // `replaces` requires a CONFIRMED choice, never merely that a question
           // was asked: those are different facts, and treating one as the other
           // destroys a fact on a turn nobody consented to.
@@ -2283,7 +2234,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
               ? candidateSkill
               : undefined;
           sanitised.push({
-            ...withoutStakeSlots(entry),
+            ...entry,
             statement,
             replaces: replaces === null ? undefined : replaces,
             ...(topicSkill ? { topic_skill_id: topicSkill } : {}),
@@ -2386,15 +2337,6 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         // reads as staged. The loop writes the question after this leg.
         if (sanitised.length === 0 && heldTrip !== null) {
           const out = { staged: false, note: 'The app asks when the trip is. Write nothing.' };
-          leg.toolResults.push({ name: call.name, result: out });
-          toolResultsThisTurn.push({ name: call.name, result: out });
-          continue;
-        }
-        // EVERYTHING WENT TO THE FOLLOW CARD. The port is not called (its
-        // empty-list answer reads as staged), and `factsSaved: 0` keeps the
-        // thread from drawing the call's input as a saved fact.
-        if (sanitised.length === 0 && noStakeEntries.length > 0) {
-          const out = { staged: false, factsSaved: 0 };
           leg.toolResults.push({ name: call.name, result: out });
           toolResultsThisTurn.push({ name: call.name, result: out });
           continue;
@@ -2519,13 +2461,11 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       // only by the user's ticks and Follow tap, or by a typed yes to a card
       // with one option. Same one-card-per-turn rule as proposeChanges.
       if (call.name === 'proposeTrack') {
-        // On the handover code writes the first rows, and the port leaves the
-        // reader's phrase off: `storySubjects` is what tells it.
-        const card = withoutRepeatedWords(handover ? subjectsFirst(args, handover.subjects, userMessage) : args);
+        const card = withoutRepeatedWords(args);
         // A card needs a story the user named. Beside a follow card still
         // waiting, a yes or "the first two" is about that card's ticks.
         const followCardWaiting = pendingCard?.multiSelect === true;
-        const noStory = handover === null && !moreOptionsMode
+        const noStory = !moreOptionsMode
           && (onlyAcknowledges || namesNoStory(userMessage) || (followCardWaiting && isPlainYes(userMessage)));
         const staged: Record<string, unknown> = !deps.tools.proposeTrack
           ? { error: 'proposeTrack is not available' }
@@ -2540,9 +2480,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
                 }
               : await deps.tools.proposeTrack(card);
         if (noStory) trackRefused = true;
-        const out = handover && typeof staged.error !== 'string'
-          ? { ...staged, storySubjects: handover.subjects, profileOffer: noStakeEntries.map(profileOfferEntry) }
-          : staged;
+        const out = staged;
         leg.toolResults.push({ name: call.name, result: out });
         toolResultsThisTurn.push({ name: call.name, result: out });
         if (typeof out.error !== 'string') {
@@ -2606,67 +2544,13 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       leg.toolResults.push({ name: call.name, result: { error: `unknown tool: ${call.name}` } });
     }
 
-    // THE HANDOVER'S SEARCH IS THE LOOP'S, on this leg: the follow skill says to
-    // look first, so a forced leg searched twice and ran out of legs with no card
-    // on 29 of 48 turns.
-    const handingOver: boolean = noStakeEntries.length > 0 && handover === null && !impactAsked && !terminatedByChoice;
-    const handoverSubjects: string[] = handingOver ? storySubjects(noStakeEntries, userMessage) : [];
-    const searches = deps.tools.searchNews ? handoverSubjects.map((query) => ({ query })) : [];
-    const found = await Promise.all(searches.map(async (q) => {
-      try {
-        return await deps.tools.searchNews!(q);
-      } catch {
-        return { error: 'search failed' };
-      }
-    }));
-    searches.forEach((q, i) => {
-      leg.toolCalls.push({ name: 'searchNews', argumentsRaw: JSON.stringify(q) });
-      leg.toolResults.push({ name: 'searchNews', result: found[i] });
-    });
-    const handoverResults = searches.map((_, i) => ({ name: 'searchNews', result: found[i] as unknown }));
-
     params.onLeg?.(leg);
 
-    // AN ANSWER TO THE IMPACT QUESTION THAT SHOWS NO IMPACT: the follow card is
-    // still open above it, so one line and no second card.
-    if (noStakeEntries.length > 0 && impactAsked) {
-      noStakeEntries = [];
-      if (!proposedSomething) {
-        noOfferIsTheAnswer = true;
-        forcingProposalNow = false;
-        reply = '';
-        closingLegNow = true;
-        closingNote = NO_IMPACT_NOTE;
-        maxLegsThisTurn = Math.max(maxLegsThisTurn, nextLegIndex + 1 - formatRetries);
-        continue;
-      }
-    }
-    // THE HANDOVER, ONE WAY: the rest of this turn is the follow skill, with
-    // proposeTrack alone, as More options runs it. A question on this leg keeps the entries, and
-    // they go back as a fact card: one question or card per turn.
-    if (handingOver) {
-      const body = loadSkillFn(FOLLOW_STORY_SKILL);
-      if (body !== null) {
-        handover = { subjects: handoverSubjects, note: followHandoverNote(handoverSubjects) };
-        skillLoaded = FOLLOW_STORY_SKILL;
-        skillsLoaded.push(FOLLOW_STORY_SKILL);
-        routeKind = routeKindFromSkill(FOLLOW_STORY_SKILL);
-        systemPrompt = skillPrompt(body, skillLoaded ?? '');
-        followLegsLeft = 2;
-        forcingProposalNow = false;
-        reply = '';
-        answeredTheUser = false;
-        toolResultsThisTurn.length = 0;
-        toolResultsThisTurn.push(...handoverResults);
-        maxLegsThisTurn = Math.max(maxLegsThisTurn, nextLegIndex + followLegsLeft - formatRetries);
-        continue;
-      }
-    }
     // A FOLLOW LEG THAT CALLED NOTHING AND ASKED NOTHING wrote words where the
     // card belongs ("Now you can pick."). It gets the one forced leg. A question
     // stays the answer: with no story named the skill asks which one.
     if (
-      skillLoaded === FOLLOW_STORY_SKILL && handover === null && !moreOptionsMode
+      skillLoaded === FOLLOW_STORY_SKILL && !moreOptionsMode
       && followLegsLeft === 0 && !followRetried && !trackRefused
       && result.toolCalls.length === 0
       && cardThisTurn === null && pendingCard === null
@@ -3222,46 +3106,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
 
   // A required slot beats prose emphasis: a card leg writes its sentence on about
   // one turn in fifty, and now and then a wrong one ("The card didn't appear."). The
-  // line beside a follow card is the app's; only the handover keeps a sentence the leg wrote.
-  if (followCardStaged && (handover === null || !cleanProse(reply).trim())) {
+  // line beside a follow card is the app's.
+  if (followCardStaged) {
     reply = params.fallbacks?.followCard ?? REPLY_FOLLOW_CARD_FALLBACK;
-  }
-
-  // ---- NO FOLLOW CARD CAME: the reader's words go back as a fact card -------
-  if (noStakeEntries.length > 0 && !followCardStaged && terminalReason !== 'transport-error') {
-    const entries = noStakeEntries.map(withoutStakeSlots);
-    const handedBack: AgentProposal[] = entries.map((e) => ({ statement: String(e.statement), kind: 'interest', place: null, replaces: null }));
-    const out = await deps.tools.saveExtractedFacts({ extracted_user_information: entries, proposals: handedBack });
-    const callRaw = JSON.stringify({ extracted_user_information: entries });
-    const leg: AgentLeg = {
-      index: legs.length,
-      role: 'tool',
-      systemPrompt: '',
-      messages: [],
-      toolCalls: [{ name: 'saveExtractedFacts', argumentsRaw: callRaw }],
-      toolResults: [{ name: 'saveExtractedFacts', result: out }],
-      rawOutput: '',
-      result: {
-        content: '',
-        toolCalls: [{ name: 'saveExtractedFacts', argumentsRaw: callRaw }],
-        finishReason: 'synthetic',
-        truncated: false,
-        usage: null,
-        modelSent: null,
-        latencyMs: 0,
-        error: null,
-      },
-      inputTokens: 0,
-      synthetic: true,
-    };
-    legs.push(leg);
-    proposals.push(...handedBack);
-    offeredThisTurn.push(...handedBack.map((p) => p.statement.toLowerCase()));
-    proposedSomething = true;
-    skillLoaded = 'facts/interest';
-    routeKind = 'interest';
-    if (terminalReason === 'no-proposal' || terminalReason === 'leg-cap') terminalReason = 'settled';
-    params.onLeg?.(leg);
   }
 
   // ---- A TRIP: asked when, asked how, or what an unanswered question held --

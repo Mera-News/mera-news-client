@@ -534,32 +534,7 @@ export async function addSanityProposals(
   return added.length;
 }
 
-// ── Follow instead (the daily offer) ───────────────────────────────────────
-
-/** What the daily sweep needs before it spends a call. */
-export async function getFollowInsteadState(): Promise<{ rejected: string[]; offerWaiting: boolean }> {
-  const [{ pending, backlog }, rejected] = await Promise.all([readLive(), readRejected()]);
-  return { rejected, offerWaiting: [...pending, ...backlog].some((p) => p.kind === 'follow_instead') };
-}
-
-/**
- * Publish the day's offer. It goes first: a full queue must not park the one
- * proposal that gets a reader out of an empty Feed in the backlog.
- */
-export async function addFollowInsteadProposal(proposal: HygieneProposal): Promise<void> {
-  const { pending, backlog } = await readLive();
-  await publishWithCap([proposal, ...pending, ...backlog]);
-  notifyChange();
-  void toastManager.showNotifiedToast({
-    type: 'hygiene',
-    source: 'hygiene',
-    title: 'hygiene.followInsteadNotificationTitle',
-    body: 'hygiene.followInsteadNotificationBody',
-    icon: 'cleaning-services',
-    context: { count: await getPendingCount() },
-    actions: [{ id: 'review-hygiene', labelKey: 'hygiene.reviewChip' }],
-  });
-}
+// ── Follow instead (offers queued by older builds) ─────────────────────────
 
 /** Whether accepting takes the fact too, which has no undo: always on the no-stake
  *  trigger, and on a flood when this was the fact's last active topic. Read live,

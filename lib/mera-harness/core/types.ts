@@ -177,11 +177,6 @@ export interface AgentTurnState {
    * was never meant to drop the question the user is answering.
    */
   lastQuestion: string | null;
-  /** "Add to my profile instead" put the impact question on `lastQuestion`
-   *  (`withImpactQuestion`). Read by the next turn only: a no-stake answer gets
-   *  one line, never a second follow card, and a plain no answers the question,
-   *  not the follow card waiting above it. */
-  impactAsked?: boolean;
   /** A fixed question from the app is the newest ask (`withScriptedQuestion`).
    *  Read by the next turn only, so a plain no answers it, not a card above it. */
   scriptedAsked?: boolean;

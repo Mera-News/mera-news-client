@@ -21,7 +21,6 @@ import {
   replaceClauseDashes,
   runAgentTurn,
   runFactRemovedTurn,
-  withImpactQuestion,
   type AgentLeg,
   type AgentState,
 } from '../mera-harness';
@@ -1199,14 +1198,6 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
       useCloudChatStore.setState({ wireMessages: wire });
       // Not visible: the user's bubble is already there (and a hidden turn never had one).
       return startTurn(text, false, { context, removed, messageId, forcedSkill, asked, retrying: true });
-    },
-    askImpact: async (question) => {
-      if (!alive) return;
-      cloud().setMessages((prev) => [...prev, { id: `asst-${Date.now()}`, role: 'assistant', content: question }]);
-      // A reopened chat has no turn state yet, and the card can still be tapped there.
-      agentStateRef.current ??= createAgentState(await buildAgentPersona(agentRef.current.id));
-      withImpactQuestion(agentStateRef.current.turn, question);
-      cloud().setAgentTurnState({ ...agentStateRef.current.turn });
     },
     scriptedExchange: async ({ user, assistant, menu, asked }) => {
       const busy = () => !alive || turnBusyRef.current || isStreamingRef.current || moreAbort !== null;

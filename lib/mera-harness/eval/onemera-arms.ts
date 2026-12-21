@@ -9,8 +9,8 @@
 // the floor the candidate is judged against. The recent-conversation, feed-tuning and
 // follow-story steps shipped into router.md, and so did ack-capability and identity-ack; their arms are
 // gone. The bodies stay because each is derived from the one before it:
-// SETUP_ROUTER_BODY is router.md byte for byte (a test pins it), and
-// STAY_ROUTER_BODY is the router before it.
+// NEWS_ASK_ROUTER_BODY is router.md byte for byte (a test pins it), and
+// SETUP_ROUTER_BODY is the router before it.
 
 /** The recent-conversation router: feed_tuning, the card exception and routing a message that
  *  points back by the action it asks for. The base the later bodies swap from. */
@@ -144,6 +144,23 @@ export const SETUP_ROUTER_BODY = [
       + 'nothing outside it is.',
   ],
 ].reduce((body, [from, to]) => swap(body, from, to), STAY_ROUTER_BODY);
+
+/** A message that only asks to see news is an explicit ask to follow it. Not measured yet. */
+export const NEWS_ASK_ROUTER_BODY = [
+  [
+    '  Olympiakos", said about themselves, is **new_fact** interest.\n',
+    '  Olympiakos", said about themselves, is **new_fact** interest.\n'
+      + '- Only asking to see news ("show me Amsterdam weather"), nothing about themselves, is\n'
+      + '  **follow_story**.\n',
+  ],
+  [
+    '- Between **new_fact** and **chat**, pick new_fact. A fact skill is allowed to propose nothing, so\n'
+      + '  the cost of being wrong is one empty turn. Chat cannot propose anything, so the cost of being\n'
+      + '  wrong there is a fact lost for good. Prefer the branch that can recover.',
+    '- Between **new_fact** and **chat**, pick new_fact: a fact skill may propose nothing, while chat\n'
+      + '  loses the fact for good.',
+  ],
+].reduce((body, [from, to]) => swap(body, from, to), SETUP_ROUTER_BODY);
 
 /** Registers the current step's arms. None now: the next step adds its control
  *  (ACK_CAPABILITY_ROUTER_BODY or router.md with its skill hidden), a twin and a candidate. */
