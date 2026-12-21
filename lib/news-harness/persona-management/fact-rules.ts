@@ -6,8 +6,30 @@
 // to filterNewFacts.
 
 import { normalizeKey } from '@/lib/algorithms/normalize-key';
+import { localDay } from '@/lib/news-harness/article-pipeline/scoring';
 
 export const MAX_FACT_LENGTH = 200;
+
+const END_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A real calendar day written YYYY-MM-DD (2026-02-30 is not one). */
+export function isEndDate(value: unknown): value is string {
+  const m = typeof value === 'string' ? END_DATE.exec(value) : null;
+  return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === value;
+}
+
+/**
+ * The end day to keep, judged against the reader's local today. A day already past moves to next year
+ * (the model writes "until 20 January" in the current year); still past, or not a real day, gives null,
+ * since a past end day would remove the fact at the next cleanup.
+ */
+export function upcomingEndDate(value: unknown, now: number): string | null {
+  if (!isEndDate(value)) return null;
+  const today = localDay(now);
+  if (value >= today) return value;
+  const next = `${Number(value.slice(0, 4)) + 1}${value.slice(4)}`;
+  return isEndDate(next) && next >= today ? next : null;
+}
 
 /** A fact entry from the LLM — either a plain string (legacy) or an object with
  *  questionnaire metadata. */
@@ -235,6 +257,7 @@ export function filterFactChoiceGroups(
     rejected.push(...groupRejected);
     if (accepted.length === 0) continue;
 
+    const endsAt = typeof entry === 'string' ? null : upcomingEndDate(entry.ends_at, Date.now());
     groups.push({
       options: accepted.slice(0, MAX_FACT_CHOICE_OPTIONS).map((a) => a.statement),
       // The attribute belongs to the FACT, not to a reading of it, so it is
@@ -244,7 +267,7 @@ export function filterFactChoiceGroups(
       questionnaire,
       ...(replaces ? { replaces } : {}),
       ...(topicSkillId ? { topicSkillId } : {}),
-      ...(typeof entry !== 'string' && typeof entry.ends_at === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.ends_at) ? { endsAt: entry.ends_at } : {}),
+      ...(endsAt ? { endsAt } : {}),
     });
   }
 

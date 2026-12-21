@@ -1,22 +1,20 @@
 // A fact that holds only for a while carries the day it ends (`metadata.ends_at`, YYYY-MM-DD). The day
-// after, the fact and its topics go, and one inbox row says so with Undo for 7 days. Stored articles are
-// never pruned for it. No date means the fact is kept.
+// after, the fact and its topics go, and one inbox row says so with Undo for 7 days. Saved and followed
+// articles are never pruned for it; Feed rows its topics alone brought go, as on any delete. No date means the fact is kept.
 
 import { platform } from '../../platform';
 import logger from '../../logger';
 import type { Fact } from '../../mera-protocol-toolkit/types';
 import { deleteFact, getFacts, patchMetadata } from './fact-service';
+import { isEndDate } from '../../news-harness/persona-management/fact-rules';
+import { localDay } from '../../news-harness/article-pipeline/scoring';
 
 export const FACT_ENDS_AT = 'ends_at';
 export const FACTS_ENDED = 'facts_ended';
 export const RESTORE_ENDED_FACTS = 'restore-ended-facts';
 export const ENDED_UNDO_MS = 7 * 24 * 60 * 60 * 1000;
 
-const END_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-export function isEndDate(value: unknown): value is string {
-  return typeof value === 'string' && END_DATE.test(value) && !Number.isNaN(Date.parse(value));
-}
+export { isEndDate };
 
 /** The fact's end day, or null when it is kept. */
 export function factEndsAt(fact: Pick<Fact, 'metadata'>): string | null {
@@ -29,13 +27,6 @@ export function factEndsAt(fact: Pick<Fact, 'metadata'>): string | null {
 export async function setFactEndsAt(factId: string, endsAt: string | null): Promise<void> {
   if (endsAt !== null && !isEndDate(endsAt)) throw new Error('ends_at must be YYYY-MM-DD');
   await patchMetadata(factId, { [FACT_ENDS_AT]: endsAt === null ? null : [endsAt] } as never);
-}
-
-/** The reader's calendar day. */
-function localDay(now: number): string {
-  const d = new Date(now);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export interface EndedFact {
@@ -51,15 +42,18 @@ export interface EndedFact {
 export async function expireEndedFacts(now = Date.now()): Promise<number> {
   if (platform('lib/database/services/fact-expiry').podCommand) return 0;
   const today = localDay(now);
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { isFactOnScreen } = require('./topic-planning-service') as typeof import('./topic-planning-service');
+  // A fact on screen waits for the next sweep, like every other automatic removal.
   const ended = (await getFacts()).filter((f) => {
     const end = factEndsAt(f);
-    return end !== null && end < today;
+    return end !== null && end < today && !isFactOnScreen(f.id);
   });
   if (ended.length === 0) return 0;
   const gone: EndedFact[] = [];
   for (const f of ended) {
     try {
-      await deleteFact(f.id, { keepArticles: true });
+      await deleteFact(f.id);
       const skill = (f.metadata as Record<string, unknown> | null)?.topic_skill;
       gone.push({ statement: f.statement, attribute: f.questionnaireAttribute ?? null, skillId: Array.isArray(skill) && typeof skill[0] === 'string' ? skill[0] : null });
     } catch (err) {

@@ -83,3 +83,40 @@ it('a fact with no end day is never removed', async () => {
   expect(await expireEndedFacts(at('2099-01-01'))).toBe(0);
   expect(await notifications()).toHaveLength(0);
 });
+
+describe('an end day already past', () => {
+  beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(at('2026-12-21'));
+  });
+
+  it('moves to next year when the day and month have passed, and is dropped when still past or not a real day', async () => {
+    const out = await handleSaveExtractedFacts({
+      extracted_user_information: [
+        { statement: 'Has exams until 20 January', ends_at: '2026-01-20' },
+        { statement: 'At a fair in Lyon', ends_at: '2024-03-01' },
+        { statement: 'In Rome for work', ends_at: '2027-02-30' },
+        { statement: 'Visiting family in Porto', ends_at: '2026-12-21' },
+      ],
+    });
+    expect(readPendingGroups(out).map((g) => g.endsAt)).toEqual(['2027-01-20', undefined, undefined, '2026-12-21']);
+  });
+
+  it('a commit stores next year, never the past day that would remove the fact at the next cleanup', async () => {
+    await commitFactChoices([
+      { statement: 'Has exams until 20 January', endsAt: '2026-01-20' },
+      { statement: 'At a fair in Lyon', endsAt: '2024-03-01' },
+    ]);
+    expect(factEndsAt(await factNamed('Has exams until 20 January'))).toBe('2027-01-20');
+    expect(factEndsAt(await factNamed('At a fair in Lyon'))).toBeNull();
+    expect(await expireEndedFacts(at('2026-12-22'))).toBe(0);
+  });
+});
+
+it('a fact on screen is not removed until the next sweep after the reader leaves it', async () => {
+  const { holdFactOnScreen } = require('@/lib/database/services/topic-planning-service');
+  await commitFactChoices([{ statement: 'Visiting family in Porto', endsAt: '2027-01-10' }]);
+  const release = holdFactOnScreen((await factNamed('Visiting family in Porto')).id);
+  expect(await expireEndedFacts(at('2027-01-11'))).toBe(0);
+  release();
+  expect(await expireEndedFacts(at('2027-01-11'))).toBe(1);
+});

@@ -152,6 +152,10 @@ export function holdFactOnScreen(factId: string): () => void {
   };
 }
 
+export function isFactOnScreen(factId: string): boolean {
+  return onScreen.has(factId);
+}
+
 let sweeping = false;
 
 /**
