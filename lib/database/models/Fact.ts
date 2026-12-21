@@ -16,6 +16,17 @@ const sanitizeMetadata = (raw: unknown) => raw || undefined;
  */
 export type FactTopicsStatus = 'pending' | 'done' | 'error';
 
+/** Reads a stored JSON array of ids; anything else reads as an empty list. */
+export function parseIdList(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
 export default class Fact extends Model {
   static table = 'facts';
 
@@ -30,8 +41,14 @@ export default class Fact extends Model {
   // it reports the RUN, the table owns what exists. Never gates rendering.
   @field('topics_status') topicsStatus!: FactTopicsStatus | null;
   @date('topics_updated_at') topicsUpdatedAt!: Date | null;
+  // JSON array of the ids of the facts this fact is read with (v62).
+  @field('supporting_fact_ids') supportingFactIdsRaw!: string | null;
   @date('created_at') createdAt!: Date;
   @date('updated_at') updatedAt!: Date;
+
+  get supportingFactIds(): string[] {
+    return parseIdList(this.supportingFactIdsRaw);
+  }
 
   @writer async updateFact(statement: string, metadata?: Record<string, string[]>) {
     await this.update((fact) => {

@@ -27,6 +27,9 @@ export default appSchema({
         // render, so any drift costs a stale spinner, not a hidden interest.
         { name: 'topics_status', type: 'string', isOptional: true },
         { name: 'topics_updated_at', type: 'number', isOptional: true },
+        // Ids of the facts this fact is read with (schema v62), a JSON array. Written by the
+        // fact link job; a dangling id is skipped at read time.
+        { name: 'supporting_fact_ids', type: 'string', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
       ],
@@ -371,6 +374,9 @@ export default appSchema({
         // and folding it in would lose the status to restore on undo.
         // getAllTopicIds() must keep returning these rows — see topic-service.
         { name: 'pending_delete_at', type: 'number', isOptional: true, isIndexed: true },
+        // Facts a combination topic was made from (schema v62), a JSON array of ids. Deleting
+        // any of them retires the topic.
+        { name: 'source_fact_ids', type: 'string', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
       ],

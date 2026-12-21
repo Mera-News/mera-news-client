@@ -1672,6 +1672,14 @@ export default schemaMigrations({
             { name: 'image_credit', type: 'string', isOptional: true },
           ],
         }),
+        addColumns({
+          table: 'facts',
+          columns: [{ name: 'supporting_fact_ids', type: 'string', isOptional: true }],
+        }),
+        addColumns({
+          table: 'topics',
+          columns: [{ name: 'source_fact_ids', type: 'string', isOptional: true }],
+        }),
       ],
     },
   ],
