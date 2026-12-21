@@ -383,7 +383,7 @@ async function revertChangeLocal(changeLogId: string): Promise<boolean> {
       const sep = targetId.indexOf(':');
       const scopeKind = sep > 0 ? targetId.slice(0, sep) : '';
       const scopeValue = sep > 0 ? targetId.slice(sep + 1) : '';
-      if (scopeKind !== 'country' || !scopeValue) {
+      if ((scopeKind !== 'country' && scopeKind !== 'content_kind' && scopeKind !== 'topic_path') || !scopeValue) {
         throw new Error(
           `persona_change_log ${row.id}: targetId must be '{scopeKind}:{scopeValue}' for set_source_scope_pref`,
         );

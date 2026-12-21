@@ -25,6 +25,7 @@ import {
     observeActive as observeActiveSubscriptions,
 } from '@/lib/database/services/user-publication-subscription-service';
 import { alpha2ToAlpha3 } from '@/lib/explore/scopes';
+import { topicSlug } from '@/lib/explore/topic-filter';
 import { getDeviceCountryAlpha2 } from '@/lib/explore/device-country';
 import { useAppLanguage, useAppLanguageStore } from '@/lib/stores/app-language-store';
 import {
@@ -34,6 +35,7 @@ import {
 } from '@/lib/algorithms/geo-language-priority';
 import {
     publicationTagMultiplier,
+    SCOPE_FEWER_MULTIPLIER,
     type PublicationPrefTag,
     type RankingContext,
 } from '@/lib/feed-ordering/publication-tags';
@@ -122,6 +124,15 @@ export async function loadUserGeoLanguageContext(): Promise<RankingContext | nul
             if (name === null || kind === null) continue;
             tags.set(name, kind === 'boost' ? 'more' : kind === 'deprioritize' ? 'fewer' : 'mute');
         }
+        // Fewer of an article kind or topic. Only deprioritize counts: a weight
+        // test alone would also take a mute, which a scope can never be.
+        const kindMultipliers = new Map<string, number>();
+        const topicMultipliers = new Map<string, number>();
+        for (const p of pubPrefs) {
+            if (weightToPrefKind(p.weight) !== 'deprioritize' || !p.scopeValue) continue;
+            if (p.scopeKind === 'content_kind') kindMultipliers.set(p.scopeValue.trim().toLowerCase(), SCOPE_FEWER_MULTIPLIER);
+            else if (p.scopeKind === 'topic_path') topicMultipliers.set(topicSlug(p.scopeValue), SCOPE_FEWER_MULTIPLIER);
+        }
         const subscribed = new Set<string>();
         for (const raw of subscribedNames) {
             const name = normPublicationName(raw);
@@ -148,6 +159,8 @@ export async function loadUserGeoLanguageContext(): Promise<RankingContext | nul
             ...(preferredCountriesAlpha3.size > 0 ? { preferredCountriesAlpha3 } : {}),
             ...(subscribed.size > 0 ? { subscribedPublications: subscribed } : {}),
             ...(publicationMultipliers.size > 0 ? { publicationMultipliers } : {}),
+            ...(kindMultipliers.size > 0 ? { kindMultipliers } : {}),
+            ...(topicMultipliers.size > 0 ? { topicMultipliers } : {}),
         };
     } catch {
         return null; // fail open — legacy geo/language-blind behavior downstream

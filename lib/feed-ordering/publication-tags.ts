@@ -18,6 +18,7 @@
 
 import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
 import { normAlpha3, normPublicationName, type UserGeoLanguageContext } from '@/lib/algorithms/geo-language-priority';
+import { topicSlug } from '@/lib/explore/topic-filter';
 
 const PUBLICATION_TAG_MULTIPLIER = { more: 1.5, fewer: 0.5, subscribed: 2 } as const;
 
@@ -28,7 +29,16 @@ export type PublicationPrefTag = 'more' | 'fewer' | 'mute' | null;
  *  publication's own tags outrank its country. */
 export type RankingContext = UserGeoLanguageContext & {
     readonly publicationMultipliers?: ReadonlyMap<string, number>;
+    /** Fewer of an article kind: lowercase kind → multiplier. */
+    readonly kindMultipliers?: ReadonlyMap<string, number>;
+    /** Fewer of a topic: `topicSlug` of the path → multiplier. */
+    readonly topicMultipliers?: ReadonlyMap<string, number>;
 };
+
+/** A Fewer kind or topic scope's multiplier. */
+export const SCOPE_FEWER_MULTIPLIER = PUBLICATION_TAG_MULTIPLIER.fewer;
+/** Kind and topic Fewer together never sink a row below this share. */
+const SCOPE_FLOOR = 0.25;
 
 /** One publication's multiplier from its tags. */
 export function publicationTagMultiplier(pref: PublicationPrefTag, subscribed: boolean): number {
@@ -52,7 +62,15 @@ export type RankedRow = {
     readonly publication_name: string | null | undefined;
     /** Alpha-3, or null. */
     readonly country_code: string | null | undefined;
+    readonly kind?: string | null;
+    readonly topicPath?: string | null;
 };
+
+function scopeMultiplier(row: RankedRow, ctx: RankingContext | null | undefined): number {
+    const kindM = (row.kind && ctx?.kindMultipliers?.get(row.kind.trim().toLowerCase())) || 1;
+    const topicM = (row.topicPath && ctx?.topicMultipliers?.get(topicSlug(row.topicPath))) || 1;
+    return Math.max(SCOPE_FLOOR, kindM * topicM);
+}
 
 function isPreferredCountry(countryCode: string | null | undefined, ctx: RankingContext | null | undefined): boolean {
     const country = normAlpha3(countryCode);
@@ -80,7 +98,8 @@ export function rankedRelevance(
 ): number {
     if (relevance > cutoff) return relevance;
     const m =
-        namedMultiplier(row.publication_name, ctx) ??
-        (isPreferredCountry(row.country_code, ctx) ? PUBLICATION_TAG_MULTIPLIER.more : 1);
+        (namedMultiplier(row.publication_name, ctx) ??
+            (isPreferredCountry(row.country_code, ctx) ? PUBLICATION_TAG_MULTIPLIER.more : 1)) *
+        scopeMultiplier(row, ctx);
     return m === 1 ? relevance : Math.min(relevance * m, cutoff);
 }

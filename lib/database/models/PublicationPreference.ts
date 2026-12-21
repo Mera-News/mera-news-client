@@ -16,11 +16,13 @@ export type PublicationPreferenceProvenance = 'user' | 'feedback' | 'migration';
  * (ISO alpha-3), evaluated at render time rather than expanded into rows.
  *
  * `null`/undefined `scopeKind` ⇒ a named-publication row (every pre-v47 row).
- * Only `'country'` exists: `category` is deliberately NOT a scope kind — it is
- * the PUBLICATION's category and 63% of sources share two generic values, so
- * it cannot express "sources like this one".
+ * `content_kind` and `topic_path` match an ARTICLE's kind and topic path and
+ * only ever carry Fewer: they re-sort the Feed and never hide or exclude.
+ * `category` is deliberately NOT a scope kind — it is the PUBLICATION's
+ * category and 63% of sources share two generic values, so it cannot express
+ * "sources like this one".
  */
-export type SourceScopeKind = 'country';
+export type SourceScopeKind = 'country' | 'content_kind' | 'topic_path';
 
 export default class PublicationPreference extends Model {
   static table = 'publication_preferences';

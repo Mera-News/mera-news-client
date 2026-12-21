@@ -180,7 +180,7 @@ export async function setPreferenceKind(
 // ---------------------------------------------------------------------------
 
 export interface SourceScopeRef {
-  /** Only `'country'` today. */
+  /** `'country'`, or an article's `'content_kind'` or `'topic_path'`. */
   scopeKind: SourceScopeKind;
   /** The token compared at render time — ISO alpha-3 for `country`. */
   scopeValue: string;

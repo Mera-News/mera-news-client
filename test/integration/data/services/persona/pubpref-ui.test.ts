@@ -5,7 +5,8 @@
 import database from '@/lib/database';
 import { batchMarkExcluded } from '@/lib/database/services/article-suggestion-scoring-writes';
 import { applyPersonaAction } from '@/lib/database/services/persona-action-executor';
-import { revertChange } from '@/lib/database/services/persona-change-log-service';
+import { append, revertChange } from '@/lib/database/services/persona-change-log-service';
+import logger from '@/lib/logger';
 import {
   getPublisherPrefLevel,
   revertSourcePrefChange,
@@ -14,6 +15,8 @@ import {
 } from '@/lib/database/services/publication-pref-ui-actions';
 import { getPreferenceKind, getScopePreferenceKind, setPreferenceKind, upsertScopePreference } from '@/lib/database/services/publication-preference-service';
 import { useForYouStore } from '@/lib/stores/for-you-store';
+import { loadUserGeoLanguageContext } from '@/lib/user-context/user-geo-language-context';
+import { rankedRelevance } from '@/lib/feed-ordering/publication-tags';
 import {
   logRow,
   logRows,
@@ -281,6 +284,81 @@ describe('country scope target', () => {
 
     expect(await getPreferenceKind('India')).toBe('none');
     expect(await getPublisherPrefLevel(['India'])).toBe('none');
+  });
+});
+
+describe('feed scope target: fewer by kind or topic', () => {
+  const opinion = { kind: 'scope', scopeKind: 'content_kind', value: 'Opinion' } as const;
+  const health = { kind: 'scope', scopeKind: 'topic_path', value: '/Health' } as const;
+  const card = (kind: string | null, topicPath: string | null) =>
+    ({ publication_name: 'Paper', country_code: null, kind, topicPath });
+
+  it('fewer writes a deprioritised scope row, logged and undoable, and never purges', async () => {
+    await seedArticles([{ id: 'a', title: 'x', publication: 'Paper' }]);
+
+    const result = await setSourcePrefFromUi(opinion, 'fewer');
+
+    expect(result.applied).toBe(true);
+    const [row] = await rowsOf('publication_preferences');
+    expect(row).toMatchObject({ scopeKind: 'content_kind', scopeValue: 'OPINION', weight: -0.5, status: 'active' });
+    expect((await logsOf('set_source_scope_pref'))[0]).toMatchObject({
+      id: result.changeLogId,
+      action: { targetId: 'content_kind:opinion', before: 'none', after: 'deprioritize' },
+    });
+    expect(result.commitPurge).toBeUndefined();
+    expect(await statuses()).toEqual({ a: 'unscored' });
+
+    expect(await revertSourcePrefChange(result)).toBe(true);
+    expect(await getScopePreferenceKind({ scopeKind: 'content_kind', scopeValue: 'opinion' })).toBe('none');
+  });
+
+  it('none clears the scope, and reverting the clear brings it back', async () => {
+    await setSourcePrefFromUi(health, 'fewer');
+
+    const cleared = await setSourcePrefFromUi(health, 'none');
+
+    expect(await getScopePreferenceKind({ scopeKind: 'topic_path', scopeValue: '/health' })).toBe('none');
+    expect(await revertChange(cleared.changeLogId!)).toBe(true);
+    expect(await getScopePreferenceKind({ scopeKind: 'topic_path', scopeValue: '/health' })).toBe('deprioritize');
+  });
+
+  it('a scope target asked for a publication level writes nothing', async () => {
+    expect(await setSourcePrefFromUi(opinion, 'muted')).toEqual({ applied: false });
+    expect(await setSourcePrefFromUi(opinion, 'prioritised')).toEqual({ applied: false });
+    expect(await rowsOf('publication_preferences')).toEqual([]);
+  });
+
+  it('sorts a tagged card below an equal untagged one, clamps kind plus topic at a quarter, and leaves an emergency alone', async () => {
+    await setSourcePrefFromUi(opinion, 'fewer');
+    await setSourcePrefFromUi(health, 'fewer');
+    const ctx = await loadUserGeoLanguageContext();
+
+    expect(rankedRelevance(0.8, card('opinion', null), ctx)).toBeCloseTo(0.4);
+    expect(rankedRelevance(0.8, card('news', null), ctx)).toBe(0.8);
+    expect(rankedRelevance(0.8, card('OPINION', '/Health'), ctx)).toBeCloseTo(0.2);
+    expect(rankedRelevance(0.8, card(null, '/Health/Nutrition'), ctx)).toBe(0.8);
+    expect(rankedRelevance(1.2, card('opinion', '/Health'), ctx)).toBe(1.2);
+  });
+
+  it('a revert that cannot apply names no topic in its error or its logs', async () => {
+    const row = await append({
+      actionType: 'set_source_scope_pref',
+      action: { targetId: 'topic_path:/mentalhealth', before: 'bogus', after: 'deprioritize' },
+      source: 'user',
+      summary: 'x',
+    });
+    const spies = [logger.info, logger.warn, logger.error, logger.captureException, logger.addBreadcrumb] as jest.Mock[];
+
+    const outcome = await revertChange(row.id).then(String, (e: Error) => e.message);
+
+    expect(outcome).not.toContain('mentalhealth');
+    expect(JSON.stringify(spies.map((s) => s.mock.calls))).not.toContain('mentalhealth');
+  });
+
+  it('a context with no scope rows carries no scope maps', async () => {
+    const ctx = await loadUserGeoLanguageContext();
+    expect(ctx).not.toHaveProperty('kindMultipliers');
+    expect(ctx).not.toHaveProperty('topicMultipliers');
   });
 });
 

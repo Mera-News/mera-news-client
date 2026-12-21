@@ -81,7 +81,12 @@ export type SourcePrefUiTarget =
    * this, so a preference reaches every source the publication publishes as.
    */
   | { readonly kind: 'publisher'; readonly names: readonly string[] }
-  | { readonly kind: 'country'; readonly countryAlpha2: string; readonly label: string };
+  | { readonly kind: 'country'; readonly countryAlpha2: string; readonly label: string }
+  /** An article kind ('opinion') or topic path ('/Health'): Fewer only, set with `FeedScopeLevel`. */
+  | { readonly kind: 'scope'; readonly scopeKind: 'content_kind' | 'topic_path'; readonly value: string };
+
+/** A kind or topic scope is only ever shown less, or cleared. */
+export type FeedScopeLevel = 'fewer' | 'none';
 
 export interface SetSourcePrefResult {
   /** Whether the write actually happened (false ⇒ bad/unmappable input, nothing was touched). */
@@ -250,6 +255,41 @@ async function clearCountryScopeLevel(
 }
 
 /**
+ * Fewer, or clear, for an article kind or topic path. Sort-only: no purge and
+ * no sweep, since a Fewer row never hides anything.
+ */
+async function setFeedScopeLevel(
+  target: Extract<SourcePrefUiTarget, { kind: 'scope' }>,
+  level: SourcePrefUiLevel | FeedScopeLevel,
+): Promise<SetSourcePrefResult> {
+  const scopeValue = target.value.trim().toLowerCase();
+  if (!scopeValue || (level !== 'fewer' && level !== 'none')) return { applied: false };
+  if (level === 'fewer') {
+    const result = await applyPersonaAction(
+      {
+        action_type: ACTION_NAMES.SET_SOURCE_SCOPE_PREF,
+        scopeKind: target.scopeKind,
+        scopeValue,
+        scopeLabel: scopeValue,
+        publicationPref: 'deprioritize',
+      },
+      'user',
+    );
+    return { applied: result.applied, changeLogId: result.changeLogId };
+  }
+  const scope: SourceScopeRef = { scopeKind: target.scopeKind, scopeValue };
+  const before = await publicationPreferenceService.getScopePreferenceKind(scope);
+  await publicationPreferenceService.setScopePreferenceKind(scope, 'none', scopeValue, 'user');
+  const row = await changeLogService.append({
+    actionType: ACTION_NAMES.SET_SOURCE_SCOPE_PREF,
+    action: { targetId: `${target.scopeKind}:${scopeValue}`, before, after: 'none' },
+    source: 'user',
+    summary: `Cleared source-scope preference: ${scopeValue}`,
+  });
+  return { applied: true, changeLogId: row.id };
+}
+
+/**
  * Set or clear one publication across all its names. Only names whose level
  * differs are written, so pressing the level already shown logs nothing, and
  * an undo reverts exactly what this press changed.
@@ -314,8 +354,10 @@ export const revertSourcePrefChange = command('revertSourcePrefChange', revertSo
  */
 async function setSourcePrefFromUiLocal(
   target: SourcePrefUiTarget,
-  level: SourcePrefUiLevel,
+  level: SourcePrefUiLevel | FeedScopeLevel,
 ): Promise<SetSourcePrefResult> {
+  if (target.kind === 'scope') return setFeedScopeLevel(target, level);
+  if (level === 'fewer') return { applied: false };
   if (target.kind === 'publisher') return setPublisherLevel(target.names, level);
   if (level === 'muted') {
     return target.kind === 'publication' ? setPublisherLevel([target.publicationName], level) : { applied: false };
