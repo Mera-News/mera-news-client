@@ -128,6 +128,7 @@ export const PAIRING_KEEP_SETTING_KEYS: readonly string[] = [
   'theme',
   'text_scale',
   'blur_images',
+  'chat_thinking',
   'static_gradient',
   'startup_tab',
   'feed_view',
