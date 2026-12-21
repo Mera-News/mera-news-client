@@ -3,8 +3,8 @@
  * `FACT_CHECK_FIELDS_LEGACY` is the same list without `recheckAvailableAt`, for
  * a server that predates it (one document with an unknown field fails whole);
  * the client falls back to it once on GRAPHQL_VALIDATION_FAILED.
- * `FACT_CHECK_FIELDS_SOURCED` adds each claim's `sources` and each citation's
- * `publisherUri`, and is tried before the other two. Three literals on purpose:
+ * `FACT_CHECK_FIELDS_SOURCED` adds each claim's `sources`, and is tried before
+ * the other two. Three literals on purpose:
  * `check:schema` resolves a plain constant, never a composed one.
  *
  * A LEAF MODULE ON PURPOSE — no imports at all. Both selections in
@@ -96,7 +96,6 @@ export const FACT_CHECK_FIELDS_SOURCED = `
       title
       uri
       snippet
-      publisherUri
     }
     claims {
       claim

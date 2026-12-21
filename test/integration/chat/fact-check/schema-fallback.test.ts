@@ -1,5 +1,5 @@
-// A bundle ahead of its server. The client sends the sourced documents first (claim `sources`,
-// citation `publisherUri`); a server deployed before them rejects the whole document
+// A bundle ahead of its server. The client sends the sourced documents first (claim `sources`);
+// a server deployed before them rejects the whole document
 // (GRAPHQL_VALIDATION_FAILED), and the client falls back to today's documents once and stays on
 // them for the session. A server older still also lacks `recheckAvailableAt`: the client then reads
 // with the legacy documents and offers no recheck call.
@@ -32,12 +32,12 @@ beforeEach(async () => {
 });
 afterEach(() => resetChatModules());
 
-it('keeps claim sources and publisher links from a server that has them', async () => {
+it('keeps claim sources from a server that has them', async () => {
   const ops = recordOps();
   server.use(
     mockGql('GetFactCheckSourced', {
       factCheck: checkRow({
-        citations: [{ uri: 'https://vertexaisearch.cloud.google.com/r/1', title: 'bbc.com', publisherUri: 'https://www.bbc.com/a' }],
+        citations: [{ uri: 'https://vertexaisearch.cloud.google.com/r/1', title: 'bbc.com' }],
         claims: [{ claim: 'A', assessment: 'supported', sources: [0] }],
       }),
     }),
@@ -45,7 +45,6 @@ it('keeps claim sources and publisher links from a server that has them', async 
   await requestFactCheck('a1', 'Title', undefined, true);
   const [stored] = await storedFor('a1');
   expect(stored.payload).toMatchObject({
-    citations: [{ publisherUri: 'https://www.bbc.com/a' }],
     claims: [{ sources: [0] }],
   });
   expect(factCheckOps(ops)).toEqual(['GetFactCheckSourced']);

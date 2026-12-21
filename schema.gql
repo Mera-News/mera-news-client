@@ -267,10 +267,6 @@ type FactCheck {
 A grounding source. `uri` is a Google redirect wrapper, stored verbatim.
 """
 type FactCheckCitation {
-  """
-  The publisher URL `uri` redirects to, resolved when the check was written. Null when it could not be resolved or on older checks.
-  """
-  publisherUri: String
   snippet: String
   title: String
   uri: String!

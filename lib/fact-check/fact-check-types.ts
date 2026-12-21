@@ -89,15 +89,13 @@ export interface FactCheckOrganisation {
  *  name. */
 export type FactCheckedByEntry = FactCheckOrganisation;
 
-/** A grounding source consulted during synthesis. `uri` is stored verbatim
- *  (may be a redirect wrapper); `publisherUri` is where it redirects, resolved
- *  when the check was written, absent when unresolved or on older rows. Open
- *  and label through `sourceHref` / `sourceLabel`. */
+/** A grounding source consulted during synthesis. `uri` is the link as the
+ *  search provider gave it (usually a redirect wrapper that opens the page).
+ *  Open and label through `sourceHref` / `sourceLabel`. */
 export interface FactCheckCitation {
     readonly title?: string | null;
     readonly uri: string;
     readonly snippet?: string | null;
-    readonly publisherUri?: string | null;
 }
 
 /** One checkable assertion lifted out of the article, with the server's

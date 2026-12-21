@@ -225,8 +225,6 @@ export type FactCheck = {
 /** A grounding source. `uri` is a Google redirect wrapper, stored verbatim. */
 export type FactCheckCitation = {
   __typename?: 'FactCheckCitation';
-  /** The publisher URL `uri` redirects to, resolved when the check was written. Null when it could not be resolved or on older checks. */
-  publisherUri?: Maybe<Scalars['String']['output']>;
   snippet?: Maybe<Scalars['String']['output']>;
   title?: Maybe<Scalars['String']['output']>;
   uri: Scalars['String']['output'];
