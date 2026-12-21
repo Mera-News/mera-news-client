@@ -399,8 +399,17 @@ export async function applyComboTopicsForFact(
   const metadataChanged =
     nextTopics.length !== before.length || nextTopics.some((t, i) => t !== before[i]);
 
+  // The facts each combination came from: deleting any of them retires it.
+  const sourceRaw = JSON.stringify([factId, ...fact.supportingFactIds]);
   const now = new Date();
   await database.write(async () => {
+    const resourced = kept
+      .filter((t) => t.sourceFactIdsRaw !== sourceRaw)
+      .map((t) =>
+        t.prepareUpdate((row) => {
+          row.sourceFactIdsRaw = sourceRaw;
+        }),
+      );
     const creates = toInsert.map((r) =>
       topicsCollection.prepareCreate((t) => {
         t.factId = factId;
@@ -415,6 +424,7 @@ export async function applyComboTopicsForFact(
         t.highPriority = false;
         t.locationId = null;
         t.lastSignalAt = null;
+        t.sourceFactIdsRaw = sourceRaw;
         t.createdAt = now;
         t.updatedAt = now;
       }),
@@ -439,6 +449,7 @@ export async function applyComboTopicsForFact(
       : [];
     await database.batch([
       ...creates,
+      ...resourced,
       ...retires,
       ...toDestroy.map((t) => t.prepareDestroyPermanently()),
       ...factUpdate,

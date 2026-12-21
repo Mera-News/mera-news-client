@@ -7,7 +7,7 @@
 //
 // Driven under a strict clock: the queue's loop, the limiter and the gateway all wait on timers or
 // macrotasks, so a wait is always "advance a little, give the event loop real turns, look again".
-import { addFact, getFacts } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, writeFactLinks } from '@/lib/database/services/fact-service';
 import { enqueueComboPass } from '@/lib/database/services/combo-pass-service';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
 import { createTopics, getByFact } from '@/lib/database/services/topic-service';
@@ -93,9 +93,11 @@ afterEach(async () => {
 });
 
 it('enqueue -> real queue -> topic_combo handler -> gateway -> combo rows + metadata + jobs done -> feed sync', async () => {
-  // Both in Portugal and neither about work or an interest, so the pass pairs them.
+  // Read with each other, so the pass pairs them.
   const parents = await addFact('Parents live in Porto', { places: ['PT|Porto|Porto'] } as unknown as Record<string, string[]>);
   const porto = await addFact('Lives in Porto, Portugal', { places: ['PT|Porto|Porto'] } as unknown as Record<string, string[]>);
+  await writeFactLinks(parents.id, [porto.id], []);
+  await writeFactLinks(porto.id, [parents.id], []);
   // Isolated topics a chat saved earlier: the pass must leave them alone.
   const [parentsIsolated] = await createTopics([
     { factId: parents.id, text: 'Porto parents healthcare', weight: 0.75, provenance: 'llm' },

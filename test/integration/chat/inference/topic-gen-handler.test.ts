@@ -10,7 +10,7 @@
 //   filter that eats everything; an empty append is not reported; a throw records a failure;
 //   deleted fact is a no-op. On-device: no location and no other facts; first run with nothing
 //   usable settles as an error. Only non-combo own topics listed.
-import { addFact, getFacts, getTopicsStatus, deleteFact, updateFact } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, getTopicsStatus, deleteFact, updateFact, writeFactLinks } from '@/lib/database/services/fact-service';
 import * as changeLog from '@/lib/database/services/persona-change-log-service';
 import { completeTopicGeneration } from '@/lib/database/services/topic-generation-status-service';
 import { generateMoreTopicsForFact } from '@/lib/database/services/topic-planning-service';
@@ -78,6 +78,28 @@ describe('cloud: the skill core, isolated', () => {
     const out = await run({ factId: fact.id, factStatement: fact.statement, useCloud: true });
     expect(gatewayCalls('chat')[0].messages[1].content).toContain('Place: Bhopal, Madhya Pradesh, India');
     expect(out.topics).toEqual(['Bhopal water cuts']);
+  });
+
+  it('reads the facts this fact is read with at RUN time into a Read with line; a dangling id is skipped', async () => {
+    const india = await addFact('From India');
+    const home = await addFact('Lives in Nieuw-West, Amsterdam');
+    const parents = await pendingFact('Parents live in Bhopal');
+    await driveDone(writeFactLinks(parents.id, [india.id, home.id], []));
+    await driveDone(deleteFact(india.id));
+    reply('["Bhopal water cuts"]');
+
+    await run({ factId: parents.id, factStatement: parents.statement, useCloud: true });
+
+    const user = gatewayCalls('chat')[0].messages[1].content;
+    expect(user).toContain('Read with: "Lives in Nieuw-West, Amsterdam"\n');
+    expect(user).toContain('Do not write topics about them.');
+    expect(user).not.toContain('From India');
+  });
+
+  it('sends no Read with line for a fact read with nothing', async () => {
+    const fact = await pendingFact(JOB, 'profession: job role and industry');
+    await run({ factId: fact.id, factStatement: JOB, useCloud: true });
+    expect(gatewayCalls('chat')[0].messages[1].content).not.toContain('Read with');
   });
 
   it('settles done and mints the topics as active, weighted rows, and tells the fact UI', async () => {

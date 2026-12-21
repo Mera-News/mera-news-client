@@ -2,7 +2,7 @@
 // the skill core on cloud and the local engine on device. Combination topics
 // come only from the deferred pass (topic-combo-handler.ts), cloud only.
 
-import { getFacts, isFactTopicsAuto } from '../../database/services/fact-service';
+import { getFacts, isFactTopicsAuto, readWithStatements } from '../../database/services/fact-service';
 import { enqueueJob } from '../../database/services/inference-job-service';
 import { generateTopicsForFact } from '../../mera-protocol/topic-generation-service';
 import { useFloatingChatStore } from '../../stores/floating-chat-store';
@@ -146,12 +146,14 @@ async function runSkillGuided(
   ownTopics: string[],
   declined: Set<string>,
 ): Promise<{ topics: string[]; dropped: { veto: number; filter: number } }> {
+  const readWith = await readWithStatements(fact);
   const out = await generateViaSkill({
     // Places are read from the fact now, never from the job payload.
     fact: {
       statement: fact.statement,
       questionnaireAttribute: fact.questionnaireAttribute ?? null,
       ...(describeFactPlaces(fact) ? { places: describeFactPlaces(fact)! } : {}),
+      ...(readWith.length > 0 ? { readWith } : {}),
     },
     skillId: payload.skillId ?? topicSkillForAttribute(fact.questionnaireAttribute),
     existingTopics: ownTopics,

@@ -576,70 +576,14 @@ export const CLOUD_TOPIC_GENERATION_SYSTEM_PROMPT = CLOUD_BASE_SLOTS["topic-gen/
  */
 export const CLOUD_FACT_COMBO_TOPIC_GENERATION_SYSTEM_PROMPT = CLOUD_BASE_SLOTS["topic-gen/cloud-fact-combo-topic-generation-system-prompt"];
 
-/**
- * THE DEFERRED COMBINATION PASS. Topic generation per fact is
- * isolated; the topics that exist only because two facts sit side by side
- * come from this pass, which runs once per fact after a Profile chat that
- * changed facts closes (cloud only), over the fact plus up to 25 supporting
- * facts and with NO location line.
- *
- * DERIVED from the shipped combo prompt, which stays byte-identical so the
- * topic eval's 'current' arm keeps measuring today's behaviour. The edits drop
- * the "User location" input and every reference to a sibling fact-only call;
- * where the user lives now arrives as one of the Other user facts. Each edit
- * is exact text; `combo-pass-prompt.test.ts` fails if any stops matching.
- */
-const COMBO_PASS_EDITS: readonly (readonly [string, string])[] = [
-  [
-    '2. **User location** (optional) — where the user CURRENTLY LIVES, as the raw statement of their residence fact. A PLACE ANCHOR only: read the place out of it and IGNORE anything else it mentions (origin, profession, family). Origin appearing there never makes a work/interest Fact a diaspora topic.\n3. **Other user facts**',
-    '2. **Other user facts**',
-  ],
-  [
-    'output `[]` — the sibling fact-only prompt will cover the user.',
-    'output `[]`: the Fact already has its own topics.',
-  ],
-  [' Ignore User location.', ''],
-  [
-    '- **(b)** No Fact location, User location given, Fact is personal/local → anchor to User location, full chain.',
-    '- **(b)** No Fact location, an Other fact says where the user lives, Fact is personal/local → anchor to that place, full chain.',
-  ],
-  [
-    '- **(c)** Fact is global/professional → unanchored. Never use User location.',
-    '- **(c)** Fact is global/professional → unanchored. Never anchor it to where the user lives.',
-  ],
-  [
-    '- No duplicates within this output OR with the sibling fact-only output (assume the sibling already covered plain Fact-only anchors).',
-    '- No duplicates within this output, and nothing that restates the Fact alone: the Fact already has its own topics.',
-  ],
-  ['User location: Lisbon, Portugal\nOther user facts: ', 'Other user facts: Lives in Lisbon, Portugal; '],
-  [
-    'Empty is correct —\nthe sibling fact-only prompt still covers this fact.)',
-    'Empty is correct:\nthe Fact already has its own topics.)',
-  ],
-  // NAME THE FACT (measured: 40 of 146 combination topics named no
-  // word of their own fact). The rule, and the shipped examples that broke it.
-  [
-    '## Count rule (hard requirement',
-    '## Name the Fact (hard requirement)\nEvery topic contains at least one word from the Fact itself: its place, role, team, thing or group, spelled as the Fact spells it. "Rzeszów elder care" for "Parents live in Rzeszów"; never "Poland remittance rules", which names no word of the Fact. A topic only a reader of the Other facts would connect to the Fact is dropped.\n\n## Count rule (hard requirement',
-  ],
-  ['"international schools Lisbon"', '"Lisbon expat international schools"'],
-  ['"Algarve international school options"', '"Algarve expat school options"'],
-  [
-    '["DeepMind Lisbon recruitment", "UK-EU AI talent mobility", "Formula 1 AI research", "DeepMind racing simulation"]',
-    '["DeepMind Lisbon recruitment", "DeepMind UK-EU engineer mobility", "DeepMind racing simulation"]',
-  ],
-];
 
-export const COMBO_PASS_TOPIC_SYSTEM_PROMPT = COMBO_PASS_EDITS.reduce(
-  (prompt, [from, to]) => prompt.split(from).join(to),
-  CLOUD_FACT_COMBO_TOPIC_GENERATION_SYSTEM_PROMPT,
-);
+/** The bridge pass: topics that exist only because a fact sits beside the facts it is read with. */
+export const COMBO_PASS_TOPIC_SYSTEM_PROMPT = CLOUD_BASE_SLOTS['topic-gen/bridge-system'];
 
 /** Combination topics per fact: a ceiling, and most facts share no overlap. */
 export const COMBO_PASS_MAX_TOPICS = 4;
 
-/** The pass's user message: the fact, its supporting facts, the ceiling. No
- *  location line: where the user lives is one of the supporting facts. */
+/** The pass's user message: the fact, the facts it is read with, the ceiling. */
 export function buildComboPassUserMessage(
   fact: string,
   supporting: readonly string[],
@@ -650,7 +594,7 @@ export function buildComboPassUserMessage(
   return [
     `Fact: "${clean(fact)}"`,
     ...(places ? [`Place: ${clean(places)}`] : []),
-    `Other user facts: ${supporting.map(clean).join('; ')}`,
+    `Read with: ${supporting.map((t) => `"${clean(t)}"`).join('; ')}`,
     `Generate at most ${ceiling} topics`,
   ].join('\n');
 }

@@ -9,11 +9,11 @@
 // deleted fact still settles its job; an offline/credential-less failure DEFERS the siblings and
 // rethrows; any other failure gives them back with the error; a per-call error fails that sibling
 // alone; a per-call error on the head applies the siblings then throws; a topic that
-// does not name its fact; only facts that share a country are paired, never a work or interest
-// fact; a fact whose topics the reader manages is never written.
+// does not name its fact; only the facts a fact is read with are sent, and a fact with none gets
+// no call; a fact whose topics the reader manages is never written.
 //
-// Every seeded fact sits in Portugal unless a test says otherwise, so the pairing rule lets them combine.
-import { addFact, deleteFact, getFacts, setFactTopicsAuto } from '@/lib/database/services/fact-service';
+// The facts of one `seed` call are read with each other, newest first.
+import { addFact, deleteFact, getFacts, setFactTopicsAuto, writeFactLinks } from '@/lib/database/services/fact-service';
 import { enqueueComboPass } from '@/lib/database/services/combo-pass-service';
 import { createTopics, getByFact } from '@/lib/database/services/topic-service';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
@@ -29,12 +29,16 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
-/** Adds facts oldest first with a clock step between, so `getFacts()` (newest first) is the reverse. */
+/** Adds facts oldest first with a clock step between, each read with the others (newest first). */
 async function seed(statements: string[], places: string[] = ['PT']): Promise<{ id: string; statement: string }[]> {
   const out: { id: string; statement: string }[] = [];
   for (const statement of statements) {
     out.push(await addFact(statement, { places } as unknown as Record<string, string[]>));
     await tick(5);
+  }
+  for (const f of out) {
+    const others = out.filter((o) => o.id !== f.id).reverse().map((o) => o.id);
+    if (others.length > 0) await driveDone(writeFactLinks(f.id, others, []));
   }
   return out;
 }
@@ -89,7 +93,7 @@ describe('one batched call', () => {
     expect(calls.every((c) => c.messages[0].content === COMBO_PASS_TOPIC_SYSTEM_PROMPT)).toBe(true);
     const parentsCall = calls.find((c) => c.messages[1].content.includes(`Fact: "${PARENTS}"`))!;
     expect(parentsCall.messages[1].content).toBe(
-      `Fact: "${PARENTS}"\nPlace: Portugal\nOther user facts: ${PORTO}; ${ORIGIN}\nGenerate at most 4 topics`,
+      `Fact: "${PARENTS}"\nPlace: Portugal\nRead with: "${PORTO}"; "${ORIGIN}"\nGenerate at most 4 topics`,
     );
     expect(parentsCall.messages[1].content).not.toMatch(/User location/);
     expect(await comboTexts(parents.id)).toEqual(['Porto elder care']);
@@ -117,6 +121,7 @@ describe('one batched call', () => {
     const support = await addFact('Grew up in India', { places: ['IN'] });
     await tick(5);
     const fact = await addFact('Parents live in Bhopal', { places: ['IN|Madhya Pradesh|Bhopal'] });
+    await driveDone(writeFactLinks(fact.id, [support.id], []));
     const { jobOf } = await queuePass([fact.id]);
 
     await runHead(jobOf(fact.id), fact.id);
@@ -125,16 +130,16 @@ describe('one batched call', () => {
     expect(gatewayCalls('batch')[0].messages[1].content).toContain('\nPlace: Bhopal, Madhya Pradesh, India\n');
   });
 
-  it('caps the supporting facts at 25, newest first', async () => {
+  it('caps the read-with facts at 25, in link order', async () => {
     const facts = await seed(['Lives in Porto', ...Array.from({ length: 30 }, (_, i) => `Lives in Neighbour ${i}`)]);
     const { jobOf } = await queuePass([facts[0].id]);
 
     await runHead(jobOf(facts[0].id), facts[0].id);
 
     const prompt = gatewayCalls('batch')[0].messages[1].content;
-    expect(prompt).toContain('Other user facts: Lives in Neighbour 29; Lives in Neighbour 28;');
-    expect(prompt).toContain('Neighbour 5');
-    expect(prompt).not.toContain('Neighbour 4;');
+    expect(prompt).toContain('Read with: "Lives in Neighbour 29"; "Lives in Neighbour 28";');
+    expect(prompt).toContain('Neighbour 5"');
+    expect(prompt).not.toContain('Neighbour 4"');
     expect(prompt.match(/Neighbour \d+/g)).toHaveLength(25);
   });
 });
@@ -308,21 +313,26 @@ describe('a failure on one call of the batch', () => {
 });
 
 describe('which facts pair', () => {
-  it('pairs only facts that share a country', async () => {
-    await seed([PORTO], ['PT']);
-    await seed(['Grew up in India'], ['IN']);
+  it('sends only the facts a fact is read with, and writes where they came from on each combination', async () => {
+    await seed([PORTO]);
+    const [india] = await seed(['Grew up in India'], ['IN']);
     const [bhopal] = await seed(['Parents live in Bhopal'], ['IN|Madhya Pradesh|Bhopal']);
+    await driveDone(writeFactLinks(bhopal.id, [india.id], []));
+    answers({ 'Parents live in Bhopal': ['Bhopal to India visa queues'] });
     const { jobOf } = await queuePass([bhopal.id]);
 
     await runHead(jobOf(bhopal.id), bhopal.id);
 
-    expect(gatewayCalls('batch')[0].messages[1].content).toContain('\nOther user facts: Grew up in India\n');
+    expect(gatewayCalls('batch')[0].messages[1].content).toContain('\nRead with: "Grew up in India"\n');
+    const [row] = (await getByFact(bhopal.id)).filter((t) => t.provenance === 'combo');
+    expect(row.sourceFactIds).toEqual([bhopal.id, india.id]);
   });
 
-  it('never pairs a place fact with a work or interest fact, and clears the combinations it made before', async () => {
-    const [nurse, porto, ai] = await seed(['Works as a nurse', PORTO, 'Interested in AI regulation']);
+  it('a fact read with nothing gets no call, and clears the combinations it made before', async () => {
+    const [nurse] = await seed(['Works as a nurse']);
+    const [porto] = await seed([PORTO]);
     await createTopics([{ factId: porto.id, text: 'Porto nurse AI regulation', weight: 1, provenance: 'combo' }]);
-    const { jobOf, jobIds } = await queuePass([nurse.id, porto.id, ai.id]);
+    const { jobOf, jobIds } = await queuePass([nurse.id, porto.id]);
 
     await runHead(jobOf(porto.id), porto.id);
 
@@ -330,19 +340,6 @@ describe('which facts pair', () => {
     expect(await comboTexts(porto.id)).toEqual([]);
     for (const id of jobIds) expect((await jobRow(id))?.status).toBe('done');
   });
-
-  it.each(['Founder of an AI news app', 'Software engineer at a fintech in Amsterdam'])(
-    'never pairs a work fact worded without a work keyword (%s) with a place fact in the same country',
-    async (work) => {
-      await seed([work], ['NL']);
-      const [home] = await seed(['Lives in Nieuw-West, Amsterdam, Netherlands'], ['NL|North Holland|Amsterdam']);
-      const { jobOf } = await queuePass([home.id]);
-
-      await runHead(jobOf(home.id), home.id);
-
-      expect(gatewayCalls()).toHaveLength(0);
-    },
-  );
 
   it('never writes a fact whose topics the reader manages', async () => {
     const [origin, parents] = await seed([ORIGIN, PARENTS]);

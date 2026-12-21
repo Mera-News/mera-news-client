@@ -49,6 +49,8 @@ export interface TopicCallFact {
   /** The fact's places as NAMES ("Bhopal, Madhya Pradesh, India"), never codes.
    *  Read at RUN time by the caller, never stored in a job payload. */
   places?: string;
+  /** The statements of the facts this fact is read with, read at RUN time. */
+  readWith?: string[];
 }
 
 export interface GenerateTopicsParams {
@@ -167,6 +169,13 @@ export function buildTopicUserMessage(p: GenerateTopicsParams): string {
     lines.push(`Attribute: ${escapeUntrusted(p.fact.questionnaireAttribute, 120)}`);
   }
   if (p.fact.places) lines.push(`Place: ${escapeUntrusted(p.fact.places, 200)}`);
+  const readWith = (p.fact.readWith ?? []).filter(Boolean);
+  if (readWith.length > 0) {
+    // Context for where the fact's people are, never a subject: the model reads listed facts as
+    // persona facts and would write topics about them.
+    lines.push(`Read with: ${readWith.map((s) => `"${escapeUntrusted(s, 200)}"`).join('; ')}`);
+    lines.push('The Read with facts only say where this fact\'s people are. Do not write topics about them.');
+  }
   // A DEDUPE LIST, NOT CONTEXT (measured): the model read the list as
   // facts about the person, and a school fact whose list held "Poland news"
   // came back with six Poland school topics. So this fact's own topics are

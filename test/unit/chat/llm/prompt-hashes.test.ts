@@ -49,6 +49,7 @@ import type { KevMessage, KevPorts } from '@/lib/news-harness/on-device/kev';
 import { buildOnboardingPrompt, type OnboardingPromptInput } from '@/lib/onboarding-ai/prompts';
 import { buildTranslatePrompt, buildTranslateRetryPrompt } from '@/lib/llm/translate-prompt';
 import { buildFactLinkUserMessage, factLinkSystemPrompt } from '@/lib/mera-harness/core/fact-link-call';
+import { buildTopicUserMessage } from '@/lib/mera-harness/core/topic-call';
 
 const SNAPSHOT = path.join(__dirname, 'prompt-hashes.json');
 const NONCE = 'f1x3dn0nce';
@@ -279,6 +280,12 @@ function cloudProducers(): Record<string, Producer> {
   p['translate:page-retry/nl-en'] = () =>
     buildTranslateRetryPrompt(['Eerder deze zaterdag', 'dertien mensen in Pernis', ', kilometers verderop.'], [0, 2], 'nl', 'en');
   p['factLink:system'] = () => factLinkSystemPrompt();
+  p['topicCallUser:read-with'] = () =>
+    buildTopicUserMessage({
+      fact: { statement: 'Parents live in Bhopal', places: 'Bhopal, Madhya Pradesh, India', readWith: ['From India', 'Lives in Nieuw-West, Amsterdam'] },
+      skillId: 'topics/family',
+      deps: { callModel: async () => { throw new Error('unused'); } },
+    });
   p['factLink:user'] = () => buildFactLinkUserMessage('Parents live in Bhopal', ['From India', 'Lives in Nieuw-West, <b>Amsterdam</b>']);
   return p;
 }
