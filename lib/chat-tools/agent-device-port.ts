@@ -35,7 +35,7 @@ import { useMeraProtocolStore } from '../stores/mera-protocol-store';
 import { getFacts, isResidenceFact } from '../database/services/fact-service';
 import { observeActive as observeActiveStories } from '../database/services/tracked-story-service';
 import { firstValueFrom } from 'rxjs';
-import { getAll as getLocations } from '../database/services/location-service';
+import { readOwnCountry } from '../database/services/location-service';
 import { useAppLanguageStore } from '../stores/app-language-store';
 import { promptLanguageName } from '../supported-languages';
 import { canonicalizeLanguageCode } from '../algorithms/language-codes';
@@ -426,14 +426,13 @@ export function makeAgentToolPort(
   };
 
   async function readProfile(): Promise<ReadProfileResult> {
-    const [facts, stories, rows] = await Promise.all([
+    const [facts, stories, own] = await Promise.all([
       getFacts(),
       firstValueFrom(observeActiveStories()),
-      getLocations(),
+      readOwnCountry(),
     ]);
     const residences = facts.filter(isResidenceFact).map((f) => f.statement);
-    const homeRow = rows.find((l) => l.role === 'home');
-    const country = homeRow ? countries.getName(homeRow.countryCode.toUpperCase(), 'en') : undefined;
+    const country = own ? countries.getName(own.toUpperCase(), 'en') : undefined;
     const appName = promptLanguageName(useAppLanguageStore.getState().appLanguage);
     // Capped like every other tool result: a long profile must not outgrow the leg's token budget.
     const cap = (list: string[]) => list.slice(0, 40).map((t) => t.slice(0, 120));

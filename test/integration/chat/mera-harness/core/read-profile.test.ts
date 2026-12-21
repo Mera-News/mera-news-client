@@ -71,7 +71,7 @@ describe('the loop', () => {
 describe('the device port', () => {
   it('reads home, facts, followed stories and languages from the device', async () => {
     await seedFacts(['Lives in Sint-Amandsberg, Ghent', 'Plays chess']);
-    await upsertLocation({ countryCode: 'BE', city: null, region: null, role: 'home', provenance: 'user', weight: 0.5 } as never);
+    await upsertLocation({ countryCode: 'BE', city: null, region: null, role: 'place', provenance: 'user', weight: 0.5 } as never);
     await trackStory({ articleId: '', title: '', originSurface: 'follow_story', llmHeadline: 'Tour de France', labelLanguage: 'en' });
 
     const out = await makeAgentToolPort('').readProfile!();
