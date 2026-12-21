@@ -81,6 +81,16 @@ async function addFactLocal(
 
 export const addFact = command('addFact', addFactLocal);
 
+/** Fact metadata key: the topic guideline chosen when the fact was saved, `[skillId]`. */
+export const FACT_TOPIC_SKILL = 'topic_skill';
+
+/** The topic guideline for a fact: the job's, else the one stored at commit, else the attribute's. */
+export function topicSkillFor(fact: Pick<Fact, 'metadata' | 'questionnaireAttribute'>, payloadSkill?: string): string {
+  const stored = (fact.metadata as Record<string, unknown> | undefined)?.[FACT_TOPIC_SKILL];
+  const storedId = Array.isArray(stored) && typeof stored[0] === 'string' ? stored[0] : undefined;
+  return payloadSkill ?? storedId ?? topicSkillForAttribute(fact.questionnaireAttribute);
+}
+
 async function updateFactLocal(
   id: string,
   updates: Partial<Pick<Fact, 'statement' | 'metadata'>>,

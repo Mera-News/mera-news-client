@@ -17,7 +17,8 @@ import { trackStory } from '@/lib/database/services/tracked-story-service';
 import { handleTopicGenJob, type TopicGenPayload } from '@/lib/inference/handlers/topic-gen-handler';
 import { ProcessingMode } from '@/lib/generated/graphql-types';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
-import { mockGateway, server } from '@/test/helpers';
+import { gatewayCalls, mockGateway, server } from '@/test/helpers';
+import { loadSkill } from '@/lib/mera-harness';
 import { testHost } from '@/test/helpers/platform-host';
 import { installLlama } from '@/test/integration/chat/_helpers';
 import { bareRow, idsInDb } from '@/test/integration/data/services/suggestions/support';
@@ -120,6 +121,27 @@ describe('the sweep', () => {
     await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
     expect(await sweep()).toBe(0);
     expect(await jobRows('topic_gen')).toHaveLength(0);
+  });
+});
+
+describe('the guideline a regenerate run uses', () => {
+  const systemPrompt = () => gatewayCalls('chat').find((c) => c.messages[1]?.content.includes('Generate'))?.messages[0].content;
+
+  it('is the one stored at commit, not the generic one an attribute-less fact maps to', async () => {
+    const fact = await addFact('Cycles to work', { topic_skill: ['topics/interest'] }, undefined, { topicsStatus: 'done' });
+    await createTopics([{ factId: fact.id, text: 'Cycling news', weight: 1, provenance: 'llm' }]);
+    await sweep();
+    reply('[]');
+    await runJobs();
+    expect(systemPrompt()).toBe(loadSkill('topics/interest'));
+  });
+
+  it('falls back to the attribute for a fact saved before the skill was stored', async () => {
+    await oldInstallFact();
+    await sweep();
+    reply('[]');
+    await runJobs();
+    expect(systemPrompt()).toBe(loadSkill('topics/profession'));
   });
 });
 
