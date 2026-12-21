@@ -435,10 +435,12 @@ export function makeAgentToolPort(
     const homeRow = rows.find((l) => l.role === 'home');
     const country = homeRow ? countries.getName(homeRow.countryCode.toUpperCase(), 'en') : undefined;
     const appName = promptLanguageName(useAppLanguageStore.getState().appLanguage);
+    // Capped like every other tool result: a long profile must not outgrow the leg's token budget.
+    const cap = (list: string[]) => list.slice(0, 40).map((t) => t.slice(0, 120));
     return {
-      home: [...residences, ...(country ? [country] : [])],
-      facts: facts.map((f) => f.statement),
-      followedStories: stories.map((s) => s.llmHeadline || s.topicText).filter((t): t is string => !!t),
+      home: cap([...residences, ...(country ? [country] : [])]),
+      facts: cap(facts.map((f) => f.statement)),
+      followedStories: cap(stories.map((s) => s.llmHeadline || s.topicText).filter((t): t is string => !!t)),
       languages: [...new Set([appName, 'English'].filter((l): l is string => !!l))],
     };
   }

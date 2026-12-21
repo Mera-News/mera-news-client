@@ -112,6 +112,9 @@ describe('the departure fact', () => {
     expect(readTripAnswer('when', 'next week, and I work as a nurse at the Royal London Hospital')).toBeNull();
     expect(readTripAnswer('how', 'by train')).toEqual({ when: null, mode: 'train' });
     expect(readTripAnswer('how', 'I also love jazz')).toBeNull();
+    // The return day is when the trip ends, not when it starts.
+    expect(whenOf('From Amsterdam by plane, back on 10 January')).toBeNull();
+    expect(readTripAnswer('when', 'back on 10 January')).toBeNull();
   });
 });
 
@@ -188,7 +191,7 @@ describe('a trip turn with a home on file', () => {
   });
 });
 
-describe('the loop owns the trip questions', () => {
+describe('the trip questions: the model\'s first, else the loop\'s', () => {
   it('a stay happening now is not asked when', async () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
     const out = await h.turn("I'm on holidays in Lisbon", interestTurn([trip('Trip to Lisbon for a holiday')]));
@@ -196,26 +199,40 @@ describe('the loop owns the trip questions', () => {
     expect(h.saved.flat()).toContain('Trip to Lisbon for a holiday');
   });
 
-  it('a refused ask on a stay under way promises no question from the app', async () => {
+  it('the model\'s own question about a stay under way is shown with its chips', async () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
-    await h.turn("I'm on holidays in Lisbon", [
+    const out = await h.turn("I'm on holidays in Lisbon", [
       res({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
-      res({ toolCalls: [tc('ask_choice', { question: 'When are you back?', options: ['Soon', 'Later'] })] }),
+      res({ toolCalls: [tc('ask_choice', { question: 'When are you back?', options: ['Next week', 'Later'] })] }),
     ]);
-    expect(h.sent.at(-1)).toContain('Ask nothing');
-    expect(h.sent.at(-1)).not.toMatch(/the app asks/i);
+    expect(out.terminalReason).toBe('awaiting-user');
+    expect(h.state.turn.pendingChoice?.question).toBe('When are you back?');
   });
 
-  it('the model asking about a trip itself is refused, and the loop asks', async () => {
+  it('the model asking about a trip replaces the loop\'s question, and the trip waits for the answer', async () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
-    const out = await h.turn("I'm travelling to Amsterdam", [
+    const out = await h.turn("I'm travelling to New York", [
       res({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
-      res({ toolCalls: [tc('ask_choice', { question: 'Is this a trip or a move?', options: ['A trip', 'Moving there'] })] }),
-      res({ toolCalls: [tc('saveExtractedFacts', { extracted_user_information: [trip('Traveling to Amsterdam')] })] }),
+      res({ toolCalls: [
+        tc('ask_choice', { question: 'When is your trip?', options: ['Next week', 'Next month'] }),
+        tc('saveExtractedFacts', { extracted_user_information: [trip('Trip to New York')] }),
+      ] }),
     ]);
-    expect(out.reply).toBe('When are you going?');
-    expect(h.state.turn.pendingChoice).toBeNull();
-    expect(h.state.turn.tripAsk?.stage).toBe('when');
+    expect(out.reply).not.toBe('When are you going?');
+    expect(h.state.turn.pendingChoice?.question).toBe('When is your trip?');
+    expect(h.state.turn.tripAsk ?? null).toBeNull();
+    expect(h.saved.flat()).toEqual([]);
+  });
+
+  it('an answer that gives the return day is the trip\'s end, never its departure, and is not asked when again', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn("I'm travelling to New York", [
+      res({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
+      res({ toolCalls: [tc('ask_choice', { question: 'When is your trip?', options: ['Next week', 'Next month'] })] }),
+    ]);
+    const out = await h.turn('From London by plane, back on 10 January', interestTurn([{ ...trip('Trip to New York, back on 10 January'), ends_at: '2027-01-10' }]));
+    expect(out.reply).not.toBe('When are you going?');
+    expect(h.saved.flat()).toEqual(['Trip to New York, back on 10 January', 'Flying from London to New York']);
   });
 
   it('an undated trip is held and asked when, never a follow card', async () => {

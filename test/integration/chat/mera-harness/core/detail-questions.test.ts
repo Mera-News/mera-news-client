@@ -74,3 +74,20 @@ it('an end day the model writes reaches the save, and a fact leg is told what da
   expect(h.saveExtractedFacts.mock.calls[0][0].extracted_user_information).toEqual([expect.objectContaining({ ends_at: '2027-01-09' })]);
   expect(requests[1]).toContain('Today: 2027-01-05');
 });
+
+it('the Today line is the reader\'s local day, the day the end-date sweep uses, not the UTC day', async () => {
+  const requests: string[] = [];
+  const h = harness([
+    res({ content: 'A conference.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
+    res({ content: 'Here it is.' }),
+  ]);
+  const callModel = h.deps.callModel;
+  h.deps.callModel = async (req) => {
+    requests.push(JSON.stringify(req.messages));
+    return callModel(req);
+  };
+  // Just after local midnight: in any zone east of UTC the UTC day is still the 21st.
+  const now = new Date(2026, 11, 22, 0, 30).getTime();
+  await runAgentTurn({ state: createAgentState(PERSONA), userMessage: 'At a conference in Oslo until tomorrow', deps: { ...h.deps, now: () => now } });
+  expect(requests[1]).toContain('Today: 2026-12-22');
+});

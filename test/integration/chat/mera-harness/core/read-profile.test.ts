@@ -81,4 +81,11 @@ describe('the device port', () => {
     expect(out.followedStories).toEqual(['Tour de France']);
     expect(out.languages).toContain('English');
   });
+
+  it('caps each list, so a long profile cannot outgrow the prompt budget', async () => {
+    await seedFacts(Array.from({ length: 50 }, (_, i) => `Follows news about subject number ${i} ${'x'.repeat(150)}`));
+    const out = await makeAgentToolPort('').readProfile!();
+    expect(out.facts).toHaveLength(40);
+    expect(Math.max(...out.facts.map((f) => f.length))).toBeLessThanOrEqual(120);
+  });
 });

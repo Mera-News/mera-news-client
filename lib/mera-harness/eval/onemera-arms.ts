@@ -9,8 +9,8 @@
 // the floor the candidate is judged against. The recent-conversation, feed-tuning and
 // follow-story steps shipped into router.md, and so did ack-capability and identity-ack; their arms are
 // gone. The bodies stay because each is derived from the one before it:
-// ROUTINE_ROUTER_BODY is router.md byte for byte (a test pins it), and
-// NEWS_ASK_ROUTER_BODY is the router before it.
+// PLACELESS_ASK_ROUTER_BODY is router.md byte for byte (a test pins it), and
+// ROUTINE_ROUTER_BODY is the router before it.
 
 /** The recent-conversation router: feed_tuning, the card exception and routing a message that
  *  points back by the action it asks for. The base the later bodies swap from. */
@@ -186,6 +186,17 @@ export const ROUTINE_ROUTER_BODY = [
   ],
   ['- Never use an em dash or an en dash.\n', ''],
 ].reduce((body, [from, to]) => swap(body, from, to), NEWS_ASK_ROUTER_BODY);
+
+/** The routine router with the news-ask rule also covering an ask that names no place
+ *  ("show me weather" went to the question skill). */
+export const PLACELESS_ASK_ROUTER_BODY = [
+  [
+    '- Asking to see news ("show me storm warnings for Lyon") without saying follow or track is\n'
+      + '  **new_fact** interest: it is added as a fact.\n',
+    '- Asking to see news ("show me storm warnings", with or without a place) without saying follow or\n'
+      + '  track is **new_fact** interest.\n',
+  ],
+].reduce((body, [from, to]) => swap(body, from, to), ROUTINE_ROUTER_BODY);
 
 /** Registers the current step's arms. None now: the next step adds its control
  *  (ACK_CAPABILITY_ROUTER_BODY or router.md with its skill hidden), a twin and a candidate. */
