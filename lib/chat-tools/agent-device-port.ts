@@ -13,6 +13,7 @@ import type {
   AgentToolPort,
   FindSimilarFactsArgs,
   FindSimilarFactsResult,
+  ReadProfileResult,
   LookupPlaceArgs,
   LookupPlaceResult,
   PendingProposalView,
@@ -31,7 +32,10 @@ import { routeLane, type Lane } from '../llm/router';
 import { handleDeleteUserFacts, handleExplainMera, handleSaveExtractedFacts } from './tool-handlers';
 import { handleWebSearch } from './web-search-handler';
 import { useMeraProtocolStore } from '../stores/mera-protocol-store';
-import { getFacts } from '../database/services/fact-service';
+import { getFacts, isResidenceFact } from '../database/services/fact-service';
+import { observeActive as observeActiveStories } from '../database/services/tracked-story-service';
+import { firstValueFrom } from 'rxjs';
+import { getAll as getLocations } from '../database/services/location-service';
 import { useAppLanguageStore } from '../stores/app-language-store';
 import { promptLanguageName } from '../supported-languages';
 import { canonicalizeLanguageCode } from '../algorithms/language-codes';
@@ -399,6 +403,7 @@ export function makeAgentToolPort(
       : {}),
     findSimilarFacts: (args: FindSimilarFactsArgs) => live('find_similar_facts', args, () => similarFacts(args)),
     lookupPlace: (args: LookupPlaceArgs) => live('lookup_place', args, () => lookupPlaceWithFallback(args)),
+    readProfile: () => live('read_profile', {}, readProfile),
     saveExtractedFacts: (args) => live('saveExtractedFacts', args, () => handleSaveExtractedFacts(args)),
     deleteUserFacts: (args) =>
       live('deleteUserFacts', args, () => handleDeleteUserFacts(args as unknown as Record<string, unknown>)),
@@ -419,6 +424,24 @@ export function makeAgentToolPort(
         }
       : {}),
   };
+
+  async function readProfile(): Promise<ReadProfileResult> {
+    const [facts, stories, rows] = await Promise.all([
+      getFacts(),
+      firstValueFrom(observeActiveStories()),
+      getLocations(),
+    ]);
+    const residences = facts.filter(isResidenceFact).map((f) => f.statement);
+    const homeRow = rows.find((l) => l.role === 'home');
+    const country = homeRow ? countries.getName(homeRow.countryCode.toUpperCase(), 'en') : undefined;
+    const appName = promptLanguageName(useAppLanguageStore.getState().appLanguage);
+    return {
+      home: [...residences, ...(country ? [country] : [])],
+      facts: facts.map((f) => f.statement),
+      followedStories: stories.map((s) => s.llmHeadline || s.topicText).filter((t): t is string => !!t),
+      languages: [...new Set([appName, 'English'].filter((l): l is string => !!l))],
+    };
+  }
 
   async function similarFacts(args: FindSimilarFactsArgs): Promise<FindSimilarFactsResult> {
     const similar = await findSimilarFacts(args.kind ?? null, userMessage, args.limit ?? 5);
@@ -634,6 +657,7 @@ function haltable(port: AgentToolPort, stop: AbortSignal): AgentToolPort {
   return {
     findSimilarFacts: (a) => halted(() => port.findSimilarFacts(a)),
     lookupPlace: (a) => halted(() => port.lookupPlace(a)),
+    ...(port.readProfile ? { readProfile: () => halted(() => port.readProfile!()) } : {}),
     saveExtractedFacts: (a) => halted(() => port.saveExtractedFacts(a)),
     deleteUserFacts: (a) => halted(() => port.deleteUserFacts(a)),
     ...(port.webSearch ? { webSearch: (a: { queries: string[] }) => halted(() => port.webSearch!(a)) } : {}),

@@ -70,6 +70,20 @@ export const FIND_SIMILAR_FACTS_TOOL: ToolDefinition = {
   },
 };
 
+/**
+ * Read-only, with NO argument: tool arguments sit outside the encrypted body,
+ * so nothing personal goes in one. The answer goes back inside it.
+ */
+export const READ_PROFILE_TOOL: ToolDefinition = {
+  type: 'function',
+  function: {
+    name: 'read_profile',
+    description:
+      "Read the reader's home, saved facts, followed stories and languages. Call it when a question or its options need that context, such as offering their home city first. It changes nothing.",
+    parameters: { type: 'object', properties: {}, required: [] },
+  },
+};
+
 export const LOOKUP_PLACE_TOOL: ToolDefinition = {
   type: 'function',
   function: {
@@ -384,13 +398,14 @@ export interface PendingCardTools {
 /** Every tool a skill's `tools:` list may name, in declaration order. Pinned
  *  to the generator's KNOWN_SKILL_TOOLS by a test. */
 export const SKILL_TOOL_ORDER = [
-  'find_similar_facts', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts',
+  'find_similar_facts', 'read_profile', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts',
   'webSearch', 'explainMera', 'proposeChanges', 'applyProposal', 'cancelProposal',
   'proposeTrack', 'searchNews',
 ] as const;
 
 const SKILL_TOOL_DEFS: Record<(typeof SKILL_TOOL_ORDER)[number], ToolDefinition> = {
   find_similar_facts: FIND_SIMILAR_FACTS_TOOL,
+  read_profile: READ_PROFILE_TOOL,
   lookup_place: LOOKUP_PLACE_TOOL,
   ask_choice: ASK_CHOICE_TOOL,
   saveExtractedFacts: SAVE_FACTS_TOOL,
@@ -411,15 +426,15 @@ const SKILL_TOOL_DEFS: Record<(typeof SKILL_TOOL_ORDER)[number], ToolDefinition>
  */
 function fallbackSkillTools(skillId: string): readonly string[] {
   if (skillId.startsWith('facts/')) {
-    return ['find_similar_facts', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts'];
+    return ['find_similar_facts', 'read_profile', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts'];
   }
   if (skillId === 'conversation/correction') {
     return ['find_similar_facts', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts'];
   }
-  if (skillId === 'conversation/question') return ['find_similar_facts', 'lookup_place', 'ask_choice', 'webSearch'];
+  if (skillId === 'conversation/question') return ['find_similar_facts', 'read_profile', 'lookup_place', 'ask_choice', 'webSearch'];
   if (skillId === 'conversation/about-mera') return ['find_similar_facts', 'lookup_place', 'ask_choice', 'explainMera'];
   if (skillId === 'conversation/follow-story') return ['applyProposal', 'cancelProposal', 'proposeTrack'];
-  if (skillId === 'conversation/profile-setup') return ['find_similar_facts'];
+  if (skillId === 'conversation/profile-setup') return ['find_similar_facts', 'read_profile'];
   return ['find_similar_facts', 'lookup_place', 'ask_choice'];
 }
 
@@ -460,6 +475,8 @@ export function toolsForLeg(opts: {
   tracks?: boolean;
   /** The device can search Mera's own index. */
   searchNews?: boolean;
+  /** The device can read the reader's profile. */
+  readProfile?: boolean;
   /** The card waiting for the user, or null. */
   pendingCard?: PendingCardTools | null;
   /** The waiting card is the most recent ask, so the route leg may answer it. */
@@ -482,6 +499,7 @@ export function toolsForLeg(opts: {
     if (name === 'proposeChanges') return opts.cards === true;
     if (name === 'proposeTrack') return opts.tracks === true;
     if (name === 'searchNews') return opts.searchNews === true;
+    if (name === 'read_profile') return opts.readProfile === true;
     if (name === 'applyProposal') return opts.cards === true && opts.pendingCard?.appliable === true;
     if (name === 'cancelProposal') return opts.cards === true && !!opts.pendingCard;
     return true;
@@ -526,6 +544,7 @@ export const HARNESS_TOOLS: readonly ToolDefinition[] = [
 export const CONTINUATION_TOOLS: ReadonlySet<string> = new Set([
   'load_skill',
   'find_similar_facts',
+  'read_profile',
   'lookup_place',
   'explainMera',
   'searchNews',

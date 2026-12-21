@@ -14,6 +14,7 @@ outputs:
   - "no question in the reply for a plain interest"
 tools:
   - "find_similar_facts"
+  - "read_profile"
   - "lookup_place"
   - "ask_choice"
   - "saveExtractedFacts"

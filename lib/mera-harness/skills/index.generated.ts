@@ -27,7 +27,7 @@ export const PERSONA_SKILL_INDEX = [
     routable: true,
     when: ["router chose new_fact or fact_update with subject residence", "trigger phrases: I live in / I moved to / I am based in / I study in / my flat / my neighbourhood", "signal: the user names a place and the sentence subject is the user"],
     examples: [],
-    tools: ["find_similar_facts", "lookup_place", "ask_choice", "saveExtractedFacts", "deleteUserFacts"],
+    tools: ["find_similar_facts", "read_profile", "lookup_place", "ask_choice", "saveExtractedFacts", "deleteUserFacts"],
     thinking: false,
   },
   {
@@ -36,7 +36,7 @@ export const PERSONA_SKILL_INDEX = [
     routable: true,
     when: ["router chose new_fact or fact_update with subject origin", "trigger phrases: originally from / I am from / grew up in / my heritage / expat / migrant / moved here from", "signal: the turn names a country of origin, whether or not it also names where they live now"],
     examples: [],
-    tools: ["find_similar_facts", "lookup_place", "ask_choice", "saveExtractedFacts", "deleteUserFacts"],
+    tools: ["find_similar_facts", "read_profile", "lookup_place", "ask_choice", "saveExtractedFacts", "deleteUserFacts"],
     thinking: false,
   },
   {
@@ -45,7 +45,7 @@ export const PERSONA_SKILL_INDEX = [
     routable: true,
     when: ["router chose new_fact or fact_update with subject profession", "trigger phrases: I work / I am a / my job / my employer / I study / I am training as", "signal: the turn names a role, an employer, a field or an industry"],
     examples: [],
-    tools: ["find_similar_facts", "lookup_place", "ask_choice", "saveExtractedFacts", "deleteUserFacts"],
+    tools: ["find_similar_facts", "read_profile", "lookup_place", "ask_choice", "saveExtractedFacts", "deleteUserFacts"],
     thinking: false,
   },
   {
@@ -54,7 +54,7 @@ export const PERSONA_SKILL_INDEX = [
     routable: true,
     when: ["router chose new_fact or fact_update with subject family", "trigger phrases: my partner / my kids / my parents / my sister / I look after / we are expecting", "signal: the turn says where a relative lives or is staying, or names a life event"],
     examples: [],
-    tools: ["find_similar_facts", "lookup_place", "ask_choice", "saveExtractedFacts", "deleteUserFacts"],
+    tools: ["find_similar_facts", "read_profile", "lookup_place", "ask_choice", "saveExtractedFacts", "deleteUserFacts"],
     thinking: false,
   },
   {
@@ -63,7 +63,7 @@ export const PERSONA_SKILL_INDEX = [
     routable: true,
     when: ["router chose new_fact or fact_update with subject interest", "trigger phrases: I play / I enjoy / I follow / I support / I am into / I watch / I listen to / I collect", "signal: a pastime, a sport, a club, a musician, a genre, a game, a show, a possession or an opinion", "the catch-all: any stated fact that is none of residence, origin, profession or family"],
     examples: [],
-    tools: ["find_similar_facts", "lookup_place", "ask_choice", "saveExtractedFacts", "deleteUserFacts"],
+    tools: ["find_similar_facts", "read_profile", "lookup_place", "ask_choice", "saveExtractedFacts", "deleteUserFacts"],
     thinking: false,
   },
   {
@@ -126,7 +126,7 @@ export const PERSONA_SKILL_INDEX = [
     routable: true,
     when: ["router chose question or chat", "the turn asks about the news, or about what Mera holds on them", "the turn is a greeting, a thanks, a navigation line or off topic"],
     examples: [],
-    tools: ["find_similar_facts", "lookup_place", "ask_choice", "webSearch"],
+    tools: ["find_similar_facts", "read_profile", "lookup_place", "ask_choice", "webSearch"],
     thinking: false,
   },
   {
@@ -171,7 +171,7 @@ export const PERSONA_SKILL_INDEX = [
     routable: true,
     when: ["router chose profile_setup: help to set up, build or finish their profile, or what to tell Mera next"],
     examples: [],
-    tools: ["find_similar_facts"],
+    tools: ["find_similar_facts", "read_profile"],
     thinking: false,
   },
 ] as const;

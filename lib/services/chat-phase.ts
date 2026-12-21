@@ -256,6 +256,7 @@ export type StepKind = 'think' | 'skill' | 'facts' | 'place' | 'write' | 'remove
  *  by the port's method name (`lookupPlace` is not `lookup_place`). */
 const STEP_KIND_BY_TOOL: Readonly<Record<string, StepKind>> = {
   find_similar_facts: 'facts',
+  read_profile: 'facts',
   lookup_place: 'place',
   saveExtractedFacts: 'write',
   deleteUserFacts: 'remove',

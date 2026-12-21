@@ -116,7 +116,7 @@ const ROUTER_ESCAPE_HATCH = [
  * test; kept here because the generator imports nothing from the core.
  */
 export const KNOWN_SKILL_TOOLS = [
-  'find_similar_facts', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts',
+  'find_similar_facts', 'read_profile', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts',
   'webSearch', 'explainMera', 'proposeChanges', 'applyProposal', 'cancelProposal',
   'proposeTrack', 'searchNews',
 ] as const;

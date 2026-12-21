@@ -1367,6 +1367,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       cards: cardsOffered,
       tracks: typeof deps.tools.proposeTrack === 'function',
       searchNews: typeof deps.tools.searchNews === 'function',
+      readProfile: typeof deps.tools.readProfile === 'function',
       pendingCard: cardThisTurn === null && pendingCard ? { appliable: pendingCard.appliable } : null,
       cardOnRouteLeg: cardIsNewest && index === 0 && !resumedSkill,
     }) as unknown[];
@@ -1615,6 +1616,17 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         for (const c of out.candidates) {
           existingStatements.add(comparableStatement(c.statement));
         }
+        leg.toolResults.push({ name: call.name, result: out });
+        toolResultsThisTurn.push({ name: call.name, result: out });
+        if (!isRepeat) {
+          sawContinuationTool = true;
+          continuationsSeen.add(callKey);
+        }
+        continue;
+      }
+
+      if (call.name === 'read_profile' && deps.tools.readProfile) {
+        const out = await deps.tools.readProfile();
         leg.toolResults.push({ name: call.name, result: out });
         toolResultsThisTurn.push({ name: call.name, result: out });
         if (!isRepeat) {

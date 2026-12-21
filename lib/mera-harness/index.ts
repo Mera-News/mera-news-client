@@ -19,6 +19,7 @@ export type {
   Bloc,
   FindSimilarFactsArgs,
   FindSimilarFactsResult,
+  ReadProfileResult,
   LoadSkillResult,
   LookupPlaceArgs,
   LookupPlaceResult,

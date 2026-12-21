@@ -13,6 +13,7 @@ outputs:
   - "no place in the statement"
 tools:
   - "find_similar_facts"
+  - "read_profile"
   - "lookup_place"
   - "ask_choice"
   - "saveExtractedFacts"
