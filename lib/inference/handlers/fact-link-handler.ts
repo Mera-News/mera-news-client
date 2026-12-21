@@ -16,6 +16,9 @@ import { cloudComplete } from '../../llm/cloudComplete';
 import { isOnDeviceMode } from '../../llm/on-device-gate';
 import { isDeferrableError } from '../job-defer';
 import logger from '../../logger';
+import { getSetting, setSetting } from '../../database/services/setting-service';
+import { meraAiAllowed } from '../../subscription/ai-access-gate';
+import { platform } from '../../platform';
 
 export interface FactLinkPayload {
   factId: string;
@@ -90,4 +93,45 @@ export async function queueFactLinks(factIds: string[], opts: { supports?: boole
     if (id) queued++;
   }
   return queued;
+}
+
+/** Device setting: the facts saved before links existed have been sent for linking once. */
+export const FACT_LINKS_BACKFILLED_KEY = 'fact_links_backfilled';
+
+let backfill: Promise<number> | null = null;
+
+/**
+ * Once per install, before the topic regeneration sweep: one fact_link job per fact saved before
+ * links existed, so the regeneration reads them. Only the last fact also asks which facts it
+ * supports; every other fact's own answer already fills its list, so N facts cost N calls. Skipped
+ * while paired (the pod runs it), and left unstamped without Mera AI or on device, so it runs once
+ * either changes. Returns the number queued. Never throws.
+ */
+export function ensureFactLinksBackfilled(): Promise<number> {
+  if (backfill) return backfill;
+  const run = (async () => {
+    try {
+      if (platform('lib/inference/handlers/fact-link-handler').podCommand) return 0;
+      if (await getSetting(FACT_LINKS_BACKFILLED_KEY)) return 0;
+      if (!meraAiAllowed() || (await isOnDeviceMode())) return 0;
+      const facts = [...(await getFacts())].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+      let queued = 0;
+      if (facts.length >= 2) {
+        for (const [i, fact] of facts.entries()) {
+          queued += await queueFactLinks([fact.id], i === facts.length - 1 ? {} : { supports: false });
+        }
+      }
+      await setSetting(FACT_LINKS_BACKFILLED_KEY, '1');
+      logger.info('[fact-link] backfill queued', { facts: facts.length, queued });
+      return queued;
+    } catch (err) {
+      logger.warn('[fact-link] backfill failed', { error: String(err) });
+      return 0;
+    }
+  })();
+  backfill = run;
+  void run.finally(() => {
+    if (backfill === run) backfill = null;
+  });
+  return run;
 }

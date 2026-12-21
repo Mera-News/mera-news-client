@@ -35,10 +35,13 @@ export function startClient({ afterHydrate }: { afterHydrate?: () => void } = {}
         void ensureEnglishStoryLabels();
 
         // Once per topic-generation version: fact-made topics are rebuilt after an update that changed
-        // how they are made (skipped on a paired phone).
+        // how they are made (skipped on a paired phone). Facts saved before links existed are sent for
+        // linking first, so the rebuild reads their links.
         const { ensureTopicsRegenerated } =
           require('@/lib/database/services/topic-regeneration-service') as typeof import('@/lib/database/services/topic-regeneration-service');
-        void ensureTopicsRegenerated();
+        const { ensureFactLinksBackfilled } =
+          require('@/lib/inference/handlers/fact-link-handler') as typeof import('@/lib/inference/handlers/fact-link-handler');
+        void ensureFactLinksBackfilled().then(() => ensureTopicsRegenerated());
       })
       .catch((error) =>
         logger.captureException(error, {

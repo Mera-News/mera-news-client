@@ -35,7 +35,7 @@ import type TopicModel from '../models/Topic';
 import type TrackedStoryModel from '../models/TrackedStory';
 
 /** Bump when topic generation changes. A device with no row reads as 1. */
-export const TOPIC_GENERATION_VERSION = 3;
+export const TOPIC_GENERATION_VERSION = 4;
 export const TOPIC_GENERATION_VERSION_KEY = 'topic_generation_version';
 /** Fact metadata key: the version that last regenerated this fact's topics. */
 export const FACT_TOPIC_GEN_VERSION = 'topic_gen_version';

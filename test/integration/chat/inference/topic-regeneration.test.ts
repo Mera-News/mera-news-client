@@ -23,6 +23,7 @@ import { installLlama } from '@/test/integration/chat/_helpers';
 import { bareRow, idsInDb } from '@/test/integration/data/services/suggestions/support';
 import { exportDevice, importInto } from '@/test/integration/data/backup/support';
 import { cleanup, driveDone, enqueueJob, jobRows, prepare } from './kit';
+import { FACT_LINKS_BACKFILLED_KEY, ensureFactLinksBackfilled } from '@/lib/inference/handlers/fact-link-handler';
 
 beforeEach(async () => {
   useMeraProtocolStore.getState().setModelState('downloaded');
@@ -146,6 +147,58 @@ describe('the sweep', () => {
     await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
     expect(await sweep()).toBe(0);
     expect(await jobRows('topic_gen')).toHaveLength(0);
+  });
+});
+
+describe('the one-time link backfill', () => {
+  const backfill = () => driveDone(ensureFactLinksBackfilled());
+  const payloadOf = (j: { payload: unknown }) => j.payload as Record<string, unknown>;
+
+  it('an old device queues one link job per fact, supports asked only for the last, ahead of every regenerate job', async () => {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, '3');
+    const a = await oldInstallFact();
+    const b = await oldInstallFact('Works as a tram driver in Rzeszow');
+    const c = await oldInstallFact('Parents live in Pune');
+
+    expect(await backfill()).toBe(3);
+    expect(await sweep()).toBe(3);
+
+    const links = await jobRows('fact_link');
+    expect(links.map((j) => payloadOf(j).factId).sort()).toEqual([a.id, b.id, c.id].sort());
+    expect(links.filter((j) => payloadOf(j).supports === false)).toHaveLength(2);
+    const regens = await jobRows('topic_gen');
+    expect(Math.max(...links.map((j) => j.priority))).toBeLessThan(Math.min(...regens.map((j) => j.priority)));
+    expect(await getSetting(FACT_LINKS_BACKFILLED_KEY)).toBe('1');
+    // Once is once.
+    expect(await backfill()).toBe(0);
+  });
+
+  it('a device already backfilled queues no link job', async () => {
+    await oldInstallFact();
+    await oldInstallFact('Works as a tram driver in Rzeszow');
+    await setSetting(FACT_LINKS_BACKFILLED_KEY, '1');
+
+    expect(await backfill()).toBe(0);
+    expect(await jobRows('fact_link')).toHaveLength(0);
+  });
+
+  it('paired, or on this phone, queues nothing and leaves it unstamped', async () => {
+    await oldInstallFact();
+    await oldInstallFact('Works as a tram driver in Rzeszow');
+    testHost.podCommand = jest.fn();
+    expect(await backfill()).toBe(0);
+    testHost.podCommand = undefined;
+    useMeraProtocolStore.getState().setProcessingMode(ProcessingMode.OnDevice);
+    expect(await backfill()).toBe(0);
+
+    expect(await jobRows('fact_link')).toHaveLength(0);
+    expect(await getSetting(FACT_LINKS_BACKFILLED_KEY)).toBeNull();
+  });
+
+  it('a lone fact is stamped with no call', async () => {
+    await oldInstallFact();
+    expect(await backfill()).toBe(0);
+    expect(await getSetting(FACT_LINKS_BACKFILLED_KEY)).toBe('1');
   });
 });
 

@@ -133,6 +133,8 @@ export const BACKUP_SETTING_KEYS: readonly string[] = [
   'saved_group_by',
   // Says which topic-generation version made the restored topics; travels with them.
   'topic_generation_version',
+  // Says the restored facts were sent for linking once; their links travel with them.
+  'fact_links_backfilled',
 ];
 
 /**
