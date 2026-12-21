@@ -77,6 +77,7 @@ export const MERA_SERVICE_OPERATION_NAMES: readonly string[] = [
   'GetFactCheck',
   'GetFactCheckLegacy',
   'GetFactCheckSourced',
+  'RecheckFactCheckSourced',
   'RequestFactCheckAgain',
   'RequestFactCheckAgainSourced',
 ];
