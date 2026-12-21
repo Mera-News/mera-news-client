@@ -62,3 +62,18 @@ describe('Thinking', () => {
     expect(useChatModeStore.getState().thinking).toBe(true);
   });
 });
+
+describe('whether Thinking can change a turn', () => {
+  const { applyRoutingTable, __resetRouterForTests } = require('@/lib/llm/router') as typeof import('@/lib/llm/router');
+  afterEach(() => __resetRouterForTests());
+
+  it('is false while chat runs first on a harness that cannot think, and true once it runs on one that can', async () => {
+    const { chatCanThink } = require('@/lib/llm/chat-cloud') as typeof import('@/lib/llm/chat-cloud');
+    expect(chatCanThink()).toBe(false); // the default head, Qwen3.6, never thinks
+    applyRoutingTable({ version: 99, lanes: { 'chat-tools': { state: 'ok', profiles: ['redpill/qwen3.8-27b'] } } });
+    expect(chatCanThink()).toBe(true);
+    const { setProcessingMode } = require('@/test/integration/chat/_helpers') as typeof import('@/test/integration/chat/_helpers');
+    await setProcessingMode('on-device');
+    expect(chatCanThink()).toBe(false);
+  });
+});
