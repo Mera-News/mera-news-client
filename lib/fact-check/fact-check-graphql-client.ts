@@ -50,6 +50,7 @@ import {
     listAskedFactChecks,
     noteFactCheckStored,
     recordFactCheckAsked,
+    type AskedFactCheck,
 } from './fact-check-settled';
 
 const GET_FACT_CHECK_SOURCED = gql`
@@ -455,17 +456,17 @@ async function recheckByUrl(
 }
 
 /** One read-only re-read through `cachedFactCheck`, stored through the one
- *  store. Never throws; returns the settled-or-not state it saw, or null
- *  when the read failed or the server has no row. */
+ *  store. Never throws; returns the settled-or-not state it saw, `missing`
+ *  when the server has no row, or null when the read failed. */
 async function rereadFactCheck(
     articleId: string,
     articleTitle?: string | null,
-): Promise<{ terminal: boolean } | null> {
+): Promise<{ terminal: boolean } | 'missing' | null> {
     try {
         const row = await readFactCheck('cachedFactCheck', {
             sourced: GET_CACHED_FACT_CHECK_SOURCED, current: GET_CACHED_FACT_CHECK, legacy: GET_CACHED_FACT_CHECK_LEGACY,
         }, articleId);
-        if (!row) return null;
+        if (!row) return 'missing';
         await storeServerFactCheck(articleId, row, articleTitle);
         return { terminal: isTerminalStatus(row.status) };
     } catch (err) {
@@ -503,7 +504,10 @@ export async function reconcileAskedFactChecks(): Promise<number> {
             // eslint-disable-next-line no-await-in-loop -- bounded, and each
             // store must land before the next read decides anything.
             const seen = await rereadFactCheck(ask.articleId, ask.title);
-            if (!seen || !seen.terminal) waiting++;
+            if (seen === 'missing') {
+                // eslint-disable-next-line no-await-in-loop -- as above
+                if (await reaskMissingFactCheck(ask)) waiting++;
+            } else if (!seen || !seen.terminal) waiting++;
         }
     } catch (err) {
         logger.captureException(err, {
@@ -511,6 +515,46 @@ export async function reconcileAskedFactChecks(): Promise<number> {
         });
     }
     return waiting;
+}
+
+/**
+ * The server holds no row for a check this phone asked for and has not seen settle: another phone
+ * read it first and the server deleted it after delivery. Asks once more through the billed
+ * `factCheck` (within the server's daily cap); a second miss, or a miss on that ask, forgets the ask
+ * so it is not re-read on every return. Returns whether it is still waiting. Never throws.
+ */
+async function reaskMissingFactCheck(ask: AskedFactCheck): Promise<boolean> {
+    try {
+        const local = await getFactCheckForClaim(ask.articleId);
+        // No local row (nothing to settle) or already settled: as before, nothing to ask.
+        if (!local) return true;
+        if (isTerminalStatus(local.status)) return false;
+        if (ask.reasked) {
+            await forgetFactCheckAsked(ask.articleId);
+            return false;
+        }
+        await recordFactCheckAsked(
+            { articleId: ask.articleId, suggestionId: ask.suggestionId, title: ask.title, reasked: true },
+            ask.askedAt,
+        );
+        const outcome = await fetchFactCheck(ask.articleId);
+        if (!outcome.row) {
+            await forgetFactCheckAsked(ask.articleId);
+            return false;
+        }
+        await storeServerFactCheck(ask.articleId, outcome.row, ask.title);
+        return !outcome.terminal;
+    } catch (err) {
+        if (isArticleGone(err)) {
+            await forgetFactCheckAsked(ask.articleId);
+            return false;
+        }
+        logger.captureException(err, {
+            tags: { service: 'fact-check-graphql-client', method: 'reaskMissingFactCheck' },
+            extra: { articleId: ask.articleId },
+        });
+        return true;
+    }
 }
 
 /** How often, and for how long, the in-session poller re-reads. Most checks
