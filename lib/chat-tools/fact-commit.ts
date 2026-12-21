@@ -113,7 +113,7 @@ async function commitFactChoicesLocal(
     // saved fact would flash done while its generation run is still ahead of
     // it. This path always enqueues, so it always owns that status.
     // The skill is stored on the fact so a later regenerate run uses it, not the attribute's guess.
-    const skill = choice.skillId ? { [FACT_TOPIC_SKILL]: [choice.skillId] } : {};
+    const skill: Record<string, string[]> = choice.skillId ? { [FACT_TOPIC_SKILL]: [choice.skillId] } : {};
     const saved = choice.replaces
       ? await replaceFact(choice.replaces, {
           statement,
