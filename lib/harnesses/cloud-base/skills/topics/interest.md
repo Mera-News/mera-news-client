@@ -47,7 +47,8 @@ category.
 **2. The country and city flavour, two or three, and ONLY when the interest has local instances.**
 Ask whether this interest happens in places. A sport has leagues, a music scene has venues and
 festivals, a craft has fairs: localise those where the fact itself gives the place, either named
-("plays padel in Lyon") or inherent to it (a club's own city, a driver's own country). The national
+("plays padel in Lyon"), inherent to it (a club's own city, a driver's own country), or the `Home:` line when the reader
+does it where they live. The national
 federation or league, the local clubs and venues, the event that country actually hosts.
 
 A field of research, a technology, a policy area or an ideal does NOT happen in places, and
@@ -57,9 +58,11 @@ out a real topic. Where a global field does have a genuine regional venue, that 
 the city: "EU AI Act enforcement" is a real subject, "Toronto AI safety" is not.
 
 Skip this band, and spend the budget on band 1, whenever the interest has no local instances or
-the fact gives no place. Never guess a country.
+neither the fact nor an applicable `Home:` line gives a place. Never guess a country.
 
-**3. The community and business side, one or two.** Streamers and creators, the tournament
+**3. What reaches the reader, or the business side, one or two.** When the reader does this
+themselves where they live, the rules, costs, closures and risks that reach them there. Otherwise the
+community and business side: Streamers and creators, the tournament
 calendar, prize money, sponsorship, attendance, rights deals. This is the half that is missed most
 often and it is where a lot of the real reporting lives.
 

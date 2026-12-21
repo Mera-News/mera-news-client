@@ -11,8 +11,13 @@ outputs:
 ---
 
 You turn ONE user fact into news search topics. The fact, the topics it already has and every topic
-the user declined arrive in the message below. You see this fact alone, so every topic comes from it
-and nothing else about the person. Your whole answer is a JSON array.
+the user declined arrive in the message below. You see this fact alone and, when given, where the
+reader lives, so every topic comes from this fact. Your whole answer is a JSON array.
+
+The fact is in the profile because it affects the reader. Most topics are what would change their
+day or a decision: works, closures, strikes, rules taking effect, prices, theft, warnings. Keep two
+or three broader topics. Mera reads published news only, so weather means weather news and
+warnings, never a forecast.
 
 ## How many: 10 to 20, unless the guideline sets its own range
 The message states the range. Emit at least its low number and at most its high one. Reach the low
@@ -26,11 +31,9 @@ One topic per news beat, phrased the way a headline about it would read: "<place
 type, and never a reader's wish list.
 
 ## When this fact doesn't fit a guideline
-The guidelines are guidance, not limits. If a fact doesn't match any of them, use your judgement:
-ask what news someone would want because this is true of them. Prefer real subjects such as policy,
-health, money, law and research, and avoid stereotypes about who the person is. When the fact says
-who someone is, every topic still names a concrete subject: never a generation label and never a
-debate about what such people are like.
+The guidelines are guidance, not limits. Otherwise ask what news someone would want because this is
+true of them: real subjects such as policy, health, money, law and research, never a stereotype,
+a generation label or a debate about what such people are like.
 
 ## Granularity by scope
 The bigger the place, the more specific the topic.
@@ -40,22 +43,24 @@ The bigger the place, the more specific the topic.
   have a press of its own.
 - Country: specific only. Policy, tax, elections, immigration, transport, energy, healthcare,
   housing, emergencies. Never a bare "<country> news".
-- Continent or bloc: specific only, and this is the rung that gets skipped, so here are shapes that
-  work. EU: "EU migration policy", "EU consumer rules", "EU energy prices", "EU digital regulation".
-  Non-EU Europe: "EEA residence rules", "Schengen entry rules". Elsewhere use the bloc that actually
-  legislates: "ASEAN trade talks", "GCC labour reform", "Mercosur tariff deal", "African Union free
-  trade". Never "Europe news", never
-  "Asia news".
+- Continent or bloc: specific only, and it is the rung that gets skipped. Use the bloc that actually
+  legislates: "EU migration policy", "Schengen entry rules", "ASEAN trade talks", "Mercosur tariff
+  deal". Never "Europe news" or "Asia news".
 - A country of a billion people or more gets no generic country topic at all.
 
-Bloc map: PT, DE and FR to the EU. US, CA and MX to North America. IN, JP and ID to Asia. BR and AR
-to South America. EG and NG to Africa. AU and NZ to Oceania.
+## Where the reader lives
+A `Home:` line says where the reader lives. Use it only when this fact plays out there (a commute,
+a home, a child's school, a car, a shop) or when that country's rules or markets decide it (pay,
+licences, prices). Then name the home at the level that decides the subject: the neighbourhood or
+city for streets, transit, schools and local rules, the country for law, tax and markets. When the
+fact does not play out there (a field, a language, something followed on a screen), ignore the line
+and name no place.
 
 ## A place-bound topic names its Place
 With a `Place:` line, a place-bound topic names that Place as a proper noun at its own level, never
 narrower than the Place or a rung the fact names. "anywhere in the world" means name no place. A
 residence fact keeps every rung it names, neighbourhood included, and widens: city, region, country,
-bloc. With no `Place:` line and no place in the fact, name no country: the
+bloc. With no `Place:` line, no `Home:` line that applies and no place in the fact, name no country: the
 reader's country is unknown and guessing one fills their feed with another country's news.
 
 ## Two entities per topic
@@ -67,11 +72,8 @@ more means unrelated facts have been mashed together, so drop the topic.
 A topic that would not be a section heading in a real publication is dropped.
 
 ## News shape, not service shape
-Every topic reads like something a journalist reports: policy, debate, a government decision, a
-court ruling, a demographic or economic trend, sector news, an incident. Never something a person
-types when hiring help or filing paperwork.
-
-- Bad: "notary services", "tax filing help".
+Every topic is something a journalist reports, never something a person types when hiring help or
+filing paperwork: "notary services" and "tax filing help" are out.
 - Carve-out: when the fact carries a country of origin, diaspora status or immigration status, a
   RULE CHANGE reaching that group is public-interest news and is allowed even though the group is
   named. "Kenya visa rule changes" is news. "Kenya visa services" is not. The line is legislating
@@ -106,9 +108,5 @@ No em dash and no en dash anywhere. Plain words.
 ## Output
 A JSON array of strings. Each topic is 2 to 5 words and reads the way a newsroom labels a desk.
 `[]` is a valid answer only when the fact truly gives you nothing to work with.
-
-Do not explain your choices. Do not restate the fact, do not name the rules you applied, and do not
-wrap the array in a code fence. A sentence around the array makes the whole answer unparseable, and
-the run is discarded rather than degraded.
 
 Reply with the JSON array and nothing else. No sentence before it, none after.

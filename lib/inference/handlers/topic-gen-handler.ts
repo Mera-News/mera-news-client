@@ -2,7 +2,7 @@
 // the skill core on cloud and the local engine on device. Combination topics
 // come only from the deferred pass (topic-combo-handler.ts), cloud only.
 
-import { getFacts, isFactTopicsAuto, topicSkillFor } from '../../database/services/fact-service';
+import { getFacts, isFactTopicsAuto, readHomeLine, stampTopicHome, topicSkillFor } from '../../database/services/fact-service';
 import { enqueueJob } from '../../database/services/inference-job-service';
 import { generateTopicsForFact } from '../../mera-protocol/topic-generation-service';
 import { useFloatingChatStore } from '../../stores/floating-chat-store';
@@ -145,13 +145,15 @@ async function runSkillGuided(
   fact: Fact,
   ownTopics: string[],
   declined: Set<string>,
+  home: string | null,
 ): Promise<{ topics: string[]; dropped: { veto: number; filter: number } }> {
   const out = await generateViaSkill({
-    // Places are read from the fact now, never from the job payload.
+    // Places and home are read now, never from the job payload.
     fact: {
       statement: fact.statement,
       questionnaireAttribute: fact.questionnaireAttribute ?? null,
       ...(describeFactPlaces(fact) ? { places: describeFactPlaces(fact)! } : {}),
+      ...(home ? { home } : {}),
     },
     skillId: topicSkillFor(fact, payload.skillId),
     existingTopics: ownTopics,
@@ -301,10 +303,13 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
 
   let generated: string[];
   let dropped = { veto: 0, filter: 0 };
+  /** The Home line a cloud run used; undefined on device, which sends none and stamps none. */
+  let home: string | null | undefined;
   try {
     // A job queued in cloud mode runs the on-device branch if the mode has since changed.
     if (payload.useCloud && !(await isOnDeviceMode())) {
-      const run = await runSkillGuided(payload, fact, vetoTopics, declined);
+      home = await readHomeLine(fact.id, allFacts);
+      const run = await runSkillGuided(payload, fact, vetoTopics, declined, home);
       generated = run.topics;
       dropped = run.dropped;
     } else {
@@ -359,6 +364,9 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
     }
     return { topics: [], outcome: 'nothing-new' };
   }
+
+  // The home this answer was made with, so a later home change knows to regenerate it.
+  if (home !== undefined && generated.length > 0) await stampTopicHome(payload.factId, home);
 
   if (regenerate) return finishRegenerate(
       payload.factId,

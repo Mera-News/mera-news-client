@@ -15,6 +15,8 @@ import {
   collapseToCountries,
   factPlaces,
   factPlacesBy,
+  homeLineFor,
+  normalizePlaces,
   placesCoverageKey,
   placesSourceHash,
   type PlacesBy,
@@ -762,6 +764,30 @@ async function patchMetadataLocal(factId: string, patch: LooseMetadata): Promise
 }
 
 export const patchMetadata = command('patchMetadata', patchMetadataLocal);
+
+/** Fact metadata key: the Home line its topics were last made with, `[line]` (empty for none). */
+export const FACT_TOPIC_HOME = 'topic_home';
+
+/** Whether a fact is where the reader lives: its stored skill, its attribute or its wording. */
+export function isResidenceFact(fact: Pick<Fact, 'statement' | 'metadata' | 'questionnaireAttribute'>): boolean {
+  return topicSkillFor(fact) === 'topics/residence' || /^\s*lives?\s+in\b/i.test(fact.statement);
+}
+
+/** The Home line for one fact's topic call, read now: residence statements, the reader's own country. */
+export async function readHomeLine(factId: string, facts?: Fact[]): Promise<string | null> {
+  const all = facts ?? (await getFacts());
+  const homeCountry = await readOwnCountry();
+  return homeLineFor(
+    factId,
+    all.map((f) => ({ id: f.id, statement: f.statement, createdAt: f.createdAt, isResidence: isResidenceFact(f) })),
+    homeCountry,
+  );
+}
+
+/** Stamps the Home line a fact's topics were made with. */
+export async function stampTopicHome(factId: string, line: string | null): Promise<void> {
+  await patchMetadataLocal(factId, { [FACT_TOPIC_HOME]: [line ?? ''] });
+}
 
 async function readOwnCountry(): Promise<string | null> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
