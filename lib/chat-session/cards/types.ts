@@ -50,7 +50,7 @@ export interface TrackCardSource {
   profileStep?: 'asking' | 'added' | null;
 }
 
-export type FactCardAction ='saved' | 'deleted' | 'deletePending' | 'deleteKept' | 'updated';
+export type FactCardAction ='saved' | 'deleted' | 'deletePending' | 'deleteKept' | 'updated' | 'followed';
 
 /** What a pending removal card's Remove / Keep acts on. */
 export interface PendingDelete {

@@ -24,6 +24,9 @@ import { commitFactChoices } from '@/lib/chat-tools/fact-commit';
 import type { PendingDelete, SaveAsWrittenOffer } from './types';
 import { handleDeleteUserFacts } from '@/lib/chat-tools/tool-handlers';
 import { useFloatingChatStore } from '@/lib/stores/floating-chat-store';
+import { executeProposalActions } from '@/lib/chat-tools/proposal-handlers';
+import { makeFollowStorySubject } from '@/lib/news-harness/follow-story';
+import { syncFollowedStoryNow } from '@/lib/tracking/track-actions';
 
 /**
  * Apply one group's outcome to the tool result at `resultKey`.
@@ -113,6 +116,35 @@ export function resolveGroups(
     });
   }
   return settled;
+}
+
+/**
+ * "Follow as a story instead" on a fact card: the statement (English, as every
+ * fact statement is) becomes a followed story and the group is resolved as
+ * followed, so nothing is saved as a fact. False leaves the card pending.
+ */
+export async function followFactInstead(card: {
+  resultKey: string;
+  groupId: string;
+  baseResult: Record<string, unknown>;
+  options: string[];
+  statement: string;
+}): Promise<boolean> {
+  const label = card.statement.trim();
+  if (!label) return false;
+  try {
+    const r = await executeProposalActions(
+      [{ type: 'track_story', label, searchText: label, subject: makeFollowStorySubject(), labelLanguage: 'en' }],
+      { confirmedByUser: true, syncFeed: false },
+    );
+    if (r.applied === 0 || r.errors.length > 0) return false;
+    if (r.alreadyFollowed === 0) void syncFollowedStoryNow();
+  } catch (err) {
+    logger.error('[fact-choice] follow instead failed', err, { resultKey: card.resultKey });
+    return false;
+  }
+  resolveGroup(card.resultKey, card.groupId, { status: 'followed', options: card.options, label }, card.baseResult);
+  return true;
 }
 
 /** The sentences as written, each with its key and topic guideline. */

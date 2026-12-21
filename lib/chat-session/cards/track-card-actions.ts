@@ -23,6 +23,7 @@ import {
   type TrackOption,
   type TrackOutcome,
 } from './track-options';
+import { commitAsWritten } from './fact-choice-actions';
 import type { TrackCardSource } from './types';
 
 type TrackAction = Extract<ProposalAction, { type: 'track_story' }>;
@@ -219,4 +220,32 @@ export function dismissTrackCard(source: Source, proposalId: string): void {
   patchTrackCard(source, () => ({ dismissed: true }));
   const store = useFloatingChatStore.getState();
   if (store.proposal?.id === proposalId) store.resolveProposal('cancelled');
+}
+
+/**
+ * "Add as a fact instead": the card's first option (the reader's own words) is
+ * saved as a fact under the interest guideline, and the card settles as added.
+ * Rows already followed stay followed. False leaves the card as it was.
+ */
+export async function addTrackAsFact(source: Source, proposal: StagedProposal): Promise<boolean> {
+  const first = trackActions(proposal.actions)[0];
+  // Fact statements are English; the first option's search is the reader's own words in English.
+  // shortcut: the subject stands in for a sentence ("Tour de France"); add a proposeTrack field for
+  // a model-written statement if readers find the wording thin.
+  const statement = (first?.searchText || first?.label || '').trim();
+  if (!statement) return false;
+  try {
+    const saved = await commitAsWritten([{ statement: statement, topic_skill_id: 'topics/interest' }]);
+    patchTrackCard(source, () => ({
+      profileStep: 'added',
+      profileSaved: saved,
+      profileOffer: [{ statement: statement, topic_skill_id: 'topics/interest' }],
+    }));
+    const store = useFloatingChatStore.getState();
+    if (store.proposal?.id === proposal.id) store.resolveProposal('applied');
+    return true;
+  } catch (err) {
+    logger.error('[track-card] add as fact failed', err, { resultKey: source.resultKey });
+    return false;
+  }
 }

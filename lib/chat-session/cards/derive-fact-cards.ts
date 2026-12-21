@@ -315,6 +315,17 @@ export function emitFactChoiceGroups(
       continue;
     }
 
+    if (resolution.status === 'followed') {
+      cards.push({
+        kind: 'fact-card',
+        key: `card-${messageId}-${idx}-${groupId}`,
+        action: 'followed',
+        statements: [resolution.label],
+        factIds: [],
+      });
+      continue;
+    }
+
     if (resolution.status === 'dismissed') {
       // GONE once the user has moved on (owner ruling). A skipped card
       // kept its Undo forever and "✕ Not added" cards piled up down the

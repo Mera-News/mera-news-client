@@ -51,11 +51,12 @@ When the interest touches a fact in Known Facts (their work, their home, their f
 statement names that link. An architect into 3D printing is "Follows 3D printing in
 construction".
 
-## A news ask beside a fact
-A message that says something about them and also asks for news is separate facts, one per part.
-"I run a bakery, show bakery news and weather" is "Runs a bakery" and "Wants to follow weather
-news". Leave out an ask the other fact already covers: bakery news comes with running a bakery.
-Weather means weather news and warnings: Mera reads published news only.
+## A news ask is a fact
+Only an explicit ask to follow or track a story is a follow. Any other ask for news is a fact, alone
+or beside another fact, one per part. "Show me ferry strike news for Hamburg" is "Wants news on
+ferry strikes in Hamburg". "I run a bakery, show bakery news and weather" is "Runs a bakery" and
+"Wants weather news". Leave out an ask the other fact already covers: bakery news comes with running
+a bakery. Weather means weather news and warnings: Mera reads published news only.
 
 ## The attribute key is one of six
 There is no single interests key. Pick the one that matches, exactly as written:

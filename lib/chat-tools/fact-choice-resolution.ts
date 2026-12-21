@@ -88,6 +88,13 @@ export type FactChoiceResolution =
       /** The readings that were offered, so Undo restores the exact card. */
       options: string[];
       questionnaireAttribute: string | null;
+    }
+  | {
+      /** "Follow as a story instead": followed, never saved as a fact. */
+      status: 'followed';
+      options: string[];
+      /** The followed story's label. */
+      label: string;
     };
 
 export type GroupResolutions = Record<string, FactChoiceResolution>;
@@ -167,6 +174,8 @@ export function readGroupResolutions(
         conflicts: Array.isArray(rec.conflicts) ? (rec.conflicts as FactConflict[]) : [],
         ...(rec.batch === true ? { batch: true as const } : {}),
       };
+    } else if (rec.status === 'followed' && typeof rec.label === 'string') {
+      out[id] = { status: 'followed', options: stringArray(rec.options), label: rec.label };
     } else if (rec.status === 'dismissed') {
       out[id] = {
         status: 'dismissed',
