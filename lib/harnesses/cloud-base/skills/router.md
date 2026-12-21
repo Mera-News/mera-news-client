@@ -84,7 +84,7 @@ Tie-breaks, applied in this order:
   profession.
 - "Follow this story", "keep me updated on X" and "track X" are **follow_story**. "I follow
   Olympiakos", said about themselves, is **new_fact** interest.
-- Only asking to see news ("show me Amsterdam weather"), nothing about themselves, is
+- Only asking to see news ("show me storm warnings for Lyon"), nothing about themselves, is
   **follow_story**.
 - When `<surface>` says they opened the chat to follow a story, a message that asks nothing and says
   nothing about themselves (no I, my, me or we) is **follow_story**: a bare place, event or

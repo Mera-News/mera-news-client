@@ -50,11 +50,11 @@ The bigger the place, the more specific the topic.
 
 ## Where the reader lives
 A `Home:` line says where the reader lives. Use it only when this fact plays out there (a commute,
-a home, a child's school, a car, a shop) or when that country's rules or markets decide it (pay,
-licences, prices). Then name the home at the level that decides the subject: the neighbourhood or
-city for streets, transit, schools and local rules, the country for law, tax and markets. When the
-fact does not play out there (a field, a language, something followed on a screen), ignore the line
-and name no place.
+a home, a school, a car) or that country's rules or markets decide it (pay, licences,
+prices), and only on a subject a local newsroom or authority reports. Name the home once per
+subject, at the level that decides it: the city for streets, transit and schools, the country for
+law, tax and markets. When the fact does not play out there (a field, a language,
+something followed on a screen), ignore the line and name no place.
 
 ## A place-bound topic names its Place
 With a `Place:` line, a place-bound topic names that Place as a proper noun at its own level, never

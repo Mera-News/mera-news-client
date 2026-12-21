@@ -150,7 +150,7 @@ export const NEWS_ASK_ROUTER_BODY = [
   [
     '  Olympiakos", said about themselves, is **new_fact** interest.\n',
     '  Olympiakos", said about themselves, is **new_fact** interest.\n'
-      + '- Only asking to see news ("show me Amsterdam weather"), nothing about themselves, is\n'
+      + '- Only asking to see news ("show me storm warnings for Lyon"), nothing about themselves, is\n'
       + '  **follow_story**.\n',
   ],
   [
