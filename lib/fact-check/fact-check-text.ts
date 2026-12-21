@@ -106,14 +106,21 @@ export function claimSources(payload: FactCheckRow | null, claim: FactCheckClaim
 
 export interface FactCheckContent {
     factChecks: { organisation: string; rating: string | null; summary: string | null; url: string | null }[];
-    /** `sources`: 1-based positions in this content's `sources` list. */
-    claims: { claim: string; assessment: string; sources: number[] }[];
+    /** `sources`: 1-based positions in this content's `sources` list; absent
+     *  for a row stored before claims carried sources. */
+    claims: { claim: string; assessment: string; sources?: number[] }[];
     summary: string | null;
     sources: string[];
 }
 
 const oneLine = (value: string | null | undefined): string => (value ?? '').replace(/\s+/g, ' ').trim();
 const secure = (url: string | null | undefined): string | null => (url && isSecureUrl(url) ? url : null);
+
+/** The citations that can be opened, in order: `factCheckContent`'s `sources`
+ *  list, so position `n` of a claim's `sources` is `shareableCitations(...)[n - 1]`. */
+export function shareableCitations(payload: FactCheckRow | null): FactCheckCitation[] {
+    return (payload?.citations ?? []).filter((c) => !!c && !!secure(sourceHref(c)));
+}
 
 export function factCheckContent(payload: FactCheckRow | null): FactCheckContent {
     // Citation index to its 1-based place among the sources that can be shared.
@@ -137,7 +144,9 @@ export function factCheckContent(payload: FactCheckRow | null): FactCheckContent
             .map((c) => ({
                 claim: oneLine(c.claim),
                 assessment: c.assessment ?? '',
-                sources: claimSourceIndices(payload, c).map((i) => place.get(i)).filter((n): n is number => !!n),
+                ...(c.sources == null
+                    ? {}
+                    : { sources: claimSourceIndices(payload, c).map((i) => place.get(i)).filter((n): n is number => !!n) }),
             })),
         summary: oneLine(payload?.summary) || null,
         sources,
@@ -214,7 +223,12 @@ export function toFactCheckExportRows(
             url: secure(item.payload?.articleUrl),
             checkedAt: checked ? new Date(checked).toISOString() : null,
             factChecks: content.factChecks,
-            claims: opts.includeClaims ? content.claims : null,
+            // Without the sources list a claim's positions would point at nothing.
+            claims: !opts.includeClaims
+                ? null
+                : opts.includeSources
+                  ? content.claims
+                  : content.claims.map(({ sources: _sources, ...claim }) => claim),
             meraAiSummary: opts.includeSummary ? content.summary : null,
             sources: opts.includeSources ? content.sources : null,
         };

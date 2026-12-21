@@ -13,6 +13,7 @@ import {
   factCheckContent,
   sourceDomain,
   sourceHref,
+  shareableCitations,
   sourceLabel,
   toFactCheckExportRows,
   type FactCheckTextLabels,
@@ -165,6 +166,10 @@ describe('buildFactCheckShareMessage', () => {
       ],
     }));
     expect(content.sources).toEqual(['https://openthemagazine.com/x', 'https://thefederal.com/z']);
+    expect(content.claims.map((c) => c.sources)).toEqual([[1, 2], [], []]);
+    expect(shareableCitations(payload({
+      citations: [{ uri: 'http://insecure.example/y' }, { uri: 'https://thefederal.com/z' }],
+    })).map((c) => c.uri)).toEqual(['https://thefederal.com/z']);
     const message = buildFactCheckShareMessage({ article, content, labels: LABELS, footer });
     expect(message).toContain([
       'Claims checked',
@@ -211,12 +216,29 @@ describe('the Library export', () => {
       sources: null,
     });
     const [full] = toFactCheckExportRows([stored('1')], all);
+    // A row stored before claims carried sources exports them as it always did.
     expect(full.claims).toEqual([
-      { claim: 'The CJP was founded in May 2026.', assessment: 'supported', sources: [] },
-      { claim: 'Leaders were detained.', assessment: 'weird-token', sources: [] },
+      { claim: 'The CJP was founded in May 2026.', assessment: 'supported' },
+      { claim: 'Leaders were detained.', assessment: 'weird-token' },
     ]);
     expect(full.meraAiSummary).toBe('The claims are supported by independent reporting.');
     expect(full.sources).toEqual(['https://openthemagazine.com/x', 'https://thefederal.com/z']);
+  });
+
+  it('drops claim markers when the sources are not exported, so none points at a missing list', () => {
+    const sourced = stored('1', {
+      payload: payload({
+        citations: [{ uri: 'https://openthemagazine.com/x' }],
+        claims: [{ claim: 'The CJP was founded in May 2026.', assessment: 'supported', sources: [0] }],
+      }),
+    });
+    const opts = { ...all, includeSources: false };
+    const [row] = toFactCheckExportRows([sourced], opts);
+    expect(row.claims).toEqual([{ claim: 'The CJP was founded in May 2026.', assessment: 'supported' }]);
+    const md = buildFactChecksMarkdown([row], { ...LABELS, docTitle: 'Fact checks', docExported: 'x' });
+    expect(md).toContain('1. The CJP was founded in May 2026. Backed by sources\n');
+    expect(md).not.toMatch(/\[\d+\]/);
+    expect(toFactCheckExportRows([sourced], all)[0].claims?.[0].sources).toEqual([1]);
   });
 
   it('never exports a pending row, even one still holding a stale verdict from before a recheck', () => {
