@@ -6,6 +6,8 @@
 
 import { ProcessingMode } from '../generated/graphql-types';
 import { useMeraProtocolStore } from '../stores/mera-protocol-store';
+import { PROFILES, isProfileId } from './profiles';
+import { routeLane, useRoutingState } from './router';
 
 type ChatModeState = { processingMode: ProcessingMode; chatInCloud: boolean };
 
@@ -19,3 +21,17 @@ export function chatRunsInCloud(): boolean {
 
 /** Reactive `chatRunsInCloud()` for components. */
 export const useChatRunsInCloud = (): boolean => useMeraProtocolStore(runsInCloud);
+
+/**
+ * True when Thinking can change a chat turn: chat runs in the cloud and the model it uses first can think.
+ * The transports never ask a harness with `thinking` false to think, so on one the switch would do nothing.
+ */
+export function chatCanThink(): boolean {
+  return routeLane('chat-tools')[0]?.params.thinking === true;
+}
+
+/** Reactive `chatCanThink()`: follows the routing table, the mode and lane outages. */
+export function useChatCanThink(): boolean {
+  const active = useRoutingState().lanes['chat-tools'].active;
+  return active !== null && isProfileId(active.id) && PROFILES[active.id].params.thinking === true;
+}
