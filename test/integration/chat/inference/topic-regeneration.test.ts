@@ -3,7 +3,7 @@
 // topic is retired only after that fact's new topics landed; the setting is stamped once every fact
 // is done. Only the model, at the gateway edge, is faked.
 import database from '@/lib/database';
-import { addFact, getFacts, isFactTopicsAuto, patchMetadata, setFactTopicsAuto } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, isFactTopicsAuto, patchMetadata, replaceFact, setFactTopicsAuto } from '@/lib/database/services/fact-service';
 import { isComboPending, runEndOfPassRefresh } from '@/lib/database/services/combo-pass-service';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
@@ -12,6 +12,7 @@ import {
   TOPIC_GENERATION_VERSION,
   TOPIC_GENERATION_VERSION_KEY,
   ensureTopicsRegenerated,
+  regenerateForHomeChange,
 } from '@/lib/database/services/topic-regeneration-service';
 import { trackStory } from '@/lib/database/services/tracked-story-service';
 import { handleTopicGenJob, type TopicGenPayload } from '@/lib/inference/handlers/topic-gen-handler';
@@ -23,7 +24,7 @@ import { testHost } from '@/test/helpers/platform-host';
 import { installLlama } from '@/test/integration/chat/_helpers';
 import { bareRow, idsInDb } from '@/test/integration/data/services/suggestions/support';
 import { exportDevice, importInto } from '@/test/integration/data/backup/support';
-import { cleanup, driveDone, enqueueJob, jobRows, prepare } from './kit';
+import { cleanup, driveDone, driveUntil, enqueueJob, jobRows, prepare } from './kit';
 
 beforeEach(async () => {
   useMeraProtocolStore.getState().setModelState('downloaded');
@@ -301,6 +302,71 @@ describe('the guideline a regenerate run uses', () => {
     reply('[]');
     await runJobs();
     expect(systemPrompt()).toBe(loadSkill('topics/profession'));
+  });
+});
+
+describe('a home change', () => {
+  const userMessages = () => gatewayCalls('chat').map((c) => c.messages[1]?.content ?? '').filter((m) => m.includes('Generate'));
+  const TOPICS = '["Lisbon cycle lanes", "Lisbon bike theft", "Lisbon road works", "Lisbon transit strikes", "Portugal cycling rules", "Portugal fuel prices"]';
+  /** A stamped install: the version is done and every fact made its topics with the old home. */
+  async function stampedInstall() {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    const home = await addFact('Lives in Alfama, Lisbon, Portugal', undefined, { attribute: 'location: neighborhood/area, city, and country' }, { topicsStatus: 'done' });
+    const commute = await addFact('Cycles to work', { topic_skill: ['topics/interest'], topic_home: ['Alfama, Lisbon, Portugal'] }, undefined, { topicsStatus: 'done' });
+    await createTopics([
+      { factId: home.id, text: 'Lisbon news', weight: 1, provenance: 'llm' },
+      { factId: commute.id, text: 'Cycling news', weight: 1, provenance: 'llm' },
+    ]);
+    return { home, commute };
+  }
+  const moveTo = async (oldId: string, statement: string) => {
+    await driveDone(replaceFact(oldId, { statement, questionnaire: { attribute: 'location: neighborhood/area, city, and country' } }));
+  };
+
+  it('a version-2 device regenerates every fact once, with the Home line and the stored skill', async () => {
+    const home = await addFact('Lives in Alfama, Lisbon, Portugal', undefined, { attribute: 'location: neighborhood/area, city, and country' }, { topicsStatus: 'done' });
+    const commute = await addFact('Cycles to work', { topic_skill: ['topics/interest'] }, undefined, { topicsStatus: 'done' });
+    await createTopics([
+      { factId: home.id, text: 'Lisbon news', weight: 1, provenance: 'llm' },
+      { factId: commute.id, text: 'Cycling news', weight: 1, provenance: 'llm' },
+    ]);
+    expect(TOPIC_GENERATION_VERSION).toBe(5);
+    expect(await sweep()).toBe(2);
+    reply(TOPICS);
+    await runJobs();
+    expect(userMessages().filter((m) => m.includes('Home: Alfama, Lisbon, Portugal'))).toHaveLength(1);
+    expect((await getFacts()).find((f) => f.id === commute.id)?.metadata?.topic_home).toEqual(['Alfama, Lisbon, Portugal']);
+    expect(await version()).toBe(String(TOPIC_GENERATION_VERSION));
+  });
+
+  it('editing the residence fact queues the other facts once, and the same home again queues nothing', async () => {
+    const { home, commute } = await stampedInstall();
+    await moveTo(home.id, 'Lives in Graca, Lisbon, Portugal');
+    const regenJobs = async () => (await jobRows('topic_gen')).filter((j) => (j.payload as Record<string, unknown>).mode === 'regenerate');
+    await driveUntil(async () => (await regenJobs()).length > 0, 'home-change regenerate queued');
+    const regen = await regenJobs();
+    expect(regen.map((j) => (j.payload as Record<string, unknown>).factId)).toEqual([commute.id]);
+
+    reply(TOPICS);
+    await runJobs();
+    expect(userMessages().some((m) => m.includes('Home: Graca, Lisbon, Portugal'))).toBe(true);
+    expect((await getFacts()).find((f) => f.id === commute.id)?.metadata?.topic_home).toEqual(['Graca, Lisbon, Portugal']);
+    expect(await state(commute.id)).toContain('Cycling news|llm|retired');
+
+    await driveDone(
+      database.write(async () => {
+        for (const job of await database.get('inference_jobs').query().fetch()) await job.destroyPermanently();
+      }),
+    );
+    expect(await driveDone(regenerateForHomeChange())).toBe(0);
+  });
+
+  it('on-device mode queues nothing for a home change', async () => {
+    const { home } = await stampedInstall();
+    useMeraProtocolStore.getState().setProcessingMode(ProcessingMode.OnDevice);
+    await moveTo(home.id, 'Lives in Graca, Lisbon, Portugal');
+    expect(await driveDone(regenerateForHomeChange())).toBe(0);
+    expect((await jobRows('topic_gen')).filter((j) => (j.payload as Record<string, unknown>).mode === 'regenerate')).toHaveLength(0);
   });
 });
 
