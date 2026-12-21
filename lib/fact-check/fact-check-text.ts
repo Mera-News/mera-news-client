@@ -13,7 +13,7 @@ import { isSecureUrl } from '../algorithms/secure-url';
 import type { StoredFactCheck } from '../database/services/fact-check-record-service';
 import type { TFunction } from 'i18next';
 import { describeAssessment, describeCheckedBy, describeOrganisationVerdict, isTerminalStatus } from './fact-check-state';
-import type { FactCheckRow } from './fact-check-types';
+import type { FactCheckCitation, FactCheckClaim, FactCheckRow } from './fact-check-types';
 
 export interface FactCheckTextLabels {
     factChecks: string;
@@ -72,9 +72,42 @@ export function sourceDomain(uri: string): string {
     return uri.match(/^https?:\/\/(?:www\.)?([^/?#]+)/i)?.[1] ?? uri;
 }
 
+/** Where a source opens: the resolved publisher page, else the stored uri (a
+ *  redirect wrapper on most rows). An insecure publisher link falls back to
+ *  the uri, which is https. */
+export function sourceHref(citation: FactCheckCitation): string {
+    return citation.publisherUri && isSecureUrl(citation.publisherUri) ? citation.publisherUri : citation.uri;
+}
+
+/** A source row's label: its title (usually the publisher's domain), else the
+ *  host of the publisher link, else the host of the uri. */
+export function sourceLabel(citation: FactCheckCitation): string {
+    return citation.title?.trim() || sourceDomain(citation.publisherUri?.trim() || citation.uri);
+}
+
+/** The claim's indices that point at a citation this row holds, in order, once each. */
+function claimSourceIndices(payload: FactCheckRow | null, claim: FactCheckClaim): number[] {
+    const count = payload?.citations?.length ?? 0;
+    const seen = new Set<number>();
+    for (const i of claim.sources ?? []) {
+        if (Number.isInteger(i) && i >= 0 && i < count) seen.add(i);
+    }
+    return [...seen];
+}
+
+/** The citations that grounded `claim` and can be opened, in order. Indices
+ *  outside the row's citations are dropped. Empty for a row stored before
+ *  claims carried sources: read `claim.sources == null` to tell that apart. */
+export function claimSources(payload: FactCheckRow | null, claim: FactCheckClaim): FactCheckCitation[] {
+    return claimSourceIndices(payload, claim)
+        .map((i) => payload!.citations[i])
+        .filter((c) => !!c && isSecureUrl(sourceHref(c)));
+}
+
 export interface FactCheckContent {
     factChecks: { organisation: string; rating: string | null; summary: string | null; url: string | null }[];
-    claims: { claim: string; assessment: string }[];
+    /** `sources`: 1-based positions in this content's `sources` list. */
+    claims: { claim: string; assessment: string; sources: number[] }[];
     summary: string | null;
     sources: string[];
 }
@@ -83,6 +116,15 @@ const oneLine = (value: string | null | undefined): string => (value ?? '').repl
 const secure = (url: string | null | undefined): string | null => (url && isSecureUrl(url) ? url : null);
 
 export function factCheckContent(payload: FactCheckRow | null): FactCheckContent {
+    // Citation index to its 1-based place among the sources that can be shared.
+    const place = new Map<number, number>();
+    const sources: string[] = [];
+    (payload?.citations ?? []).forEach((c, i) => {
+        const href = c ? secure(sourceHref(c)) : null;
+        if (!href) return;
+        sources.push(href);
+        place.set(i, sources.length);
+    });
     return {
         factChecks: describeCheckedBy(payload?.checkedBy).map((entry) => ({
             organisation: entry.organisation.trim(),
@@ -92,17 +134,27 @@ export function factCheckContent(payload: FactCheckRow | null): FactCheckContent
         })),
         claims: (payload?.claims ?? [])
             .filter((c) => !!c && oneLine(c.claim))
-            .map((c) => ({ claim: oneLine(c.claim), assessment: c.assessment ?? '' })),
+            .map((c) => ({
+                claim: oneLine(c.claim),
+                assessment: c.assessment ?? '',
+                sources: claimSourceIndices(payload, c).map((i) => place.get(i)).filter((n): n is number => !!n),
+            })),
         summary: oneLine(payload?.summary) || null,
-        sources: (payload?.citations ?? []).map((c) => secure(c?.uri)).filter((u): u is string => !!u),
+        sources,
     };
 }
 
 const ratedLine = (entry: FactCheckContent['factChecks'][number], labels: FactCheckTextLabels) =>
     labels.rated(entry.organisation, labels.rating(entry.rating), entry.summary);
 
+const marks = (sources: readonly number[] | undefined) => (sources ?? []).map((n) => `[${n}]`).join('');
+
 const claimLines = (claims: FactCheckContent['claims'], labels: FactCheckTextLabels) =>
-    claims.map((c, i) => `${i + 1}. ${c.claim} ${labels.assessment(c.assessment)}`);
+    claims.map((c, i) => [`${i + 1}. ${c.claim} ${labels.assessment(c.assessment)}`, marks(c.sources)].filter(Boolean).join(' '));
+
+/** The sources list, numbered when a claim points into it, so `[2]` finds its link. */
+const sourceLines = (sources: readonly string[], claims: FactCheckContent['claims'] | null) =>
+    (claims ?? []).some((c) => (c.sources ?? []).length > 0) ? sources.map((u, i) => `[${i + 1}] ${u}`) : [...sources];
 
 /** Joins a heading and its lines, or nothing when there are no lines. */
 const section = (heading: string, lines: string[]): string | null =>
@@ -126,7 +178,7 @@ export function buildFactCheckShareMessage(params: {
         section(labels.factChecks, content.factChecks.flatMap((e) => [ratedLine(e, labels), ...(e.url ? [e.url] : [])])),
         section(labels.claims, claimLines(content.claims, labels)),
         section(labels.aiSummary, content.summary ? [content.summary] : []),
-        section(labels.sources, content.sources),
+        section(labels.sources, sourceLines(content.sources, content.claims)),
         footer,
     ].filter(Boolean).join('\n\n');
 }
@@ -189,7 +241,7 @@ export function buildFactChecksMarkdown(
         }
         block(labels.claims, claimLines(row.claims ?? [], labels));
         block(labels.aiSummary, row.meraAiSummary ? [row.meraAiSummary] : []);
-        block(labels.sources, (row.sources ?? []).map((u) => `- ${u}`));
+        block(labels.sources, sourceLines(row.sources ?? [], row.claims).map((u) => `- ${u}`));
     }
     out.push('');
     return out.join('\n');
