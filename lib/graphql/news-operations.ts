@@ -73,9 +73,12 @@ export const ACCOUNT_OPERATION_NAMES: readonly string[] = [
 export const MERA_SERVICE_OPERATION_NAMES: readonly string[] = [
   'GetCachedFactCheck',
   'GetCachedFactCheckLegacy',
+  'GetCachedFactCheckSourced',
   'GetFactCheck',
   'GetFactCheckLegacy',
+  'GetFactCheckSourced',
   'RequestFactCheckAgain',
+  'RequestFactCheckAgainSourced',
 ];
 
 const NEWS = new Set([...NEWS_OPERATION_NAMES, ...HOST_NEWS_OPERATION_NAMES]);

@@ -9,8 +9,11 @@ import {
   buildFactCheckShareMessage,
   buildFactChecksJson,
   buildFactChecksMarkdown,
+  claimSources,
   factCheckContent,
   sourceDomain,
+  sourceHref,
+  sourceLabel,
   toFactCheckExportRows,
   type FactCheckTextLabels,
 } from '@/lib/fact-check/fact-check-text';
@@ -79,6 +82,40 @@ it('labels a source by its domain, without www', () => {
   expect(sourceDomain('not a url')).toBe('not a url');
 });
 
+const REDIRECT = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc';
+
+describe('source labels and links', () => {
+  it('labels by title, else the publisher host, else the uri host', () => {
+    expect(sourceLabel({ uri: REDIRECT, title: 'bbc.com', publisherUri: 'https://www.nos.nl/x' })).toBe('bbc.com');
+    expect(sourceLabel({ uri: REDIRECT, title: '  ', publisherUri: 'https://www.nos.nl/x' })).toBe('nos.nl');
+    expect(sourceLabel({ uri: REDIRECT })).toBe('vertexaisearch.cloud.google.com');
+  });
+
+  it('opens the publisher page when resolved, else the stored uri', () => {
+    expect(sourceHref({ uri: REDIRECT, publisherUri: 'https://www.nos.nl/x' })).toBe('https://www.nos.nl/x');
+    expect(sourceHref({ uri: REDIRECT, publisherUri: null })).toBe(REDIRECT);
+    expect(sourceHref({ uri: REDIRECT })).toBe(REDIRECT);
+    // An insecure publisher link would not open; the https redirect still does.
+    expect(sourceHref({ uri: REDIRECT, publisherUri: 'http://nos.nl/x' })).toBe(REDIRECT);
+  });
+
+  it('turns a claim\'s indices into its citations, dropping indices the row does not hold', () => {
+    const row = payload();
+    const claim = { claim: 'A', assessment: 'supported', sources: [2, 0, 7, -1, 1.5, 2] };
+    expect(claimSources(row, claim).map((c) => c.uri)).toEqual(['https://thefederal.com/z', 'https://openthemagazine.com/x']);
+    // Index 1 is an insecure link: nothing to open, so it is left out.
+    expect(claimSources(row, { ...claim, sources: [1] })).toEqual([]);
+  });
+
+  it('is empty for a claim stored before sources existed, and for an ungrounded one', () => {
+    const row = payload();
+    expect(claimSources(row, { claim: 'A', assessment: 'supported' })).toEqual([]);
+    expect(claimSources(row, { claim: 'A', assessment: 'supported', sources: null })).toEqual([]);
+    expect(claimSources(row, { claim: 'A', assessment: 'unverifiable', sources: [] })).toEqual([]);
+    expect(claimSources(null, { claim: 'A', assessment: 'supported', sources: [0] })).toEqual([]);
+  });
+});
+
 describe('factCheckContent', () => {
   it('keeps named organisations, secure links only, and one-line text', () => {
     const content = factCheckContent(payload());
@@ -112,6 +149,30 @@ describe('buildFactCheckShareMessage', () => {
     ].join('\n\n'));
     // Plain text: no markdown markers anywhere.
     expect(message).not.toMatch(/\*\*|^#|^- /m);
+  });
+
+  it('marks each claim with its numbered sources and numbers the list, publisher links first', () => {
+    const content = factCheckContent(payload({
+      citations: [
+        { uri: REDIRECT, title: 'openthemagazine.com', publisherUri: 'https://openthemagazine.com/x' },
+        { uri: 'http://insecure.example/y' },
+        { uri: 'https://thefederal.com/z' },
+      ],
+      claims: [
+        { claim: 'The CJP was founded in May 2026.', assessment: 'supported', sources: [0, 2] },
+        { claim: 'Leaders were detained.', assessment: 'weird-token', sources: [1] },
+        { claim: 'Nothing grounded this.', assessment: 'unverifiable', sources: [] },
+      ],
+    }));
+    expect(content.sources).toEqual(['https://openthemagazine.com/x', 'https://thefederal.com/z']);
+    const message = buildFactCheckShareMessage({ article, content, labels: LABELS, footer });
+    expect(message).toContain([
+      'Claims checked',
+      '1. The CJP was founded in May 2026. Backed by sources [1][2]',
+      '2. Leaders were detained. Unclear',
+      '3. Nothing grounded this. Unclear',
+    ].join('\n'));
+    expect(message).toContain('Sources\n[1] https://openthemagazine.com/x\n[2] https://thefederal.com/z');
   });
 
   it('leaves out every empty section, so a check nobody published on still shares the rest', () => {
@@ -151,8 +212,8 @@ describe('the Library export', () => {
     });
     const [full] = toFactCheckExportRows([stored('1')], all);
     expect(full.claims).toEqual([
-      { claim: 'The CJP was founded in May 2026.', assessment: 'supported' },
-      { claim: 'Leaders were detained.', assessment: 'weird-token' },
+      { claim: 'The CJP was founded in May 2026.', assessment: 'supported', sources: [] },
+      { claim: 'Leaders were detained.', assessment: 'weird-token', sources: [] },
     ]);
     expect(full.meraAiSummary).toBe('The claims are supported by independent reporting.');
     expect(full.sources).toEqual(['https://openthemagazine.com/x', 'https://thefederal.com/z']);

@@ -42,7 +42,7 @@ import {
     keepArticleForFactCheck,
     type FactCheckKeepInput,
 } from '../database/services/saved-article-suggestion-service';
-import { FACT_CHECK_FIELDS, FACT_CHECK_FIELDS_LEGACY } from './fact-check-fields';
+import { FACT_CHECK_FIELDS, FACT_CHECK_FIELDS_LEGACY, FACT_CHECK_FIELDS_SOURCED } from './fact-check-fields';
 import { isTerminalStatus } from './fact-check-state';
 import type { FactCheckRow } from './fact-check-types';
 import {
@@ -51,6 +51,14 @@ import {
     noteFactCheckStored,
     recordFactCheckAsked,
 } from './fact-check-settled';
+
+const GET_FACT_CHECK_SOURCED = gql`
+  query GetFactCheckSourced($articleId: ID!) {
+    factCheck(articleId: $articleId) {
+      ${FACT_CHECK_FIELDS_SOURCED}
+    }
+  }
+`;
 
 const GET_FACT_CHECK = gql`
   query GetFactCheck($articleId: ID!) {
@@ -71,6 +79,14 @@ const GET_FACT_CHECK_LEGACY = gql`
 /** "Fact check again". The server re-runs a complete/failed row older than a
  *  day and answers it `pending`; sooner, it answers the row unchanged with a
  *  future `recheckAvailableAt`. */
+const REQUEST_FACT_CHECK_AGAIN_SOURCED = gql`
+  mutation RequestFactCheckAgainSourced($articleId: ID!) {
+    requestFactCheck(articleId: $articleId, recheck: true) {
+      ${FACT_CHECK_FIELDS_SOURCED}
+    }
+  }
+`;
+
 const REQUEST_FACT_CHECK_AGAIN = gql`
   mutation RequestFactCheckAgain($articleId: ID!) {
     requestFactCheck(articleId: $articleId, recheck: true) {
@@ -97,24 +113,40 @@ const isArticleGone = (err: unknown) => graphQLErrorCodes(err).includes('NOT_FOU
 /** Set once a server rejects `recheckAvailableAt` (deployed before it): the
  *  session then reads with the legacy documents and offers no recheck call. */
 let recheckUnsupported = false;
+/** Set once a server rejects claim `sources` or citation `publisherUri`
+ *  (deployed before them): the session then uses today's documents. */
+let claimSourcesUnsupported = false;
 
 /** Test seam: forget what an earlier test learned about the server. */
 export function resetFactCheckSchemaForTest(): void {
     recheckUnsupported = false;
+    claimSourcesUnsupported = false;
 }
 
-/** One fact-check read, current document first, the legacy one after a
- *  validation failure (and for the rest of the session). Throws otherwise. */
+interface FactCheckDocuments {
+    readonly sourced: ReturnType<typeof gql>;
+    readonly current: ReturnType<typeof gql>;
+    readonly legacy: ReturnType<typeof gql>;
+}
+
+/** One fact-check read: the sourced document first, then today's, then the
+ *  legacy one, each step down after a validation failure and for the rest of
+ *  the session. Throws otherwise. */
 async function readFactCheck<K extends 'factCheck' | 'cachedFactCheck'>(
     key: K,
-    query: ReturnType<typeof gql>,
-    legacy: ReturnType<typeof gql>,
+    docs: FactCheckDocuments,
     articleId: string,
 ): Promise<FactCheckRow | null> {
-    if (!recheckUnsupported) {
+    const tiers: { query: ReturnType<typeof gql>; skip: () => boolean; latch: () => void }[] = [
+        { query: docs.sourced, skip: () => claimSourcesUnsupported || recheckUnsupported, latch: () => { claimSourcesUnsupported = true; } },
+        { query: docs.current, skip: () => recheckUnsupported, latch: () => { recheckUnsupported = true; } },
+    ];
+    for (const tier of tiers) {
+        if (tier.skip()) continue;
         try {
+            // eslint-disable-next-line no-await-in-loop -- each tier only after the one before failed
             const { data } = await client.query<Record<K, FactCheckRow | null>>({
-                query,
+                query: tier.query,
                 variables: { articleId },
                 fetchPolicy: 'no-cache',
                 context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_FOUND'] },
@@ -122,11 +154,11 @@ async function readFactCheck<K extends 'factCheck' | 'cachedFactCheck'>(
             return data?.[key] ?? null;
         } catch (err) {
             if (!isValidationFailure(err)) throw err;
-            recheckUnsupported = true;
+            tier.latch();
         }
     }
     const { data } = await client.query<Record<K, FactCheckRow | null>>({
-        query: legacy,
+        query: docs.legacy,
         variables: { articleId },
         fetchPolicy: 'no-cache',
         context: { expectedErrorCodes: ['NOT_FOUND'] },
@@ -209,7 +241,9 @@ export interface FactCheckQueryOutcome {
  * check had failed).
  */
 export async function fetchFactCheck(articleId: string): Promise<FactCheckQueryOutcome> {
-    const row = await readFactCheck('factCheck', GET_FACT_CHECK, GET_FACT_CHECK_LEGACY, articleId);
+    const row = await readFactCheck('factCheck', {
+        sourced: GET_FACT_CHECK_SOURCED, current: GET_FACT_CHECK, legacy: GET_FACT_CHECK_LEGACY,
+    }, articleId);
     return { terminal: !!row && isTerminalStatus(row.status), row };
 }
 
@@ -291,6 +325,14 @@ export async function requestFactCheck(
     }
 }
 
+const GET_CACHED_FACT_CHECK_SOURCED = gql`
+  query GetCachedFactCheckSourced($articleId: ID!) {
+    cachedFactCheck(articleId: $articleId) {
+      ${FACT_CHECK_FIELDS_SOURCED}
+    }
+  }
+`;
+
 const GET_CACHED_FACT_CHECK = gql`
   query GetCachedFactCheck($articleId: ID!) {
     cachedFactCheck(articleId: $articleId) {
@@ -324,12 +366,22 @@ export async function requestFactCheckAgain(
     if (recheckUnsupported) return 'not-asked';
     try {
         await recordFactCheckAsked({ articleId, suggestionId: null, title: articleTitle ?? null }, Date.now(), true);
-        const { data } = await client.mutate<{ requestFactCheck: FactCheckRow | null }>({
-            mutation: REQUEST_FACT_CHECK_AGAIN,
+        const send = (mutation: ReturnType<typeof gql>) => client.mutate<{ requestFactCheck: FactCheckRow | null }>({
+            mutation,
             variables: { articleId },
             context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_FOUND'] },
         });
-        const row = data?.requestFactCheck ?? null;
+        let answer: Awaited<ReturnType<typeof send>> | null = null;
+        if (!claimSourcesUnsupported) {
+            try {
+                answer = await send(REQUEST_FACT_CHECK_AGAIN_SOURCED);
+            } catch (err) {
+                if (!isValidationFailure(err)) throw err;
+                claimSourcesUnsupported = true;
+            }
+        }
+        answer ??= await send(REQUEST_FACT_CHECK_AGAIN);
+        const row = answer.data?.requestFactCheck ?? null;
         if (row) await storeServerFactCheck(articleId, row, articleTitle);
         if (row && !isTerminalStatus(row.status)) ensureAskedFactCheckPoller();
         return row ? 'asked' : 'not-asked';
@@ -358,9 +410,9 @@ async function rereadFactCheck(
     articleTitle?: string | null,
 ): Promise<{ terminal: boolean } | null> {
     try {
-        const row = await readFactCheck(
-            'cachedFactCheck', GET_CACHED_FACT_CHECK, GET_CACHED_FACT_CHECK_LEGACY, articleId,
-        );
+        const row = await readFactCheck('cachedFactCheck', {
+            sourced: GET_CACHED_FACT_CHECK_SOURCED, current: GET_CACHED_FACT_CHECK, legacy: GET_CACHED_FACT_CHECK_LEGACY,
+        }, articleId);
         if (!row) return null;
         await storeServerFactCheck(articleId, row, articleTitle);
         return { terminal: isTerminalStatus(row.status) };

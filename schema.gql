@@ -88,14 +88,26 @@ type ArticleWithClusters {
   article_url: String
   category: String
   clusters: [ClusterMembership!]!
-  content_categories: [String!]
+
+  """
+  What the item is, from its media type, link path, categories or title: video, audio, podcast, live or opinion. Null for an ordinary article.
+  """
+  content_kind: String
   country_code: String
+
+  """
+  The byline as the feed gives it, several authors joined with ", ". Null when the feed gives none.
+  """
+  creator: String
   description_en: String
-  entities: [String!]
-  event_type: String
-  genre: String
-  geo_scope: String
+  entities: [String!] @deprecated(reason: "Filled only when article enrichment runs.")
+  event_type: String @deprecated(reason: "Filled only when article enrichment runs.")
   geo_tags: [GeoTagDto!]
+
+  """
+  The image's credit as the feed gives it, normalised to "© Name". Null when the feed gives none.
+  """
+  image_credit: String
   image_url: String
   language_code: String
   maxClusterSize: Int
@@ -106,11 +118,14 @@ type ArticleWithClusters {
   The publication's phone reading score, 0 to 100, from the reading check. Null when it has none.
   """
   readingScore: Int
-  significance: Int
   story_key: String
   title: String
   title_en: String!
-  tone: String
+
+  """
+  Level-1 Google NLP content category path, such as /Finance, mapped from the feed item's categories. Null when no category maps.
+  """
+  topic_path: String
   vector_sidecar_packed: String
 }
 
@@ -252,6 +267,10 @@ type FactCheck {
 A grounding source. `uri` is a Google redirect wrapper, stored verbatim.
 """
 type FactCheckCitation {
+  """
+  The publisher URL `uri` redirects to, resolved when the check was written. Null when it could not be resolved or on older checks.
+  """
+  publisherUri: String
   snippet: String
   title: String
   uri: String!
@@ -262,6 +281,11 @@ type FactCheckClaim {
   assessment: String!
   claim: String!
   note: String
+
+  """
+  Indices into this fact check's `citations` that grounded this claim, sorted, no duplicates. Null on checks stored before this field; an empty list means nothing grounded the claim.
+  """
+  sources: [Int!]
 }
 
 """
@@ -378,11 +402,13 @@ type Mutation {
 type NewsArticle {
   _id: ID!
   article_url: String!
-  category: String
+  category: String @deprecated(reason: "Not populated.")
   clusterConfidence: Float
-  content_categories: [String!]
-  content_category: String
-  country: String
+
+  """
+  What the item is, from its media type, link path, categories or title: video, audio, podcast, live or opinion. Null for an ordinary article.
+  """
+  content_kind: String
   createdAt: DateTime!
   creator: String
   description: String!
@@ -390,29 +416,40 @@ type NewsArticle {
   description_en_internal_only: String @deprecated(reason: "Use description_en instead. Superseded by the v3 pipeline.")
   embedding_attempts: Int
   embedding_status: String
-  entities: [String!]
-  event_type: String
+  entities: [String!] @deprecated(reason: "Filled only when article enrichment runs.")
+  event_type: String @deprecated(reason: "Filled only when article enrichment runs.")
 
   """
   The article's cached fact check, or null when none exists. READ-ONLY: unlike the `factCheck` query it never creates one and never starts a job, so it is safe on every article open. Use the `factCheck` query to ASK for a check.
   """
   factCheck: FactCheck
   fetchPublicationId: ID @deprecated(reason: "v1-only link to the fetch state machine; unused by the v3 pipeline.")
-  genre: String
-  geo_scope: String
   geo_tags: [GeoTagDto!]
+
+  """
+  The image's credit as the feed gives it, normalised to "© Name". Null when the feed gives none.
+  """
+  image_credit: String
   image_url: String
   original_language_code: String
   processingStatus: ArticleProcessingStatus @deprecated(reason: "v1-only pipeline state; in v3 an article present in the DB is complete.")
   pubDate: DateTime!
   publicationSource: PublicationSource
   publicationSourceId: ID!
-  significance: Int
   source_uri: String!
+
+  """
+  The story this article belongs to: the 24-hex id of the story's first article, assigned once at ingest (the first article carries its own id). Copies of one report share it. Null when the article was stored before the field or was never assigned.
+  """
+  story_key: String
   title: String!
   title_en: String
   title_en_internal_only: String @deprecated(reason: "Use title_en instead. Superseded by the v3 pipeline.")
-  tone: String
+
+  """
+  Level-1 Google NLP content category path, such as /Finance, mapped from the feed item's categories. Null when no category maps.
+  """
+  topic_path: String
   translation_attempts: Int
   translation_skip_reason: String
   translation_skipped: Boolean

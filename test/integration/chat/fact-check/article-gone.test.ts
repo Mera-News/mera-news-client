@@ -26,14 +26,14 @@ afterEach(() => {
 });
 
 it('Fact check again on a deleted article says it is gone and drops the ask', async () => {
-  server.use(gone('RequestFactCheckAgain'));
+  server.use(gone('RequestFactCheckAgainSourced'));
   expect(await requestFactCheckAgain('a1', 'Title')).toBe('gone');
   expect(await askedIds()).not.toContain('a1');
   expect(captures).not.toHaveBeenCalled();
 });
 
 it('the panel poll stops on a deleted article: terminal, ask dropped, no Sentry', async () => {
-  server.use(gone('GetFactCheck'));
+  server.use(gone('GetFactCheckSourced'));
   const outcome = await requestFactCheck('a1', 'Title', undefined, true);
   expect(outcome).toEqual({ terminal: true, row: null });
   expect(await askedIds()).not.toContain('a1');
@@ -41,7 +41,7 @@ it('the panel poll stops on a deleted article: terminal, ask dropped, no Sentry'
 });
 
 it('the return-to-app re-read drops a deleted article instead of waiting on it', async () => {
-  server.use(gone('RequestFactCheckAgain'), gone('GetCachedFactCheck'));
+  server.use(gone('RequestFactCheckAgainSourced'), gone('GetCachedFactCheckSourced'));
   // An ask recorded by an earlier session, whose article has since gone.
   await recordFactCheckAsked({ articleId: 'a1', suggestionId: null, title: 'Title' });
   expect(await reconcileAskedFactChecks()).toBe(0);

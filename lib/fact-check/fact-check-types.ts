@@ -90,11 +90,14 @@ export interface FactCheckOrganisation {
 export type FactCheckedByEntry = FactCheckOrganisation;
 
 /** A grounding source consulted during synthesis. `uri` is stored verbatim
- *  (may be a redirect wrapper). */
+ *  (may be a redirect wrapper); `publisherUri` is where it redirects, resolved
+ *  when the check was written, absent when unresolved or on older rows. Open
+ *  and label through `sourceHref` / `sourceLabel`. */
 export interface FactCheckCitation {
     readonly title?: string | null;
     readonly uri: string;
     readonly snippet?: string | null;
+    readonly publisherUri?: string | null;
 }
 
 /** One checkable assertion lifted out of the article, with the server's
@@ -104,6 +107,10 @@ export interface FactCheckClaim {
     readonly claim: string;
     readonly assessment: string;
     readonly note?: string | null;
+    /** Indices into the row's `citations` that grounded this claim. Absent or
+     *  null on a row stored before the field; `[]` means nothing grounded it.
+     *  Read through `claimSources`, which drops out-of-range indices. */
+    readonly sources?: readonly number[] | null;
 }
 
 /**
