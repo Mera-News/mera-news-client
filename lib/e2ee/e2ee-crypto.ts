@@ -279,6 +279,27 @@ export function decryptContent(
 
 // ─── ed25519: X25519 ECDH + XChaCha20-Poly1305 ───────────────────────────────
 
+/** Raw X25519 (RFC 7748): a 32-byte secret and a 32-byte public key in, the 32-byte shared value out. */
+export type X25519 = (secret: Uint8Array, publicKey: Uint8Array) => Uint8Array;
+
+let nativeX25519: X25519 | null = null;
+
+/** Lets a host lend its own X25519, which is far faster than JS on Hermes. Null goes back to JS. */
+export function setNativeX25519(fn: X25519 | null): void {
+  nativeX25519 = fn;
+}
+
+/** JS answers whenever the host's function cannot, and it refuses an all-zero shared value by throwing. */
+function sharedX25519(secret: Uint8Array, publicKey: Uint8Array): Uint8Array {
+  try {
+    const shared = nativeX25519?.(secret, publicKey);
+    if (shared?.length === 32 && shared.some((b) => b !== 0)) return shared;
+  } catch {
+    // Not on this phone, or a key it refuses: JS gives the verdict.
+  }
+  return x25519.getSharedSecret(secret, publicKey);
+}
+
 function encryptEd25519(plaintext: string, modelPubKeyHex: string): string {
   // Model's Ed25519 pubkey → X25519 pubkey
   const modelX25519Pub = ed25519.utils.toMontgomery(hexToBytes(modelPubKeyHex));
@@ -288,7 +309,7 @@ function encryptEd25519(plaintext: string, modelPubKeyHex: string): string {
   const ephPublic = x25519.getPublicKey(ephSecret);
 
   // ECDH + HKDF
-  const shared = x25519.getSharedSecret(ephSecret, modelX25519Pub);
+  const shared = sharedX25519(ephSecret, modelX25519Pub);
   const key = hkdf(sha256, shared, undefined, HKDF_INFO_ED25519, 32);
 
   const nonce = randomBytes(ED25519_NONCE_LEN);
@@ -314,7 +335,7 @@ function decryptEd25519(hexBlob: string, edPrivateKey: Uint8Array): string {
   // Our Ed25519 secret → X25519 secret, then ECDH with server's ephemeral
   // X25519 pubkey from the blob.
   const xSecret = ed25519.utils.toMontgomerySecret(edPrivateKey);
-  const shared = x25519.getSharedSecret(xSecret, ephPub);
+  const shared = sharedX25519(xSecret, ephPub);
   const key = hkdf(sha256, shared, undefined, HKDF_INFO_ED25519, 32);
 
   const plaintext = xchacha20poly1305(key, nonce).decrypt(ct);

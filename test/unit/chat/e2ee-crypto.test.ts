@@ -2,6 +2,7 @@
 // The "model side" below is written out independently of the code under test (own HKDF info
 // strings, own blob layouts), so a drifted constant in the app breaks a round trip here
 // instead of being undone by the same drift on the way back.
+import { createPrivateKey, createPublicKey, diffieHellman } from 'node:crypto';
 import { ed25519, x25519 } from '@noble/curves/ed25519.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { gcm } from '@noble/ciphers/aes.js';
@@ -21,6 +22,7 @@ import {
   ModelKeyValidationError,
   openField,
   sealField,
+  setNativeX25519,
   v2Aad,
   V2_ALGO,
   type E2EEContext,
@@ -196,6 +198,84 @@ describe('decryptContent: ed25519 blob boundaries', () => {
   it('accepts 57 bytes past the length check and fails in the cipher instead', () => {
     const message = messageOf(() => decryptContent('cc'.repeat(57), new Uint8Array(32)));
     expect(message).not.toMatch(/too short/);
+  });
+});
+
+// ---- the host's own X25519 --------------------------------------------------------------
+
+describe('setNativeX25519', () => {
+  /** X25519 by OpenSSL, standing in for a phone's own: raw 32-byte keys in, the raw shared value out. */
+  const openssl = jest.fn((secret: Uint8Array, publicKey: Uint8Array): Uint8Array => {
+    const der = (prefix: string, raw: Uint8Array) => Buffer.concat([Buffer.from(prefix, 'hex'), raw]);
+    return new Uint8Array(diffieHellman({
+      privateKey: createPrivateKey({ key: der('302e020100300506032b656e04220420', secret), format: 'der', type: 'pkcs8' }),
+      publicKey: createPublicKey({ key: der('302a300506032b656e032100', publicKey), format: 'der', type: 'spki' }),
+    }));
+  });
+  const throwing = jest.fn((): Uint8Array => { throw new Error('no X25519 on this phone'); });
+  const zeros = jest.fn(() => new Uint8Array(32));
+  const short = jest.fn(() => new Uint8Array(31).fill(7));
+  const clientPub = ed25519.getPublicKey(EDS);
+
+  afterEach(() => {
+    setNativeX25519(null);
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+  });
+
+  /** Seals with the "random" ephemeral key and nonce fixed, so two runs can be compared byte for byte. */
+  const sealFixed = (plaintext: string): string => {
+    const random = jest.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation((a) => {
+      (a as Uint8Array).forEach((_, i, bytes) => { bytes[i] = (i * 31 + bytes.length) & 0xff; });
+      return a;
+    });
+    const blob = encryptContent(plaintext, edCtx());
+    random.mockRestore();
+    return blob;
+  };
+
+  it('seals the same bytes with and without it, and the model opens them', () => {
+    const js = sealFixed('नमस्ते from Porto');
+    setNativeX25519(openssl);
+    expect(sealFixed('नमस्ते from Porto')).toBe(js);
+    expect(openssl).toHaveBeenCalledTimes(1);
+    expect(modelOpenEd25519(js, EDS)).toBe('नमस्ते from Porto');
+  });
+
+  it('opens a reply the model sealed', () => {
+    setNativeX25519(openssl);
+    expect(decryptContent(modelSealEd25519('the answer', clientPub), EDS)).toBe('the answer');
+    expect(openssl).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['throws', throwing], ['returns all zeros', zeros], ['returns a short value', short]])(
+    'the JS path answers when it %s',
+    (_, native) => {
+      const js = sealFixed('hello');
+      setNativeX25519(native);
+      expect(sealFixed('hello')).toBe(js);
+      expect(decryptContent(modelSealEd25519('the answer', clientPub), EDS)).toBe('the answer');
+      expect(native).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  // A public key of small order makes every shared value zero, so anyone could compute the message key.
+  it.each([['without a native function', null], ['with one that throws', openssl], ['with one that returns the zeros', zeros]])(
+    'refuses an all-zero shared value %s',
+    (_, native) => {
+      setNativeX25519(native);
+      const smallOrderReply = '00'.repeat(32) + 'ab'.repeat(24 + 17);
+      expect(messageOf(() => decryptContent(smallOrderReply, EDS))).toBe('invalid private or public key received');
+      // The Ed25519 point of order 2 (y = -1), which maps to the X25519 value 0.
+      const smallOrderModel = ctxFor('ed25519', `ec${'ff'.repeat(30)}7f`);
+      expect(messageOf(() => encryptContent('hello', smallOrderModel))).toBe('invalid private or public key received');
+    },
+  );
+
+  it('is not used for a secp256k1 envelope', () => {
+    setNativeX25519(openssl);
+    expect(modelOpenEcdsa(encryptContent('hello', ecCtx()), ECS)).toBe('hello');
+    expect(openssl).not.toHaveBeenCalled();
   });
 });
 
