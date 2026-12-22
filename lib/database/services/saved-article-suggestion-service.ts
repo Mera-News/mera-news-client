@@ -112,11 +112,11 @@ async function saveSuggestionLocal(s: ForYouSuggestion, list?: SavedList): Promi
   // as the tap; the write is local SQLite and does not fail in practice, and a
   // stale-true is self-correcting on the next mount read.
   publishSavedState(s._id, true);
-  const existing = await findRow(s._id);
-  const target = list ?? (existing ? listOf(existing) : 'later');
-  publishSavedList(s._id, target);
-
+  // The read is INSIDE the write: outside it, a double tap inserted the row twice.
   await database.write(async () => {
+    const existing = await findRow(s._id);
+    const target = list ?? (existing ? listOf(existing) : 'later');
+    publishSavedList(s._id, target);
     if (existing) {
       await existing.update((r) => {
         applySnapshot(r, s);
@@ -152,11 +152,11 @@ async function saveStandaloneArticleLocal(
   if (!id) return;
   const now = new Date();
   publishSavedState(id, true);
-  const existing = await findRow(id);
-  const target = list ?? (existing ? listOf(existing) : 'later');
-  publishSavedList(id, target);
-
+  // The read is INSIDE the write: outside it, a double tap inserted the row twice.
   await database.write(async () => {
+    const existing = await findRow(id);
+    const target = list ?? (existing ? listOf(existing) : 'later');
+    publishSavedList(id, target);
     if (existing) {
       await existing.update((r) => {
         applyArticleSnapshot(r, article);

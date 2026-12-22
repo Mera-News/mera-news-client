@@ -57,6 +57,22 @@ function standalone(id: string, over: Partial<NewsArticle> = {}): NewsArticle {
 }
 
 describe('saveSuggestion', () => {
+  it('a double tap on a new save leaves one row and throws nothing', async () => {
+    const s = await landSuggestion(freshId());
+
+    await Promise.all([saveSuggestion(s), saveSuggestion(s)]);
+
+    expect((await savedRows()).map((r) => r.id)).toEqual([s._id]);
+  });
+
+  it('a double tap on a standalone article leaves one row and throws nothing', async () => {
+    const article = standalone(freshId());
+
+    await Promise.all([saveStandaloneArticle(article), saveStandaloneArticle(article)]);
+
+    expect((await savedRows()).map((r) => r.id)).toEqual([article._id]);
+  });
+
   it('keys the row by the suggestion _id, stamps origin suggestion and reads every card field back', async () => {
     const s = {
       ...(await landSuggestion(freshId())),
