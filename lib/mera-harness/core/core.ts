@@ -2367,6 +2367,18 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           if (own) {
             if (typeof e.ends_at === 'string' && typeof own.ends_at !== 'string') own.ends_at = e.ends_at;
             if (typeof e.replaces === 'string' && typeof own.replaces !== 'string') own.replaces = e.replaces;
+            // The trip's time words, when the model's departure left them out: the one fact keeps its when.
+            const tripWhen = whenOf(String(e.statement));
+            const ownWas = String(own.statement);
+            if (tripWhen && !whenOf(ownWas)) {
+              own.statement = String(withWhen(own, tripWhen).statement);
+              const p = proposals.find((x) => x.statement === ownWas);
+              if (p) p.statement = String(own.statement);
+              proposedStatements.delete(ownWas.toLowerCase());
+              proposedStatements.add(String(own.statement).toLowerCase());
+              const o = offeredThisTurn.indexOf(ownWas.toLowerCase());
+              if (o >= 0) offeredThisTurn[o] = String(own.statement).toLowerCase();
+            }
             withdraw(String(e.statement));
             continue;
           }
