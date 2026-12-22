@@ -29,6 +29,7 @@ function interestTurn(entries: Record<string, unknown>[]): AgentModelResult[] {
 function harness(persona: AgentPersona, opts: { follow?: boolean } = {}) {
   const state: AgentState = createAgentState(persona);
   const saved: string[][] = [];
+  const entries: Record<string, unknown>[] = [];
   let place: Place | null = null;
   let script: AgentModelResult[] = [];
   let calls = 0;
@@ -46,6 +47,7 @@ function harness(persona: AgentPersona, opts: { follow?: boolean } = {}) {
       saveExtractedFacts: async (args) => {
         const list = (args as { extracted_user_information: Record<string, unknown>[] }).extracted_user_information;
         saved.push(list.map((e) => String(e.statement)));
+        entries.push(...list);
         return { staged: true, pendingFacts: list.map(() => ({})) };
       },
       deleteUserFacts: async () => ({ deleted: [] }),
@@ -65,7 +67,7 @@ function harness(persona: AgentPersona, opts: { follow?: boolean } = {}) {
     const out = await runAgentTurn({ state, userMessage: message, deps });
     return { ...out, calls };
   };
-  return { state, saved, sent, turn, get tracked() { return tracked; }, resolve: (p: Place) => { place = p; } };
+  return { state, saved, entries, sent, turn, get tracked() { return tracked; }, resolve: (p: Place) => { place = p; } };
 }
 
 describe('the departure fact', () => {
@@ -326,6 +328,23 @@ describe('one fact per trip', () => {
       trip('Flying from London to Rome, from 3 to 9 May'),
     ]));
     expect(h.saved.flat()).toEqual(['Flying from London to Rome, from 3 to 9 May']);
+  });
+
+  it('the model\'s own departure updates a saved trip to the same place', async () => {
+    const saved = { id: 'l', statement: 'Trip to Lisbon next week', attribute: TRIP_KEY };
+    const h = harness({ surface: 'CONFIG', facts: [LONDON, saved] });
+    await h.turn("I'm flying to Lisbon next week", interestTurn([
+      { ...trip('Trip to Lisbon next week'), replaces: 'l' },
+      trip('Flying from London to Lisbon, next week'),
+    ]));
+    expect(h.entries).toEqual([expect.objectContaining({ statement: 'Flying from London to Lisbon, next week', replaces: 'l' })]);
+  });
+
+  it('a span of named days or holidays keeps its end', () => {
+    expect(departureEntry(trip('Trip to Rome from Friday to Sunday'), [LONDON], null)?.statement).toBe('Travelling from London to Rome, from Friday to Sunday');
+    expect(departureEntry(trip('Trip to Paris over Christmas to New Year'), [LONDON], null)?.statement).toBe('Travelling from London to Paris, over Christmas to New Year');
+    expect(departureEntry(trip('Trip in March to New York'), [LONDON], null)?.statement).toBe('Travelling from London to New York, in March');
+    expect(readTripAnswer('when', 'from Friday to Sunday')).toMatchObject({ when: 'from Friday to Sunday' });
   });
 
   it('the destination stops before who they go with or why', () => {

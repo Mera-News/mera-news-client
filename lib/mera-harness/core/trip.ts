@@ -39,11 +39,14 @@ const UNSURE = /\b(?:not\s+sure|no\s+idea|don['’]?t\s+know|dunno|not\s+decided
 const FILLER = /\b(?:i['’]m|i\s+am|im|i|we['’]re|we\s+are|we|it['’]s|it\s+is|probably|likely|about|around|going|travel\w*|leaving|by|the|a|on|and|just|well|so|ok|okay|yes|yeah|please|thanks|thank\s+you|there|taking|take)\b/gi;
 const DEPARTURE = /^(?:travel\w*|flying|driving|taking\s+the\s+train)\s+from\b/i;
 
+/** Capitalised words that are times, never places: "from Friday to Sunday", "over Christmas to New Year". */
+const TIME_NAME = new RegExp(`^(?:${MONTH}|${SPAN}|(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\\b|christmas|xmas|easter|new\\s+year|boxing\\s+day|thanksgiving|ramadan|eid|diwali|hanukkah)`, 'i');
+
 /** A time phrase stops where a place starts: "in March to Lisbon" gives "in March". */
 function cutAtPlace(phrase: string): string {
-  const month = new RegExp(`^${MONTH}`, 'i');
-  for (const m of phrase.matchAll(/\s+(?:to|in)\s+(\S+)/gi)) {
-    if (/^\p{Lu}/u.test(m[1]) && !month.test(m[1])) return phrase.slice(0, m.index);
+  for (const m of phrase.matchAll(/\s+(?:to|in)\s+(?=(\S))/gi)) {
+    const rest = phrase.slice(m.index + m[0].length);
+    if (/^\p{Lu}/u.test(m[1]) && !TIME_NAME.test(rest)) return phrase.slice(0, m.index);
   }
   return phrase;
 }
