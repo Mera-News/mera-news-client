@@ -1,6 +1,6 @@
 // routed-send: one cloud call, profile by profile down its lane's order (lib/llm/router).
 //
-// A model-class failure (lib/llm/router failureClassOf: a 5xx, the gateway's model_unavailable,
+// A model-class failure (lib/llm/router failureClassOf: a 5xx, a 404 for a retired model, the gateway's model_unavailable,
 // an attestation failure, an empty reply, a missed first-token deadline) marks the profile and the
 // next one is sent AT ONCE: no backoff, no jitter wait. Everything else surfaces untouched: 401
 // keeps its one re-mint and 429 its pause inside authFetch (except a translate-only model's 429,
@@ -66,7 +66,7 @@ export function chainFor(lane: Lane, opts: RouteOptions = {}): Profile[] {
 }
 
 /**
- * One send to one profile. A 5xx comes back as a fresh, still-readable response plus its
+ * One send to one profile. A 5xx or a 404 comes back as a fresh, still-readable response plus its
  * failure class (its body is read here, once, for the gateway's fast-fail verdict and table);
  * any other answer comes back with a null class. A throw is the caller's to classify.
  */
@@ -98,7 +98,8 @@ export async function sendToProfile<C>(
   });
   noteRoutingVersion(response.headers?.get('X-Mera-Routing'));
   if (response.status === 429 && throttleIsModel) return { leg: { response, ctx: built.ctx, profile }, failure: 'throttled' };
-  if (response.status < 500) return { leg: { response, ctx: built.ctx, profile }, failure: null };
+  // A retired model answers 404, so its body is read too.
+  if (response.status < 500 && response.status !== 404) return { leg: { response, ctx: built.ctx, profile }, failure: null };
   takeStreamHandle(response)?.release();
   const body = await response.text().catch(() => '');
   try {
