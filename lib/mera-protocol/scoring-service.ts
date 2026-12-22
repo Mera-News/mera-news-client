@@ -657,7 +657,7 @@ export async function buildRelevanceCalls(
 
 /**
  * Phase-2 of the two-phase async flow: reason-only calls for the subset of
- * candidates whose relevance exceeds `subsetThreshold`.
+ * candidates whose relevance is at or above `subsetThreshold`.
  */
 export async function buildReasonCallsForSubset(
   candidates: ScoringCandidate[],
@@ -693,7 +693,7 @@ export async function buildReasonCallsForSubset(
     // `reason_pending`, and isVisible would keep it invisible.
     if (!isScorableCandidate(c)) return false;
     const rel = relevanceMap[c.id];
-    return typeof rel === 'number' && rel > subsetThreshold;
+    return typeof rel === 'number' && rel >= subsetThreshold;
   });
 
   // ADD 2, mirroring the harness twin exactly (`article-pipeline/scoring.ts`).

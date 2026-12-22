@@ -517,16 +517,16 @@ describe('buildRelevanceCalls', () => {
 });
 
 describe('buildReasonCallsForSubset', () => {
-  it('returns empty calls when no candidate exceeds the threshold', async () => {
+  it('returns empty calls when no candidate reaches the threshold', async () => {
     const rows = await seedAndLoad(['a', 'b']);
-    const result = await buildReasonCallsForSubset(rows, { a: 0.3, b: 0.2 }, 0.3);
+    const result = await buildReasonCallsForSubset(rows, { a: 0.29, b: 0.2 }, 0.3);
     expect(result.calls).toHaveLength(0);
     expect(result.eligibleCandidates).toHaveLength(0);
   });
 
-  it('includes only candidates whose relevance STRICTLY exceeds the threshold', async () => {
+  it('includes a candidate exactly at the threshold and none below it', async () => {
     const rows = await seedAndLoad(['a', 'b', 'c']);
-    const result = await buildReasonCallsForSubset(rows, { a: 0.5, b: 0.3, c: 0.31 }, 0.3);
+    const result = await buildReasonCallsForSubset(rows, { a: 0.5, b: 0.3, c: 0.29 }, 0.3);
     expect(result.calls.map((c) => c.id).sort()).toEqual(['reason:0', 'reason:1']);
   });
 
