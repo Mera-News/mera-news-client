@@ -91,7 +91,7 @@ export function destinationOf(statement: string): string | null {
   const hits = [...(statement ?? '').matchAll(re)].map((m) => {
     const words = m[1].trim().replace(/[.!?]+$/, '').split(/\s+/);
     // A month or holiday after the place is its time: "Lisbon May 2027", "Rome Christmas week".
-    const cut = words.findIndex((w, i) => i > 0 && TIME_NAME.test(w));
+    const cut = words.findIndex((_, i) => i > 0 && TIME_NAME.test(words.slice(i).join(' ')));
     return (cut > 0 ? words.slice(0, cut) : words).join(' ');
   });
   const place = hits.find((h) => /^\p{Lu}/u.test(h) && !TIME_NAME.test(h)) ?? hits[0];
@@ -205,8 +205,12 @@ export function readTripAnswer(
     if (!TIME_NAME.test(message.slice(m.index + m[0].length))) return null;
   }
   const first = message.trim().split(/[^\p{L}\p{N}]+/u)[0];
-  const named = words.some((w) => w !== first && w !== 'I' && /^\p{Lu}/u.test(w) && !TIME_NAME.test(w));
-  // A when answer naming a place ("Also Rome in May") is a new trip too.
-  if (named && (stage === 'when' || when)) return null;
+  const isName = (w: string): boolean => w !== first && w !== 'I' && /^\p{Lu}/u.test(w) && !TIME_NAME.test(w);
+  // A how answer naming a place and a time is a new trip; so is a when answer
+  // that names one before its time ("Also Rome in May"), but not one after it
+  // ("Next week, flying KLM", "Next month, Dad's birthday").
+  const whenAt = when ? message.indexOf(when) : -1;
+  const before = whenAt > 0 ? message.slice(0, whenAt).split(/[^\p{L}\p{N}]+/u).filter(Boolean) : [];
+  if (stage === 'how' ? when !== null && words.some(isName) : before.some(isName)) return null;
   return words.length <= 3 ? { when, mode } : null;
 }
