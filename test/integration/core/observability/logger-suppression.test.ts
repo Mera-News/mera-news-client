@@ -113,6 +113,7 @@ describe('classifySuppression, the transport class', () => {
 
   it.each([
     ['React Native fetch', new TypeError('Network request failed')],
+    ['React Native fetch, timed out', new TypeError('Network request timed out')],
     ['expo/fetch on iOS', new Error('fetch failed: The network connection was lost.')],
     ['expo/fetch in another language', new Error('fetch failed: \u8bf7\u6c42\u8d85\u65f6\u3002')],
     ['expo/fetch on Android', new Error('fetch failed: java.net.ConnectException: Failed to connect to inference.example/203.0.113.7:443')],

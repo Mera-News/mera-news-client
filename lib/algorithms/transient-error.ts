@@ -69,7 +69,7 @@ export function isTransportFailure(err: unknown): boolean {
   if (!(err instanceof Error) || httpStatusOf(err) !== null) return false;
   if ((err as { code?: unknown }).code === 'ERR_NOTIFICATIONS_NETWORK_ERROR') return true;
   // React Native's fetch, then Node's.
-  if (err instanceof TypeError && /^(network request failed|fetch failed)$/i.test(err.message)) return true;
+  if (err instanceof TypeError && /^(network request (failed|timed out)|fetch failed)$/i.test(err.message)) return true;
   // expo/fetch gives its error class no name and no code, only this prefix, in every language. A
   // text that ends in a status was built from an answer.
   if (err.message.startsWith('fetch failed: ')) return !/: [45]\d\d$/.test(err.message);
