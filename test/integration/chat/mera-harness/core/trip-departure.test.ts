@@ -372,6 +372,9 @@ describe('one fact per trip', () => {
       expect(readTripAnswer('when', reply)).toBeNull();
     }
     expect(readTripAnswer('when', 'Not sure yet')).toEqual({ when: null, mode: null });
+    for (const reply of ['Also Rome next week with Anna', 'And Paris in May with Sarah', 'Also Rome. In May', 'Next week. Also Paris', 'In May. And Paris in June']) {
+      expect(readTripAnswer('when', reply)).toBeNull();
+    }
     for (const reply of ['Next week with Mum and Dad', 'In May with my wife and Sarah', 'Not sure. Thanks', 'Unsure. Sorry', 'Next week. Back on Sunday']) {
       expect(readTripAnswer('when', reply)).not.toBeNull();
     }
