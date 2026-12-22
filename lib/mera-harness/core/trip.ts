@@ -18,7 +18,7 @@ const SPAN = '(?:week(?:end)?|month|year|spring|summer|autumn|fall|winter|monday
 const TRIP_WHEN = new RegExp(
   `\\b(?:(?:next|this|coming)\\s+${SPAN}|tomorrow|tonight`
     + `|(?:in|on|from|during|over|until)\\s+(?:early\\s+|mid\\s+|late\\s+)?(?:${MONTH}|${SPAN}|christmas|easter|\\d)`
-    + `|\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:to|-)\\s*\\d{1,2}(?:st|nd|rd|th)?)?\\s+${MONTH}|${MONTH})[^,;()]*`,
+    + `|\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:to|-)\\s*\\d{1,2}(?:st|nd|rd|th)?)?\\s+${MONTH}|${MONTH})(?:[^,;().!?]|[.!?](?!\s))*`,
   'i',
 );
 /** "back on 10 January": when the trip ends, never when it starts. */
@@ -212,12 +212,13 @@ export function readTripAnswer(
   // After the time, a name is a second trip when a joining word leads to it or a
   // time of its own follows it ("In May, and Paris in June", "Next week, also Paris").
   // Not places: who they go with, a sentence's first word ("Not sure. Thanks"), the way back.
-  const scan = message.replace(/\bwith\b[^,;.!?]*/gi, ' ').replace(RETURN_PHRASE, ' ')
-    .replace(/([.!?]\s+)(\p{Lu})/gu, (_, gap: string, c: string) => gap + c.toLowerCase());
-  const whenAt = when ? scan.indexOf(when) : -1;
-  const split = (t: string): string[] => t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const before = when === null ? split(scan) : whenAt > 0 ? split(scan.slice(0, whenAt)) : [];
-  const after = split(when === null || whenAt < 0 ? '' : scan.slice(whenAt));
+  // Each side of the time is cleaned on its own, so the time is found in the message as typed.
+  const scrub = (t: string): string[] => t.replace(/\bwith\b[^,;.!?]*/gi, ' ').replace(RETURN_PHRASE, ' ')
+    .replace(/(^|[.!?]\s+)(\p{Lu})/gu, (_, gap: string, c: string) => gap + c.toLowerCase())
+    .split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const whenAt = when ? message.indexOf(when) : -1;
+  const before = when === null ? scrub(message) : whenAt > 0 ? scrub(message.slice(0, whenAt)) : [];
+  const after = when === null || whenAt < 0 ? [] : scrub(message.slice(whenAt));
   const joined = after.some((w, i) => isName(w) && (after.slice(0, i).some((x) => /^(?:and|also|then|plus)$/i.test(x))
     || /^too$/i.test(after[i + 1] ?? '') || whenOf(after.slice(i + 1).join(' ')) !== null));
   if (stage === 'how' ? when !== null && words.some(isName) : before.some(isName) || joined) return null;
