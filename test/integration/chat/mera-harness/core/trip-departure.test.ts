@@ -340,6 +340,21 @@ describe('one fact per trip', () => {
     expect(h.entries).toEqual([expect.objectContaining({ statement: 'Flying from London to Lisbon, next week', replaces: 'l' })]);
   });
 
+  it('time words the reader cannot be asked about stay with the departure', () => {
+    expect(departureEntry(trip('Trip to Madrid at Easter'), [LONDON], null)?.statement).toBe('Travelling from London to Madrid, at Easter');
+    expect(departureEntry(trip('Trip to Berlin for two weeks'), [LONDON], null)?.statement).toBe('Travelling from London to Berlin, for two weeks');
+    expect(departureEntry(trip('Trip to Gothenburg for a book fair'), [LONDON], null)?.statement).toBe('Travelling from London to Gothenburg');
+    expect(departureEntry(trip('Trip in Christmas week to Vienna'), [LONDON], null)?.statement).toMatch(/^Travelling from London to Vienna, /);
+  });
+
+  it('a follow-up naming another place is not the answer', () => {
+    expect(readTripAnswer('how', 'Also driving to Paris')).toBeNull();
+    expect(readTripAnswer('how', 'Flying to Rome')).toBeNull();
+    expect(readTripAnswer('when', 'Also Rome in May')).toBeNull();
+    expect(readTripAnswer('when', 'next week I think')).not.toBeNull();
+    expect(readTripAnswer('when', 'in May')).toMatchObject({ when: 'in May' });
+  });
+
   it('a span of named days or holidays keeps its end', () => {
     expect(departureEntry(trip('Trip to Rome from Friday to Sunday'), [LONDON], null)?.statement).toBe('Travelling from London to Rome, from Friday to Sunday');
     expect(departureEntry(trip('Trip to Paris over Christmas to New Year'), [LONDON], null)?.statement).toBe('Travelling from London to Paris, over Christmas to New Year');

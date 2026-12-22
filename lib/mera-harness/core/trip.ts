@@ -89,8 +89,7 @@ export function destinationOf(statement: string): string | null {
   // The place stops at a time or route word, or at a number ("Madeira 24 Dec", "Lisbon 3-5 May").
   const re = /\b(?:to|in)\s+(.+?)(?=\s+(?:next|this|coming|in|on|for|from|during|over|until|tomorrow|tonight|by|with|to|at|early|late|mid|around|before|after|via|soon|later|between|starting|leaving)\b|\s+\d|[,;()]|\s*$)/gi;
   const hits = [...(statement ?? '').matchAll(re)].map((m) => m[1].trim().replace(/[.!?]+$/, ''));
-  const month = new RegExp(`^${MONTH}`, 'i');
-  const place = hits.find((h) => /^\p{Lu}/u.test(h) && !month.test(h)) ?? hits[0];
+  const place = hits.find((h) => /^\p{Lu}/u.test(h) && !TIME_NAME.test(h)) ?? hits[0];
   return place ? place : null;
 }
 
@@ -129,7 +128,8 @@ export function departureEntry(
   const to = destinationOf(statement);
   const at = new RegExp(`(?<![\\p{L}\\p{N}])${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu');
   if ((to && to.toLowerCase() === from.toLowerCase()) || at.test(statement)) return null;
-  const when = whenOf(statement);
+  // Time words whenOf cannot read ("at Easter", "for two weeks") stay as the trip wrote them.
+  const when = whenOf(statement) ?? tailAfter(statement, to);
   // A saved trip to the same place, else the trip's own replace (a rewording of a fact on file).
   const replaces = (to ? tripOnFile(to, facts) : null) ?? (typeof trip.replaces === 'string' ? trip.replaces : null);
   return {
@@ -158,6 +158,18 @@ export function tripOnFile(destination: string, facts: readonly AgentPersonaFact
   return hit?.id ?? null;
 }
 
+/** What the trip says after its place: "Trip to Madrid at Easter" gives "at Easter". */
+function tailAfter(statement: string, place: string | null): string | null {
+  if (!place) return null;
+  const at = statement.indexOf(place);
+  const tail = at < 0 ? '' : statement.slice(at + place.length).replace(RETURN_PHRASE, ' ')
+    .replace(/\s{2,}/g, ' ').replace(/^[\s,;]+|[.!?,;\s]+$/g, '');
+  // Only time words: "with friends" or "for a book fair" is not when.
+  const timely = /\d|\b(?:days?|weeks?|weekend|months?|years?|holidays?|break)\b/i.test(tail)
+    || tail.split(/\s+/).some((w) => TIME_NAME.test(w));
+  return tail && timely ? tail : null;
+}
+
 /** The trip with the reader's answer to "when" added, in their words. */
 export function withWhen(trip: Record<string, unknown>, when: string | null): Record<string, unknown> {
   return when ? { ...trip, statement: `${String(trip.statement).replace(/[.\s]+$/, '')}, ${when}` } : trip;
@@ -183,7 +195,13 @@ export function readTripAnswer(
   const words = rest.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   // A how answer that names a place and a time ("Also Rome in May by train") is a
   // new trip, not this one's answer; "Flying KLM" or "Train, leaving Friday" answer.
+  // "Also driving to Paris" or "Flying to Rome" names a new trip, whatever the stage.
+  for (const m of message.matchAll(/\b(?:to|in)\s+(?=\p{Lu})/giu)) {
+    if (!TIME_NAME.test(message.slice(m.index + m[0].length))) return null;
+  }
   const first = message.trim().split(/[^\p{L}\p{N}]+/u)[0];
-  if (stage === 'how' && when && words.some((w) => w !== first && /^\p{Lu}/u.test(w))) return null;
+  const named = words.some((w) => w !== first && w !== 'I' && /^\p{Lu}/u.test(w) && !TIME_NAME.test(w));
+  // A when answer naming a place ("Also Rome in May") is a new trip too.
+  if (named && (stage === 'when' || when)) return null;
   return words.length <= 3 ? { when, mode } : null;
 }
