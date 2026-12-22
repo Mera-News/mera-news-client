@@ -15,7 +15,7 @@ import type { AgentDeps, AgentModelResult } from '@/lib/mera-harness/core/types'
 import { ensureForcedOfferClosingArms } from '@/lib/mera-harness/eval/forced-offer-closing';
 
 // CLOSING_LINE_NOTE is not exported; its tail is matched, and proven to be in core.ts below.
-const CLOSING_NOTE_MARK = 'Write ONE short sentence to the user about what you offered';
+const CLOSING_NOTE_MARK = 'Write ONE short, plain sentence back to the user';
 
 const mr = (over: Partial<AgentModelResult> = {}): AgentModelResult => ({
   content: '', toolCalls: [], finishReason: 'stop', truncated: false, usage: null,
