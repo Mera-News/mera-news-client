@@ -521,6 +521,19 @@ describe('enqueueCandidates: MIN_DISPATCH floor / MAX_BATCH_ARTICLES ceiling', (
     expect(queued).toEqual(['ok']);
   });
 
+  it('enqueueOrphanedReasons requests nothing for a waiting Low row', async () => {
+    gateway({}, { pendingPolls: 99 });
+    await seedArticles(['low', 'med', 'high']);
+    await saveScoringResult('low', { relevance: 0.4, reason: '', reasonSkipped: false });
+    await saveScoringResult('med', { relevance: 0.6, reason: '', reasonSkipped: false });
+    await saveScoringResult('high', { relevance: 0.8, reason: '', reasonSkipped: false });
+
+    await drive(pipeline.enqueueOrphanedReasons());
+
+    expect((await batches()).flatMap((b) => b.candidateIds).sort()).toEqual(['high', 'med']);
+    expect((await rows()).low.status).toBe('reason_pending');
+  });
+
   it('enqueueOrphanedReasons is ungated by the dispatch floor', async () => {
     gateway({}, { pendingPolls: 99 });
     await seedArticles(['o0']);

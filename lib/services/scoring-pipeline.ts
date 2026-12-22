@@ -1015,6 +1015,10 @@ export async function enqueueOrphanedReasons(): Promise<void> {
           new Set(qualified.filter(isScorableCandidate).map((c) => c.id)),
         );
   if (plan.filled > 0) await refreshUi();
+  // Stored scores are bucketed: asking for every waiting Low row would spend the daily reading limit.
+  const { mediumPriorityCutoff } = DEFAULT_HARNESS_CONFIG.articlePipeline;
+  const low = new Set(qualified.filter((c) => (c.relevance ?? 0) < mediumPriorityCutoff).map((c) => c.id));
+  plan.repIds = plan.repIds.filter((id) => !low.has(id));
   if (plan.repIds.length === 0) {
     if (snap) {
       await drain('foreground');
