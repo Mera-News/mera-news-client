@@ -211,10 +211,13 @@ export function readTripAnswer(
   // ("Next week, flying KLM", "Next month, Dad's birthday").
   // After the time, a name is a second trip when a joining word leads to it or a
   // time of its own follows it ("In May, and Paris in June", "Next week, also Paris").
-  const whenAt = when ? message.indexOf(when) : -1;
+  // Not places: who they go with, a sentence's first word ("Not sure. Thanks"), the way back.
+  const scan = message.replace(/\bwith\b[^,;.!?]*/gi, ' ').replace(RETURN_PHRASE, ' ')
+    .replace(/([.!?]\s+)(\p{Lu})/gu, (_, gap: string, c: string) => gap + c.toLowerCase());
+  const whenAt = when ? scan.indexOf(when) : -1;
   const split = (t: string): string[] => t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const before = when === null ? split(message) : whenAt > 0 ? split(message.slice(0, whenAt)) : [];
-  const after = split(when === null ? '' : message.slice(whenAt));
+  const before = when === null ? split(scan) : whenAt > 0 ? split(scan.slice(0, whenAt)) : [];
+  const after = split(when === null || whenAt < 0 ? '' : scan.slice(whenAt));
   const joined = after.some((w, i) => isName(w) && (after.slice(0, i).some((x) => /^(?:and|also|then|plus)$/i.test(x))
     || /^too$/i.test(after[i + 1] ?? '') || whenOf(after.slice(i + 1).join(' ')) !== null));
   if (stage === 'how' ? when !== null && words.some(isName) : before.some(isName) || joined) return null;
