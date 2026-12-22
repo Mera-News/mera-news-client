@@ -28,7 +28,7 @@ interface CaptureExceptionOptions {
 
 // THE SUPPRESSION RULES, APPLIED ONCE.
 //
-// Five classes of exception never become a Sentry issue, and the rule lives
+// These classes of exception never become a Sentry issue, and the rule lives
 // HERE rather than at the catch sites. Each of them was a per-site opt-in once,
 // and in every case the rule was correct and its COVERAGE was the bug: a
 // predicate applied by hand at three or four places leaves every other catch in
@@ -40,7 +40,8 @@ interface CaptureExceptionOptions {
 //
 //   cancelled   A screen unmount, a superseded refresh, a scheduler task torn
 //               down mid-flight. Dropped outright — nobody can act on it and it
-//               is not evidence of anything (MERA-APP-6W).
+//               is not evidence of anything (MERA-APP-6W). A read that an account
+//               switch's database reset aborted is one too.
 //
 //   auth        A 401. One dead session makes every query in the app fail the
 //               same way, so capturing each buys hundreds of duplicates for one
@@ -73,6 +74,21 @@ interface CaptureExceptionOptions {
 //               be perfectly healthy, and feeding the auth breaker here would
 //               trip it and pause feed-sync over a missing local key.
 //
+//   transport   A request that got no answer on a device that reports a link
+//               (isTransportFailure: by type, code or fetch's own marking, never
+//               by a word in the message). One of these cannot tell a bad network
+//               from a dead server, so it starts checkMeraHosts(), whose
+//               `mera-unreachable` event is the signal for an outage.
+//
+//   already-reported
+//               Reported once this launch, then a breadcrumb: our own 30s request
+//               timeout in the foreground (every query timing out while the hosts
+//               answer is an outage the host check cannot see), and a 402
+//               `plan-required`, which the gateway should no longer send.
+//
+// An error that carries an HTTP status is an ANSWER: apart from the 401 above and
+// a repeated 402 `plan-required`, it always reports.
+//
 // WHAT THIS DOES NOT COVER. beforeSend (lib/sentry-init.ts) is not the choke
 // point and must not become one: it cannot read a store (that file is the app's
 // first import and the module cycle is why it is shaped the way it is), and it
@@ -92,9 +108,28 @@ export type SuppressionClass =
   | 'cancelled'
   | 'offline'
   | 'backgrounded-timeout'
-  | 'no-credential';
+  | 'no-credential'
+  | 'transport'
+  | 'already-reported';
+
+const reportedThisLaunch = new Set<string>();
+
+/** Null the first time a launch sees `key`, so that one reports. */
+function oncePerLaunch(key: string): SuppressionClass | null {
+  if (reportedThisLaunch.has(key)) return 'already-reported';
+  reportedThisLaunch.add(key);
+  return null;
+}
+
+/** Test-only: a new launch. */
+export function _resetOncePerLaunchForTests(): void {
+  reportedThisLaunch.clear();
+}
 
 /**
+ * Call it once per error, on the way to a report: it counts the once-per-launch
+ * classes and starts the host check for `transport`.
+ *
  * Exported so the ONE reporting path that cannot go through captureException
  * still gets the same answer. lib/scheduler/scheduler-runner.ts calls Sentry
  * directly inside a withScope (to attach its `scheduler.*` tags) and used to
@@ -119,6 +154,8 @@ export function classifySuppression(
   } catch {
     // Predicate unavailable (test harness, partial module graph) — report it.
   }
+  // WatermelonDB's own text; it gives the error no type.
+  if (error?.message?.endsWith('has been aborted because the database was reset')) return 'cancelled';
   // A hand-built `new Error(\`... failed ${res.status}\`)` carries its status in
   // the TEXT, where no predicate can reach it — that shape is what kept
   // e2ee-service and submitInferenceJob reporting dead sessions after the rule
@@ -130,6 +167,16 @@ export function classifySuppression(
   // (fact-check-record-service's 'pending'/'done'), which must never be read as
   // an auth failure and silently swallowed.
   if (options.tags?.status === '401' || options.extra?.status === 401) return 'auth';
+
+  try {
+    const { httpStatusOf } =
+      require('./algorithms/transient-error') as typeof import('./algorithms/transient-error');
+    const status = httpStatusOf(error);
+    if (status === 402 && error.message.includes('plan-required')) return oncePerLaunch('plan-required');
+    if (status !== null) return null;
+  } catch {
+    // Predicate unavailable — report it.
+  }
 
   try {
     const { isTransientNetworkError } =
@@ -170,18 +217,32 @@ export function classifySuppression(
     // handled above). A synchronous property read of AppState.currentState,
     // deliberately — no listener, no subscription, nothing at import time, in a
     // module that sits under almost every other module in the app.
-    if (isRequestTimeoutError(error) && AppState.currentState !== 'active') {
-      return 'backgrounded-timeout';
+    if (isRequestTimeoutError(error)) {
+      return AppState.currentState !== 'active' ? 'backgrounded-timeout' : oncePerLaunch('request-timeout');
     }
   } catch {
     // Predicate unavailable — report it.
   }
 
+  try {
+    const { isTransportFailure } =
+      require('./algorithms/transient-error') as typeof import('./algorithms/transient-error');
+    if (isTransportFailure(error)) {
+      // iOS holds a backgrounded app's sockets, so a check there would accuse healthy hosts.
+      if (AppState.currentState === 'active') {
+        void (require('./stores/network-store') as typeof import('./stores/network-store')).checkMeraHosts();
+      }
+      return 'transport';
+    }
+  } catch {
+    // Predicate or store unavailable — report it.
+  }
+
   return null;
 }
 
-// A transport failure on a device that reports a link still reports, but as a warning:
-// the offline class above drops it only when the device has confirmed it has no link.
+// What the classes above let through may still be the network (its text says so, its type does
+// not): it reports as a warning.
 function isTransientSafely(error: Error): boolean {
   try {
     const { isTransientNetworkError } =
@@ -212,6 +273,8 @@ const SUPPRESSION_BREADCRUMB: Record<SuppressionClass, string> = {
   offline: 'Suppressed network error — device is offline',
   'backgrounded-timeout': 'Suppressed request timeout — app was not in foreground',
   'no-credential': 'Suppressed missing-credential error — device has no keypair yet',
+  transport: 'Suppressed network error — no answer, checking the hosts',
+  'already-reported': 'Suppressed repeat — already reported this launch',
 };
 
 const NON_ERROR_MESSAGE_CAP = 500;

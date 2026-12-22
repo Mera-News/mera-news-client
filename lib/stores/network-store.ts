@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import logger from '@/lib/logger';
-import { AUTH_ENDPOINT } from '@/lib/config/endpoints';
+import { AUTH_ENDPOINT, GRAPHQL_SERVER_ENDPOINT, INFERENCE_ENDPOINT } from '@/lib/config/endpoints';
 
 // NetInfo requires a native module that may not be available (e.g. Expo Go).
 let NetInfo: typeof import('@/lib/platform/netinfo').default | null = null;
@@ -313,10 +313,17 @@ export async function probeInternetReachable(
     // No link at all — already a certain answer, not worth a round trip.
     if (!useNetworkStore.getState().isConnected) return false;
 
+    const reachable = await neutralHostAnswers(timeoutMs);
+    useNetworkStore.getState().setInternetReachable(reachable);
+    return reachable;
+}
+
+/** The race itself, without touching the store. */
+async function neutralHostAnswers(timeoutMs: number): Promise<boolean> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        const reachable = await new Promise<boolean>((resolve) => {
+        return await new Promise<boolean>((resolve) => {
             let remaining = NEUTRAL_PROBE_HOSTS.length;
             let settled = false;
             for (const host of NEUTRAL_PROBE_HOSTS) {
@@ -335,17 +342,84 @@ export async function probeInternetReachable(
                 });
             }
         });
-        useNetworkStore.getState().setInternetReachable(reachable);
-        return reachable;
     } finally {
         clearTimeout(timer);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Which Mera host is down (reporting only)
+// ---------------------------------------------------------------------------
+
+/** One cheap public route per host. Any HTTP answer counts, a 4xx or 5xx included. */
+const MERA_HOSTS = {
+    graphql: `${GRAPHQL_SERVER_ENDPOINT}/graphql?query=%7B__typename%7D`,
+    inference: `${INFERENCE_ENDPOINT}/v1/routing`,
+    auth: `${AUTH_ENDPOINT}${PROBE_PATH}`,
+};
+type MeraHost = keyof typeof MERA_HOSTS;
+
+/** A burst of failed requests is one question. */
+const HOST_CHECK_INTERVAL_MS = 60_000;
+
+const reportedHosts = new Set<MeraHost>();
+let hostCheck: Promise<void> | null = null;
+let hostCheckedAt = 0;
+
+async function answers(url: string): Promise<boolean> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+    try {
+        await fetch(url, { method: 'GET', signal: controller.signal });
+        return true;
+    } catch {
+        return false;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function reportSilentHosts(): Promise<void> {
+    const silent = async (hosts: MeraHost[]): Promise<MeraHost[]> => {
+        const up = await Promise.all(hosts.map((host) => answers(MERA_HOSTS[host])));
+        return hosts.filter((_, i) => !up[i]);
+    };
+    const suspects = await silent((Object.keys(MERA_HOSTS) as MeraHost[]).filter((h) => !reportedHosts.has(h)));
+    if (suspects.length === 0 || !(await neutralHostAnswers(INTERNET_PROBE_TIMEOUT_MS))) return;
+    // Asked again now the internet has answered: a link that dropped for a moment is not an outage.
+    for (const host of await silent(suspects)) {
+        reportedHosts.add(host);
+        logger.captureMessage('mera-unreachable', {
+            level: 'error',
+            tags: { host },
+            fingerprint: ['mera-unreachable', host],
+        });
+    }
+}
+
+/**
+ * Sends `mera-unreachable` for each Mera host that gives no answer while the open internet does,
+ * once per host per launch. `logger` starts it for every request it suppresses as `transport`.
+ * It only reports: the banner's flags and the failure count above stay as they are.
+ */
+export function checkMeraHosts(): Promise<void> {
+    if (hostCheck) return hostCheck;
+    const now = Date.now();
+    if (now - hostCheckedAt < HOST_CHECK_INTERVAL_MS) return Promise.resolve();
+    hostCheckedAt = now;
+    hostCheck = reportSilentHosts().catch(() => {}).finally(() => {
+        hostCheck = null;
+    });
+    return hostCheck;
 }
 
 /** Test-only: reset module-level reachability/slow bookkeeping. */
 export function _resetNetworkTrackingForTests(): void {
     consecutiveTransportFailures = 0;
     slowInFlight = 0;
+    reportedHosts.clear();
+    hostCheck = null;
+    hostCheckedAt = 0;
 }
 
 // Unsubscribe handle for cleanup

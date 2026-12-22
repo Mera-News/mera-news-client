@@ -185,7 +185,8 @@ export function isCancellationError(error: unknown): boolean {
 }
 
 /**
- * expo/fetch's native cancel: a plain Error, not an AbortError. Kept apart from
+ * expo/fetch's native cancel: a plain Error, not an AbortError, and without the "fetch failed"
+ * prefix when it cuts a body read. Kept apart from
  * isCancellationError, whose name-only check the scoring pipeline's deadline logic reads.
  * shortcut: English iOS texts only (iOS localizes them, no code exposed); a new wording
  * needs adding here.
@@ -194,6 +195,6 @@ export function isNativeFetchCancel(error: unknown): boolean {
   const message = (error as { message?: unknown } | undefined)?.message;
   return (
     typeof message === 'string' &&
-    /^fetch failed: (fetch request has been )?cancell?ed\.?$/i.test(message)
+    /^(fetch failed: (fetch request has been )?|fetch request has been )cancell?ed\.?$/i.test(message)
   );
 }

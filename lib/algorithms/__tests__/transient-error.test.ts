@@ -33,6 +33,9 @@ describe('isTransientNetworkError', () => {
   // MERA-APP-9F/9D/9K/97, 9N, 9Q, 9Z: the transport and expo-updates wordings seen in production.
   it.each([
     'fetch failed: The network connection was lost.',
+    'Unknown error: Could not connect to the server.',
+    'Unknown error: An SSL error has occurred and a secure connection to the server cannot be made.',
+    'java.net.ConnectException: Failed to connect to exp.host/203.0.113.7:443',
     'fetch failed: Fetch request has been canceled',
     'fetch failed: The Internet connection appears to be offline.',
     'fetch failed: A server with the specified hostname could not be found.',
