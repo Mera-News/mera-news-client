@@ -125,11 +125,13 @@ describe('Stop with a call half-parsed', () => {
     expect(busy()).toBe(false);
   });
 
-  it('persona loop: the half call on the route leg is never run, so no skill loads and no second leg is sent', async () => {
-    server.use(...mockGateway(stallFirst(HALF_CALL('load_skill', 'id'))));
+  it('persona loop: the call in a route leg still being written is never run, so no skill loads and no second leg is sent', async () => {
+    server.use(...mockGateway((c) => (c.index === 0
+      ? { chunks: [toolCall('load_skill', { id: 'facts/interest' })], headerDelayMs: 600_000 }
+      : 'never asked for')));
     const { engine } = await attachCloud(personaAgentFor());
     engine.send('I follow Formula 1 racing');
-    await streamOpen();
+    await advanceUntil(() => chatCalls().length === 1);
 
     stopChatTurn();
     await idleAfterStop();
@@ -245,10 +247,5 @@ describe('Stop between the forced leg and its re-ask', () => {
 });
 
 // --- drivers -------------------------------------------------------------------------------
-
-/** Leg 0 (the route leg) is the stalled reply; later legs answer by default. */
-function stallFirst(head: string) {
-  return (call: GatewayCall) => (call.route === 'chat' && call.index === 0 ? stalledOn(head) : defaultResponder(call));
-}
 
 const personaAgentFor = () => new PersonaUpdateAgent(FIXTURE_ACCOUNT.userId, 'CONFIG');

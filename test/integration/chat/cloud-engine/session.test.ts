@@ -72,7 +72,7 @@ describe('attach', () => {
 });
 
 describe('a persona turn', () => {
-  it('streams only the route leg, holds the restart for exactly the turn, and leaves one answer bubble', async () => {
+  it('streams no leg, holds the restart for exactly the turn, and leaves one answer bubble', async () => {
     const { engine } = await attachCloud();
     const watch = sampleSession();
 
@@ -85,11 +85,12 @@ describe('a persona turn', () => {
     await turnDone();
     watch.stop();
 
-    // The persona loop is reached (route leg carries the skill index) and only leg 0 streams.
+    // The persona loop is reached (route leg carries the skill index). Nobody sees a leg's text
+    // arrive, so each reply is one envelope: a streamed one costs a key exchange per token.
     const calls = gatewayCalls('chat');
     expect(isRouteLeg(calls[0])).toBe(true);
     expect(calls.length).toBeGreaterThanOrEqual(2);
-    expect(calls.map((c) => c.stream)).toEqual([true, ...calls.slice(1).map(() => false)]);
+    expect(calls.map((c) => c.stream)).toEqual(calls.map(() => false));
 
     // Two rows for the turn; nothing is written into either while it runs, one holds the answer at the end.
     const ack = cloud().messages.find((m) => m.id.endsWith('-ack'));

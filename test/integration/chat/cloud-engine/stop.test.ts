@@ -34,19 +34,19 @@ const LONG_OPENING = 'The AI Act sorts systems by risk and sets a duty for each 
 const answerOf = () => cloud().messages.find((m) => m.role === 'assistant' && !m.id.endsWith('-ack'));
 
 describe('stop on the persona loop', () => {
-  it('mid-stream: nothing of the cut leg shows, the turn reads as stopped, busy clears, the call is cut and no further leg is sent', async () => {
+  it('while the route leg is answered: nothing of the cut leg shows, the turn reads as stopped, busy clears, the call is cut and no further leg is sent', async () => {
     server.use(
       ...mockGateway(
         firstCallThen({
           chunks: ['One moment ', 'while I look ', toolCall('load_skill', { id: 'conversation/question' })],
-          // Two chunks arrive, then the stream goes silent until the client gives up (the Stop).
-          stallAfter: 2,
+          // One envelope, still being written when the reader presses Stop.
+          headerDelayMs: 20_000,
         }),
       ),
     );
     const { engine } = await attachCloud();
     engine.send('What is new today?');
-    await midStream();
+    await until(() => gatewayCalls('chat').length === 1, 10_000, 'the route leg is sent');
     // The route leg's text is never shown while the turn runs.
     expect(ackOf()?.content).toBe('');
 

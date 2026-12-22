@@ -283,8 +283,8 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
           thinking: useChatModeStore.getState().thinking,
           deps: withCombinedFactMemory(makeAgentDeps(
             userMessage,
-            // The route leg's text is not shown while the turn runs.
-            () => {},
+            // The route leg's text is not shown while the turn runs, so it is not streamed.
+            undefined,
             (signal) => phaseSinkRef.current?.(signal),
             stopRef.current.signal,
             cardTools(),
@@ -858,7 +858,7 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
     if (!agentStateRef.current && runsOnHarness(agentRef.current.id)) agentStateRef.current = createAgentState(persona);
     cloud().setMessages((prev) => [...prev, { id: assistantId, role: 'assistant', content: '' }]);
     cloud().setAgentTerminal(null);
-    const deps = makeAgentDeps('', () => {}, (signal) => phaseSinkRef.current?.(signal), stopRef.current.signal);
+    const deps = makeAgentDeps('', undefined, (signal) => phaseSinkRef.current?.(signal), stopRef.current.signal);
     const out = await runFactRemovedTurn({
       statements,
       languageName: persona.languageName,
@@ -1133,7 +1133,7 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
       state.followedInChat = followedInChatLabels(cloud().messages);
       // CAPTURE the staged card; this is not a turn, so nothing reaches the store.
       let staged: ProposalAction[] = [];
-      const deps = makeAgentDeps('', () => {}, undefined, ctl.signal, {
+      const deps = makeAgentDeps('', undefined, undefined, ctl.signal, {
         ...cardTools(),
         onSideEffects: (se) => {
           staged = se?.proposal?.actions ?? staged;

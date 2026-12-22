@@ -599,7 +599,8 @@ async function callModelOnce(
 
 export function makeAgentDeps(
   userMessage: string,
-  onDelta: (d: { content?: string; reasoning?: string; restart?: true }) => void,
+  /** Leave out when nobody watches the text arrive: the marked leg is then one envelope too. */
+  onDelta: ((d: { content?: string; reasoning?: string; restart?: true }) => void) | undefined,
   onPhase?: (signal: PhaseSignal) => void,
   /** The Stop button. Once aborted, no further model call or tool runs: the
    *  loop sees a resolved `error` and ends the turn with no new legs. */
