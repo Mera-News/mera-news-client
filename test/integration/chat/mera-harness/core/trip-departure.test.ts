@@ -361,6 +361,12 @@ describe('one fact per trip', () => {
     expect(readTripAnswer('when', 'Next Friday to see my mum')).not.toBeNull();
   });
 
+  it('a when answer with a name after its time still answers', () => {
+    expect(readTripAnswer('when', 'Next week, flying KLM')).toMatchObject({ mode: 'flight' });
+    expect(readTripAnswer('when', "Next month, Dad's birthday")).not.toBeNull();
+    expect(departureEntry(trip('Trip to Lisbon New Year'), [LONDON], null)?.statement).toBe('Travelling from London to Lisbon, New Year');
+  });
+
   it('a month or holiday right after the place is not the place', () => {
     expect(departureEntry(trip('Trip to Lisbon May 2027'), [LONDON], null)?.statement).toBe('Travelling from London to Lisbon, May 2027');
     const saved = { id: 'r', statement: 'Trip to Rome', attribute: TRIP_KEY };
