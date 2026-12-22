@@ -42,7 +42,7 @@ import {
 
 installChatHooks();
 
-const REDPILL_MODEL = PROFILES['redpill/qwen3.8-27b'].model;
+const REDPILL_MODEL = PROFILES['redpill/gemma-4-31b'].model;
 // The two NEAR models. The chat lanes rank RedPill between them, and the mock's RedPill key fetch
 // fails, so a chat failover from the head reaches NEAR Qwen3.8 next.
 const QWEN36 = PROFILES['near/qwen3.6-35b-a3b'].model;
@@ -335,11 +335,11 @@ describe('the routing table', () => {
   });
 
   it('a reply naming a new version refetches the table, and its order wins', async () => {
-    server.use(http.get('*/v1/routing', () => HttpResponse.json(table(7, ['near/qwen3.6-35b-a3b', 'redpill/qwen3.8-27b']))));
+    server.use(http.get('*/v1/routing', () => HttpResponse.json(table(7, ['near/qwen3.6-35b-a3b', 'redpill/gemma-4-31b']))));
     noteRoutingVersion('7');
     await refreshRouting();
     expect(routingVersion()).toBe(7);
-    expect(routeLane('chat-tools').map((p) => p.id)).toEqual(['near/qwen3.6-35b-a3b', 'redpill/qwen3.8-27b']);
+    expect(routeLane('chat-tools').map((p) => p.id)).toEqual(['near/qwen3.6-35b-a3b', 'redpill/gemma-4-31b']);
     expect(routingSnapshot().lanes['chat-tools']).toEqual({
       state: 'degraded',
       active: { id: 'near/qwen3.6-35b-a3b', provider: 'near' },
@@ -348,7 +348,7 @@ describe('the routing table', () => {
 
   it('a fast-fail 503 carries the table, which the app takes at once', async () => {
     server.use(...mockGateway((c) => (c.model === QWEN36
-      ? { status: 503, body: { ...DOWN.body, routing: table(9, ['near/qwen3.6-35b-a3b', 'redpill/qwen3.8-27b']) } }
+      ? { status: 503, body: { ...DOWN.body, routing: table(9, ['near/qwen3.6-35b-a3b', 'redpill/gemma-4-31b']) } }
       : 'ok')));
     expect(textOf(await chat())).toBe('ok');
     expect(routingVersion()).toBe(9);
@@ -359,7 +359,7 @@ describe('the routing table', () => {
     await refreshRouting();
     expect(routingVersion()).toBe(0);
     expect(routeLane('scoring').map((p) => p.id)).toEqual([
-      'near/qwen3.6-35b-a3b', 'near/qwen3.8-27b', 'redpill/qwen3.8-27b', 'redpill/gemma-4-31b',
+      'near/qwen3.6-35b-a3b', 'near/qwen3.8-27b', 'redpill/gemma-4-31b',
     ]);
   });
 
@@ -401,7 +401,7 @@ describe('mode and call shape', () => {
     expect(routeLane('scoring')).toEqual([]);
     expect(routingSnapshot().lanes.scoring.active).toBeNull();
     useMeraProtocolStore.setState({ chatInCloud: true });
-    expect(routeLane('chat-single').length).toBe(4);
+    expect(routeLane('chat-single').length).toBe(3);
     expect(routeLane('topics')).toEqual([]);
   });
 
