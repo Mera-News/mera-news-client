@@ -88,7 +88,12 @@ export function isDepartureStatement(statement: string): boolean {
 export function destinationOf(statement: string): string | null {
   // The place stops at a time or route word, or at a number ("Madeira 24 Dec", "Lisbon 3-5 May").
   const re = /\b(?:to|in)\s+(.+?)(?=\s+(?:next|this|coming|in|on|for|from|during|over|until|tomorrow|tonight|by|with|to|at|early|late|mid|around|before|after|via|soon|later|between|starting|leaving)\b|\s+\d|[,;()]|\s*$)/gi;
-  const hits = [...(statement ?? '').matchAll(re)].map((m) => m[1].trim().replace(/[.!?]+$/, ''));
+  const hits = [...(statement ?? '').matchAll(re)].map((m) => {
+    const words = m[1].trim().replace(/[.!?]+$/, '').split(/\s+/);
+    // A month or holiday after the place is its time: "Lisbon May 2027", "Rome Christmas week".
+    const cut = words.findIndex((w, i) => i > 0 && TIME_NAME.test(w));
+    return (cut > 0 ? words.slice(0, cut) : words).join(' ');
+  });
   const place = hits.find((h) => /^\p{Lu}/u.test(h) && !TIME_NAME.test(h)) ?? hits[0];
   return place ? place : null;
 }
@@ -196,7 +201,7 @@ export function readTripAnswer(
   // A how answer that names a place and a time ("Also Rome in May by train") is a
   // new trip, not this one's answer; "Flying KLM" or "Train, leaving Friday" answer.
   // "Also driving to Paris" or "Flying to Rome" names a new trip, whatever the stage.
-  for (const m of message.matchAll(/\b(?:to|in)\s+(?=\p{Lu})/giu)) {
+  for (const m of message.matchAll(/\b(?:[Tt]o|[Ii]n)\s+(?=\p{Lu})/gu)) {
     if (!TIME_NAME.test(message.slice(m.index + m[0].length))) return null;
   }
   const first = message.trim().split(/[^\p{L}\p{N}]+/u)[0];

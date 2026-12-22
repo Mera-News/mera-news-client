@@ -355,6 +355,24 @@ describe('one fact per trip', () => {
     expect(readTripAnswer('when', 'in May')).toMatchObject({ when: 'in May' });
   });
 
+  it('a reply with a lowercase word after to or in still answers', () => {
+    expect(readTripAnswer('how', 'Flying in economy')).toMatchObject({ mode: 'flight' });
+    expect(readTripAnswer('how', 'By train to save money')).toMatchObject({ mode: 'train' });
+    expect(readTripAnswer('when', 'Next Friday to see my mum')).not.toBeNull();
+  });
+
+  it('a month or holiday right after the place is not the place', () => {
+    expect(departureEntry(trip('Trip to Lisbon May 2027'), [LONDON], null)?.statement).toBe('Travelling from London to Lisbon, May 2027');
+    const saved = { id: 'r', statement: 'Trip to Rome', attribute: TRIP_KEY };
+    expect(departureEntry(trip('Trip to Rome Christmas week'), [LONDON, saved], null)).toHaveProperty('replaces', 'r');
+  });
+
+  it('the model\'s own undated departure takes the trip\'s time words', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn('Flying to Lisbon next week', interestTurn([trip('Trip to Lisbon next week'), trip('Flying from London to Lisbon')]));
+    expect(h.saved.flat()).toEqual(['Flying from London to Lisbon, next week']);
+  });
+
   it('a span of named days or holidays keeps its end', () => {
     expect(departureEntry(trip('Trip to Rome from Friday to Sunday'), [LONDON], null)?.statement).toBe('Travelling from London to Rome, from Friday to Sunday');
     expect(departureEntry(trip('Trip to Paris over Christmas to New Year'), [LONDON], null)?.statement).toBe('Travelling from London to Paris, over Christmas to New Year');
