@@ -119,20 +119,24 @@ export async function appendMessage(
   // honest outcome is the id rather than a throw. Checked rather than caught:
   // swallowing the constraint error would also swallow a genuine write failure
   // that happened to look like one.
-  // `find` rather than a query: a missing row is the documented throw in
-  // WatermelonDB, and the collection's own cache answers it without a round
-  // trip when the row is already loaded.
-  if (explicitId) {
-    try {
-      const existing = await messagesCol.find(explicitId);
-      return existing.id;
-    } catch {
-      // Not there. Fall through and create it.
-    }
-  }
-
+  // Both checks run INSIDE the write, so nothing lands between them and the insert.
+  // A conversation that is gone went with a database reset: its late reply must
+  // not be written into the next account's database. Refused quietly.
   let createdId = '';
   await database.write(async () => {
+    if (explicitId) {
+      // `find` rather than a query: the collection's own cache answers it
+      // without a round trip when the row is already loaded.
+      const existing = await messagesCol.find(explicitId).catch(() => null);
+      if (existing) {
+        createdId = existing.id;
+        return;
+      }
+    }
+    // A count rather than `find`, so a real read failure throws and is not
+    // mistaken for a missing conversation.
+    const conversations = await conversationsCol.query(Q.where('id', conversationId)).fetchCount();
+    if (conversations === 0) return;
     const record = await messagesCol.create((m) => {
       if (explicitId) {
         // Sanctioned WMDB way to set a custom primary key on create.

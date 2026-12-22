@@ -77,6 +77,9 @@ export const clearAllStores = async () => {
     require('../sync/marks').defaultMarkBatch.takeBatch();
     require('../feed-ordering/note-hold').clearNoteHolds();
 
+    // Before the wipe: a reply finishing after it would be written into the new database.
+    resetChatSession();
+
     // Wipe all WatermelonDB data (drops and recreates all tables)
     await database.write(async () => {
         await database.unsafeResetDatabase();
@@ -94,7 +97,8 @@ export const clearAllStores = async () => {
     useTopicSyncStore.getState().reset();
     useCloudChatStore.getState().reset();
     // The on-device chat thread lives in the session service's memory, not a
-    // store: drop it, or the next account reads the previous one's turns.
+    // store: drop it, or the next account reads the previous one's turns. A second
+    // call: only with the floating chat reset does it forget the removed facts.
     resetChatSession();
     useFeedOrderStore.getState().reset();
     useRelatedSortStore.getState().reset();

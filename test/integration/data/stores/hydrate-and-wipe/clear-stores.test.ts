@@ -10,6 +10,9 @@ import {
   useUserStore,
 } from '@/lib/stores';
 import { addFact } from '@/lib/database/services/fact-service';
+import { appendMessage, createConversation } from '@/lib/database/services/conversation-service';
+import { attachChatSession, canRequestMoreOptions } from '@/lib/chat-session/chat-session';
+import { PersonaUpdateAgent } from '@/lib/llm/agents/PersonaUpdateAgent';
 import { persistUserPersona } from '@/lib/database/services/user-persona-service';
 import { recordPublicationVisit } from '@/lib/database/services/publication-visit-service';
 import { trackStory } from '@/lib/database/services/tracked-story-service';
@@ -91,6 +94,39 @@ describe('clearAllStores: database', () => {
 
     for (const table of USER_TABLES) expect(await tableCount(table)).toBe(0);
     expect(await getSetting('cached_user_id')).toBeNull();
+  });
+});
+
+describe('clearAllStores: a reply still in flight', () => {
+  it('drops the chat session before the database reset', async () => {
+    const conversationId = await createConversation('CONFIG');
+    attachChatSession({ conversationId, kind: 'cloud', agent: new PersonaUpdateAgent('old-user', 'CONFIG'), persistedIds: [] });
+    expect(canRequestMoreOptions()).toBe(true);
+    const reset = database.unsafeResetDatabase.bind(database);
+    let liveAtReset: boolean | undefined;
+    jest.spyOn(database, 'unsafeResetDatabase').mockImplementation(() => {
+      liveAtReset = canRequestMoreOptions();
+      return reset();
+    });
+
+    await clearAllStores();
+
+    expect(liveAtReset).toBe(false);
+  });
+
+  it('never writes a reply that finishes during the reset into the next database', async () => {
+    const conversationId = await createConversation('CONFIG');
+    const reset = database.unsafeResetDatabase.bind(database);
+    let late: Promise<unknown> | undefined;
+    jest.spyOn(database, 'unsafeResetDatabase').mockImplementation(async () => {
+      await reset();
+      late = appendMessage(conversationId, { role: 'assistant', content: 'old reply' }, 'late-1');
+    });
+
+    await clearAllStores();
+    await expect(late).resolves.toBeDefined();
+
+    expect(await tableCount('messages')).toBe(0);
   });
 });
 
