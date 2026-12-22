@@ -39,10 +39,19 @@ const UNSURE = /\b(?:not\s+sure|no\s+idea|don['’]?t\s+know|dunno|not\s+decided
 const FILLER = /\b(?:i['’]m|i\s+am|im|i|we['’]re|we\s+are|we|it['’]s|it\s+is|probably|likely|about|around|going|travel\w*|leaving|by|the|a|on|and|just|well|so|ok|okay|yes|yeah|please|thanks|thank\s+you|there|taking|take)\b/gi;
 const DEPARTURE = /^(?:travel\w*|flying|driving|taking\s+the\s+train)\s+from\b/i;
 
+/** A time phrase stops where a place starts: "in March to Lisbon" gives "in March". */
+function cutAtPlace(phrase: string): string {
+  const month = new RegExp(`^${MONTH}`, 'i');
+  for (const m of phrase.matchAll(/\s+(?:to|in)\s+(\S+)/gi)) {
+    if (/^\p{Lu}/u.test(m[1]) && !month.test(m[1])) return phrase.slice(0, m.index);
+  }
+  return phrase;
+}
+
 /** The trip's own time words ("next week", "3 to 5 May"), without how they travel. */
 export function whenOf(text: string): string | null {
   const hit = TRIP_WHEN.exec((text ?? '').replace(RETURN_PHRASE, ' '))?.[0];
-  const when = hit?.replace(MODE_TAIL, '').replace(/[.!?\s]+$/, '').trim();
+  const when = hit && cutAtPlace(hit).replace(MODE_TAIL, '').replace(/[.!?\s]+$/, '').trim();
   return when ? when : null;
 }
 
@@ -66,10 +75,19 @@ export function isDepartureStatement(statement: string): boolean {
   return DEPARTURE.test((statement ?? '').trim());
 }
 
-/** The place a trip goes to, in the statement's own words ("Trip to Gothenburg for a book fair" gives "Gothenburg", "Trip to Lisbon with friends" gives "Lisbon"). */
+/**
+ * The place a trip goes to, in the statement's own words ("Trip to Gothenburg for
+ * a book fair" gives "Gothenburg", "Trip to Lisbon with friends" gives "Lisbon").
+ * The first "to/in" that names a capitalised place wins, so "Trip to visit family
+ * in Delhi" gives "Delhi" and "Trip in March to Lisbon" gives "Lisbon"; with none
+ * capitalised, the first one.
+ */
 export function destinationOf(statement: string): string | null {
-  const m = /\b(?:to|in)\s+(.+?)(?=\s+(?:next|this|coming|in|on|for|from|during|over|until|tomorrow|tonight|by|with|to|at)\b|[,;()]|\s*$)/i.exec(statement ?? '');
-  return m ? m[1].trim().replace(/[.!?]+$/, '') : null;
+  const re = /\b(?:to|in)\s+(.+?)(?=\s+(?:next|this|coming|in|on|for|from|during|over|until|tomorrow|tonight|by|with|to|at)\b|[,;()]|\s*$)/gi;
+  const hits = [...(statement ?? '').matchAll(re)].map((m) => m[1].trim().replace(/[.!?]+$/, ''));
+  const month = new RegExp(`^${MONTH}`, 'i');
+  const place = hits.find((h) => /^\p{Lu}/u.test(h) && !month.test(h)) ?? hits[0];
+  return place ? place : null;
 }
 
 /**
@@ -159,8 +177,9 @@ export function readTripAnswer(
   for (const [, re] of MODE_WORDS) rest = rest.replace(new RegExp(re.source, 'gi'), ' ');
   rest = rest.replace(new RegExp(UNSURE.source, 'gi'), ' ').replace(FILLER, ' ');
   const words = rest.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  // A how answer that names a place ("Also Rome in May by train") is a new trip, not this one's answer.
+  // A how answer that names a place and a time ("Also Rome in May by train") is a
+  // new trip, not this one's answer; "Flying KLM" or "Train, leaving Friday" answer.
   const first = message.trim().split(/[^\p{L}\p{N}]+/u)[0];
-  if (stage === 'how' && words.some((w) => w !== first && /^\p{Lu}/u.test(w))) return null;
+  if (stage === 'how' && when && words.some((w) => w !== first && /^\p{Lu}/u.test(w))) return null;
   return words.length <= 3 ? { when, mode } : null;
 }

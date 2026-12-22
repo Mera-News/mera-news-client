@@ -995,6 +995,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   let factSkillAsked = false;
   /** A dated trip whose departure waits for how they travel. */
   let tripToAskHow: Record<string, unknown> | null = null;
+  /** Departures the loop wrote itself this turn: never mistaken for the model's own. */
+  const loopDepartures = new Set<Record<string, unknown>>();
   /** Follow legs left: the card, then one required retry (the More options budget). */
   let followLegsLeft = 0;
   let followCardStaged = false;
@@ -2352,7 +2354,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
             offeredThisTurn.push(String(e.statement).toLowerCase());
           }
           // The model wrote the departure itself: it stands for the trip, so the trip card goes.
-          const own = sanitised.find((x) => isDepartureStatement(String(x.statement)));
+          const to = destinationOf(String(e.statement))?.toLocaleLowerCase();
+          const own = sanitised.find((x) => !loopDepartures.has(x) && isDepartureStatement(String(x.statement))
+            && to !== undefined && destinationOf(String(x.statement))?.toLocaleLowerCase() === to);
           if (own) {
             if (typeof e.ends_at === 'string' && typeof own.ends_at !== 'string') own.ends_at = e.ends_at;
             withdraw(String(e.statement));
@@ -2373,6 +2377,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           const statement = String(from.statement);
           if (proposedStatements.has(statement.toLowerCase()) || existingStatements.has(comparableStatement(statement))) continue;
           sanitised.push(from);
+          loopDepartures.add(from);
           proposals.push({ statement, kind: routeKind, place: null, replaces: null });
           proposedStatements.add(statement.toLowerCase());
           offeredThisTurn.push(statement.toLowerCase());
@@ -3178,7 +3183,12 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       else late.push(departureEntry(heldTrip, state.persona.facts, travelModeOf(userMessage)) ?? heldTrip);
     }
     let askHow = false;
-    if (tripToAskHow !== null && !departureOffered) {
+    // Another trip's departure this turn does not answer this one.
+    const askTo = destinationOf(String(tripToAskHow?.statement ?? ''))?.toLocaleLowerCase() ?? null;
+    const askedTripOffered = askTo === null
+      ? departureOffered
+      : proposals.some((p) => isDepartureStatement(p.statement) && destinationOf(p.statement)?.toLocaleLowerCase() === askTo);
+    if (tripToAskHow !== null && !askedTripOffered) {
       if (turn.pendingChoice === null && !askWhen) askHow = true;
       else late.push(departureEntry(tripToAskHow, state.persona.facts, null) ?? tripToAskHow);
     }

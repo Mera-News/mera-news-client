@@ -335,6 +335,27 @@ describe('one fact per trip', () => {
     expect(departureEntry(trip('Trip to Lisbon next month'), [LONDON, saved], null)).toMatchObject({ replaces: 'l' });
   });
 
+  it('two trips in one message are two departures, each with its own end day', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn('I am flying to Rome in March and to Lisbon in May', interestTurn([
+      { ...trip('Trip to Rome in March'), ends_at: '2027-03-20' },
+      { ...trip('Trip to Lisbon in May'), ends_at: '2027-05-20' },
+    ]));
+    expect(h.saved.flat()).toEqual(['Flying from London to Rome, in March', 'Flying from London to Lisbon, in May']);
+  });
+
+  it('reads the place, not the reason or the month', () => {
+    expect(departureEntry(trip('Trip to visit family in Delhi in May'), [LONDON], null)?.statement).toBe('Travelling from London to Delhi, in May');
+    expect(departureEntry(trip('Trip in March to Lisbon'), [LONDON], null)?.statement).toBe('Travelling from London to Lisbon, in March');
+    const porto = { id: 'x', statement: 'Travelling from London to visit family in Porto, in March', attribute: TRIP_KEY };
+    expect(departureEntry(trip('Trip to visit family in Delhi in May'), [LONDON, porto], null)).not.toHaveProperty('replaces');
+  });
+
+  it('a how answer with a name in it still answers', () => {
+    expect(readTripAnswer('how', 'Flying KLM')).toEqual({ when: null, mode: 'flight' });
+    expect(readTripAnswer('how', 'Train, leaving Friday')).toEqual({ when: null, mode: 'train' });
+  });
+
   it('the trip\'s own replace carries over to the departure', () => {
     expect(departureEntry({ ...trip('Trip to Lisbon next week'), replaces: 'v' }, [LONDON], null)).toMatchObject({ replaces: 'v' });
   });
