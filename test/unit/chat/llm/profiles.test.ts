@@ -9,7 +9,6 @@ describe('profiles and the default table', () => {
     expect(Object.fromEntries(Object.values(PROFILES).map((p) => [p.id, [p.provider, p.model, p.harness]]))).toEqual({
       'near/qwen3.8-27b': ['near', 'Qwen/Qwen3.8-27B', 'qwen3.8-27b'],
       'near/qwen3.6-35b-a3b': ['near', 'Qwen/Qwen3.6-35B-A3B-FP8', 'qwen3.6-35b-a3b'],
-      'redpill/qwen3.8-27b': ['redpill', 'qwen/qwen3.8-27b', 'qwen3.8-27b'],
       'redpill/gemma-4-31b': ['redpill', 'google/gemma-4-31b-it', 'gemma-4-31b'],
       'redpill/qwen4-35b-a3b': ['redpill', 'qwen/qwen4-35b-a3b', 'qwen4-35b-a3b'],
     });
@@ -17,8 +16,8 @@ describe('profiles and the default table', () => {
 
   it('ranks every lane per the contract, every profile once', () => {
     // Same lists as mera-inference-gateway src/routing/profiles.ts LANES; translate is client-only: its own models, then scoring's.
-    const chat = ['near/qwen3.6-35b-a3b', 'redpill/qwen3.8-27b', 'redpill/gemma-4-31b', 'near/qwen3.8-27b'];
-    const bulk = ['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b', 'redpill/qwen3.8-27b', 'redpill/gemma-4-31b'];
+    const chat = ['near/qwen3.6-35b-a3b', 'redpill/gemma-4-31b', 'near/qwen3.8-27b'];
+    const bulk = ['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b', 'redpill/gemma-4-31b'];
     expect(DEFAULT_TABLE).toEqual({
       'chat-tools': chat, 'chat-single': chat,
       scoring: bulk, topics: bulk, background: bulk,

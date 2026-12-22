@@ -127,11 +127,11 @@ it('leads with the translate-only model, then follows the scoring chain, until t
   expect(ids('translate')).toEqual(['redpill/qwen4-35b-a3b', ...ids('scoring')]);
   expect(ids('translate')).toEqual(['redpill/qwen4-35b-a3b', ...SCORING_MODELS]);
   applyRoutingTable({ version: 7, lanes: {
-    scoring: { state: 'ok', profiles: ['redpill/qwen3.8-27b', 'near/qwen3.8-27b'] },
+    scoring: { state: 'ok', profiles: ['redpill/gemma-4-31b', 'near/qwen3.8-27b'] },
   } });
-  expect(ids('translate')).toEqual(['redpill/qwen4-35b-a3b', 'redpill/qwen3.8-27b', 'near/qwen3.8-27b']);
+  expect(ids('translate')).toEqual(['redpill/qwen4-35b-a3b', 'redpill/gemma-4-31b', 'near/qwen3.8-27b']);
   applyRoutingTable({ version: 8, lanes: {
-    scoring: { state: 'ok', profiles: ['redpill/qwen3.8-27b', 'near/qwen3.8-27b'] },
+    scoring: { state: 'ok', profiles: ['redpill/gemma-4-31b', 'near/qwen3.8-27b'] },
     translate: { state: 'ok', profiles: ['near/qwen3.6-35b-a3b'] },
   } });
   expect(ids('translate')).toEqual(['near/qwen3.6-35b-a3b']);

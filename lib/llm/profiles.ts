@@ -11,7 +11,6 @@ export type Provider = E2EEProvider;
 export type ProfileId =
   | 'near/qwen3.8-27b'
   | 'near/qwen3.6-35b-a3b'
-  | 'redpill/qwen3.8-27b'
   | 'redpill/gemma-4-31b'
   | 'redpill/qwen4-35b-a3b';
 
@@ -34,7 +33,6 @@ function profile(provider: Provider, model: string): Profile {
 export const PROFILES: Record<ProfileId, Profile> = {
   'near/qwen3.8-27b': profile('near', 'Qwen/Qwen3.8-27B'),
   'near/qwen3.6-35b-a3b': profile('near', 'Qwen/Qwen3.6-35B-A3B-FP8'),
-  'redpill/qwen3.8-27b': profile('redpill', 'qwen/qwen3.8-27b'),
   'redpill/gemma-4-31b': profile('redpill', 'google/gemma-4-31b-it'),
   'redpill/qwen4-35b-a3b': profile('redpill', 'qwen/qwen4-35b-a3b'),
 };
@@ -44,16 +42,16 @@ export const isProfileId = (id: string): id is ProfileId => id in PROFILES;
 /**
  * Chat lanes (tool-calling chat, article chat, the quick fact check): ordered by SPEED alone,
  * fastest first, among the profiles that pass the evals. Measured end to end with E2EE through
- * staging on the follow corpus (2026-11-27, p50 per turn): Qwen3.6 2.6s, RedPill Qwen3.8
- * 2.4-3.6s, Gemma 5.0s, NEAR Qwen3.8 16-19s.
+ * staging on the follow corpus (2026-11-27, p50 per turn): Qwen3.6 2.6s, Gemma 5.0s,
+ * NEAR Qwen3.8 16-19s.
  */
-export const CHAT_MODELS: ProfileId[] = ['near/qwen3.6-35b-a3b', 'redpill/qwen3.8-27b', 'redpill/gemma-4-31b', 'near/qwen3.8-27b'];
+export const CHAT_MODELS: ProfileId[] = ['near/qwen3.6-35b-a3b', 'redpill/gemma-4-31b', 'near/qwen3.8-27b'];
 
 /**
  * Scoring, topics and background: ordered by speed AND cost, among the profiles that pass the
  * evals. RedPill serves no batch or async job (`servesBatch`), so its profiles come last.
  */
-export const SCORING_MODELS: ProfileId[] = ['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b', 'redpill/qwen3.8-27b', 'redpill/gemma-4-31b'];
+export const SCORING_MODELS: ProfileId[] = ['near/qwen3.6-35b-a3b', 'near/qwen3.8-27b', 'redpill/gemma-4-31b'];
 
 /**
  * Page translation leads with these, then follows scoring's live chain, unless the gateway's table

@@ -38,7 +38,7 @@ describe('harness registry', () => {
     for (const folder of Object.values(HARNESS_MAPPING)) expect(HARNESS_FILES[folder]).toBeDefined();
     const cloudImpls = Object.keys(HARNESS_FILES).filter((f) => !BASES.includes(f) && loadHarness(f).chain[0] === 'cloud-base');
     for (const f of cloudImpls) expect(Object.values(HARNESS_MAPPING)).toContain(f);
-    expect(harnessFolderFor('redpill', 'qwen/qwen3.8-27b')).toBe('qwen3.8-27b');
+    expect(harnessFolderFor('redpill', 'google/gemma-4-31b-it')).toBe('gemma-4-31b');
     expect(harnessFolderFor('near', 'Qwen/Qwen3.6-35B-A3B-FP8')).toBe('qwen3.6-35b-a3b');
   });
 

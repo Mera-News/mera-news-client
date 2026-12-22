@@ -156,8 +156,8 @@ describe('retrying: any re-entry into the request builder', () => {
     // RedPill fails the mock's NEAR-shaped attestation, so the next profile that answers is NEAR Qwen3.8.
     expect(gatewayCalls('chat').map((c) => c.model)).toEqual([CHAT_HEAD, 'Qwen/Qwen3.8-27B']);
     // The next profile builds only once the head failed, so `retrying` never shows at t=0.
-    // One `retrying` per profile tried: RedPill Qwen3.8 and Gemma fail the mock's key fetch first.
-    expect(seen).toEqual(['reset', 'securing', 'retrying', 'retrying', 'retrying', 'thinking']);
+    // One `retrying` per profile tried: RedPill Gemma fails the mock's key fetch first.
+    expect(seen).toEqual(['reset', 'securing', 'retrying', 'retrying', 'thinking']);
   });
 
   it('a stream-death retry says retrying after the first thinking', async () => {

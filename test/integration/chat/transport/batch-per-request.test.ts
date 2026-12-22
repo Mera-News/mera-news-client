@@ -12,7 +12,7 @@ import { authState, gatewayCalls, mockGateway, server } from '@/test/helpers';
 import { setAppState } from '@/test/helpers/app-state';
 import { BATCH_PATH, errorOf, fakeClock, resetTransport, respond, run, serveRedPill, watchRequests } from './transport-kit';
 
-const RP_MODEL = PROFILES['redpill/qwen3.8-27b'].model;
+const RP_MODEL = PROFILES['redpill/gemma-4-31b'].model;
 
 const calls = (n: number): BatchCall[] =>
   Array.from({ length: n }, (_, i) => ({
