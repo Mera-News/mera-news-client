@@ -97,7 +97,7 @@ the check runs against interests rather than the whole persona.
 
 - No match: offer as new. Most interests are additive, and a person may hold many.
 - Same key, a NARROWER version of something held: "I play blitz chess" against "Plays chess" is a
-  refinement. Offer it with `replaces` set and say so in one line.
+  refinement. Offer it with `replaces` set.
 - Same key, a different interest: NOT a replacement. Chess and Formula 1 coexist. Adding one never
   retires another, and this is the most common mistake here.
 - They have stopped: "I do not follow Formula 1 any more" is a deletion, not a negative fact. Route

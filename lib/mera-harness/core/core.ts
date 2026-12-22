@@ -111,7 +111,8 @@ export const MAX_AGENT_LEGS = 4;
  *  Nothing is saved until the tap, so the sentence must not claim a save. */
 const CLOSING_LINE_NOTE =
   'You offered the card above. Nothing is saved until the user taps it. '
-  + 'Write ONE short sentence to the user about what you offered. Do not ask a question. Do not call a tool.';
+  + 'Write ONE short, plain sentence back to the user. Do not repeat the card or explain how you filed it. '
+  + 'Do not ask a question. Do not call a tool.';
 
 /** The tool-free leg after an offer that was already a card on screen. */
 const WAITING_CARD_NOTE =
@@ -239,8 +240,8 @@ export function replyFormatError(kind: 'save-claim' | 'change-claim' | 'leak' | 
     return (
       'Your reply describes what you are about to do instead of answering. The user sees it as '
       + 'your whole answer. Do not say you will check, look up or load anything, and do not '
-      + 'promise an offer: answer their message now in one or two plain sentences, or ask one '
-      + 'short question.'
+      + 'promise an offer, and do not explain how you filed a fact (keys, kinds, categories): '
+      + 'answer their message now in one or two plain sentences, or ask one short question.'
     );
   }
   if (kind === 'save-claim') {

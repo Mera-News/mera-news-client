@@ -32,7 +32,8 @@ export function ensureForcedOfferClosingArms(): void {
  */
 export const CLOSING_LINE_NOTE_TEXT =
   'You offered the card above. Nothing is saved until the user taps it. '
-  + 'Write ONE short sentence to the user about what you offered. Do not ask a question. Do not call a tool.';
+  + 'Write ONE short, plain sentence back to the user. Do not repeat the card or explain how you filed it. '
+  + 'Do not ask a question. Do not call a tool.';
 
 /**
  * A closing leg is a tool-free leg whose messages carry the closing-line note.
