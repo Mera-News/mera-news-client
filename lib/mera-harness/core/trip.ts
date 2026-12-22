@@ -1,10 +1,9 @@
 // mera-harness/core — a trip, its dates, and the departure from home. PURE.
 //
 // A trip is saved with its time words, so the feed can stop treating the place
-// as the reader's once it has ended. When a home is on file the trip also
-// leaves from there, as its own fact ("Travelling from London to Amsterdam,
-// next week"), so the news about getting there reaches the reader at once:
-// topics are made from one fact alone.
+// as the reader's once it has ended. When a home is on file the trip is saved
+// as its departure instead ("Travelling from London to Amsterdam, next week"):
+// ONE fact naming both ends, so the topics cover getting there and the place.
 
 import type { AgentPersonaFact } from './core';
 import { isHomeFact } from './fact-normalise';
@@ -109,11 +108,23 @@ export function departureEntry(
   const at = new RegExp(`\\b${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
   if ((to && to.toLowerCase() === from.toLowerCase()) || at.test(statement)) return null;
   const when = whenOf(statement);
+  const onFile = to ? tripOnFile(to, facts) : null;
   return {
     statement: `${VERB[mode ?? 'none']} from ${from}${to ? ` to ${to}` : ''}${when ? `, ${when}` : ''}`,
     questionnaire_attribute: TRAVEL_KEY,
     ...(typeof trip.topic_skill_id === 'string' ? { topic_skill_id: trip.topic_skill_id } : {}),
+    // The departure stands in for the trip, so it ends when the trip does.
+    ...(typeof trip.ends_at === 'string' ? { ends_at: trip.ends_at } : {}),
+    // A trip to the same place already saved is UPDATED, never added beside it.
+    ...(onFile ? { replaces: onFile } : {}),
   };
+}
+
+/** The id of a saved trip or departure to `destination`, or null. */
+export function tripOnFile(destination: string, facts: readonly AgentPersonaFact[]): string | null {
+  const to = new RegExp(`\\b${destination.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+  const hit = facts.find((f) => (f.attribute === TRAVEL_KEY || isTripEntry({ statement: f.statement }) || isDepartureStatement(f.statement)) && to.test(f.statement));
+  return hit?.id ?? null;
 }
 
 /** The trip with the reader's answer to "when" added, in their words. */

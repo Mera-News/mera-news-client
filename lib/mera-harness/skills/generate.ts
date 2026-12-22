@@ -69,7 +69,7 @@ type SkillId = (typeof SKILL_IDS)[number];
 // topics/generic bought the Place rule (a fact's place at its level) and the
 // no-guideline, no-country and no-year rules with tokens rather than by trimming
 // its measured examples.
-const BUDGET: Record<string, number> = { router: 2426, 'topics/generic': 1500 };
+const BUDGET: Record<string, number> = { router: 2426, 'topics/generic': 1500, 'topics/interest': 1320 };
 const DEFAULT_BUDGET = 1200;
 
 /**

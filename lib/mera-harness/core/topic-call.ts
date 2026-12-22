@@ -144,7 +144,7 @@ export function topicSkillForAttribute(attribute: string | null | undefined): st
   if (has('expat', 'origin', 'nationality', 'heritage')) return 'topics/origin';
   if (has('location', 'residence', 'neighborhood', 'neighbourhood')) return 'topics/residence';
   if (has('profession', 'job', 'occupation', 'employer', 'company', 'industry', 'career')) return 'topics/profession';
-  if (has('hobbies', 'sport', 'sports', 'teams', 'entertainment', 'artists', 'interest', 'interests', 'topics', 'exercise')) return 'topics/interest';
+  if (has('hobbies', 'sport', 'sports', 'teams', 'entertainment', 'artists', 'interest', 'interests', 'topics', 'exercise', 'trips')) return 'topics/interest';
   return FALLBACK_SKILL;
 }
 

@@ -616,7 +616,8 @@ async function answerTripQuestion(
   const departure = departureEntry(trip, state.persona.facts, mode);
   const askHow = ask.stage === 'when' && departure !== null && mode === null;
   const onFile = new Set(state.persona.facts.map((f) => comparableStatement(f.statement)));
-  const entries = [...(ask.stage === 'when' ? [trip] : []), ...(departure && !askHow ? [departure] : [])]
+  // One fact per trip: the departure when there is a home, else the trip; nothing while how is asked.
+  const entries = (askHow ? [] : [departure ?? trip])
     .filter((e) => !onFile.has(comparableStatement(String(e.statement))));
   const proposals: AgentProposal[] = entries.map((e) => ({ statement: String(e.statement), kind: 'interest', place: null, replaces: null }));
   if (entries.length > 0) {
@@ -2329,13 +2330,16 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           const when = whenOf(tripStatement) ?? said;
           // An end day, or an answer to a question already asked, is never asked when again.
           const answered = choiceWasWaiting || typeof e.ends_at === 'string';
-          if (!when && timeReadable && tripAsk === null && !answered && !isTripUnderWayOrPast(`${userMessage} ${tripStatement}`)) {
+          const withdraw = (statement: string): void => {
             sanitised.splice(sanitised.indexOf(e), 1);
-            const at = proposals.findIndex((p) => p.statement === tripStatement);
+            const at = proposals.findIndex((p) => p.statement === statement);
             if (at >= 0) proposals.splice(at, 1);
-            proposedStatements.delete(tripStatement.toLowerCase());
-            const o = offeredThisTurn.indexOf(tripStatement.toLowerCase());
+            proposedStatements.delete(statement.toLowerCase());
+            const o = offeredThisTurn.indexOf(statement.toLowerCase());
             if (o >= 0) offeredThisTurn.splice(o, 1);
+          };
+          if (!when && timeReadable && tripAsk === null && !answered && !isTripUnderWayOrPast(`${userMessage} ${tripStatement}`)) {
+            withdraw(tripStatement);
             heldTrip = e;
             continue;
           }
@@ -2348,9 +2352,14 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
             offeredThisTurn.push(String(e.statement).toLowerCase());
           }
           if (sanitised.some((x) => isDepartureStatement(String(x.statement)))) continue;
+          // A stay under way or over has no getting there: the trip stands as it is.
+          if (isTripUnderWayOrPast(`${userMessage} ${String(e.statement)}`)) continue;
           const mode = travelModeOf(`${userMessage} ${String(e.statement)}`);
           const from = departureEntry(e, state.persona.facts, mode);
           if (!from) continue;
+          // The departure names both ends, so it REPLACES the trip: two cards
+          // for one trip read as a duplicate. Held until the reader says how.
+          withdraw(String(e.statement));
           if (mode === null && tripAsk === null) {
             tripToAskHow = e;
             continue;
@@ -2364,8 +2373,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         }
         // ONLY A HELD TRIP: nothing to stage, and the port's empty-list answer
         // reads as staged. The loop writes the question after this leg.
-        if (sanitised.length === 0 && heldTrip !== null) {
-          const out = { staged: false, note: 'The app asks when the trip is. Write nothing.' };
+        if (sanitised.length === 0 && (heldTrip !== null || tripToAskHow !== null)) {
+          const out = { staged: false, note: heldTrip !== null ? 'The app asks when the trip is. Write nothing.' : 'The app asks how they travel. Write nothing.' };
           leg.toolResults.push({ name: call.name, result: out });
           toolResultsThisTurn.push({ name: call.name, result: out });
           continue;
@@ -3147,25 +3156,18 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     const departureOffered = proposals.some((p) => isDepartureStatement(p.statement));
     const late: Record<string, unknown>[] = [];
     // The reader moved on from last turn's question: what it held, as it stands.
-    if (tripAsk?.stage === 'when' && !tripOffered) late.push(tripAsk.trip);
-    if (tripAsk && !departureOffered) {
-      const from = departureEntry(tripAsk.trip, state.persona.facts, tripAsk.mode);
-      if (from) late.push(from);
-    }
+    if (tripAsk && !tripOffered && !departureOffered) late.push(departureEntry(tripAsk.trip, state.persona.facts, tripAsk.mode) ?? tripAsk.trip);
     let askWhen = false;
     // The skill asked its own question: the trip waits for that answer, and the loop asks nothing.
     if (heldTrip !== null && !factSkillAsked) {
       // One question per turn: beside a chip question the trip goes as it stands.
       if (turn.pendingChoice === null) askWhen = true;
-      else late.push(heldTrip, ...[departureEntry(heldTrip, state.persona.facts, travelModeOf(userMessage))].filter((e) => e !== null));
+      else late.push(departureEntry(heldTrip, state.persona.facts, travelModeOf(userMessage)) ?? heldTrip);
     }
     let askHow = false;
     if (tripToAskHow !== null && !departureOffered) {
       if (turn.pendingChoice === null && !askWhen) askHow = true;
-      else {
-        const from = departureEntry(tripToAskHow, state.persona.facts, null);
-        if (from) late.push(from);
-      }
+      else late.push(departureEntry(tripToAskHow, state.persona.facts, null) ?? tripToAskHow);
     }
     const entries = late.filter((e) => {
       const statement = String(e.statement);
