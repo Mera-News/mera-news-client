@@ -313,6 +313,7 @@ function emitFactChoiceGroups(cards, messageId, idx, result, resolutions, stale,
         questionnaireAttribute: group.questionnaireAttribute,
         replacesFactId: group.replaces ?? null,
         topicSkillId: group.topicSkillId ?? null,
+        endsAt: group.endsAt ?? null,
         dismissed: false,
         // A card derived from an EARLIER conversation can never be committed —
         // its context is gone — so it renders inert and, crucially, is not
@@ -321,6 +322,16 @@ function emitFactChoiceGroups(cards, messageId, idx, result, resolutions, stale,
         stale
       });
       lastPendingAt = cards.length - 1;
+      continue;
+    }
+    if (resolution.status === 'followed') {
+      cards.push({
+        kind: 'fact-card',
+        key: `card-${messageId}-${idx}-${groupId}`,
+        action: 'followed',
+        statements: [resolution.label],
+        factIds: []
+      });
       continue;
     }
     if (resolution.status === 'dismissed') {
@@ -400,7 +411,8 @@ function emitFactChoiceGroups(cards, messageId, idx, result, resolutions, stale,
         options: g.options,
         questionnaireAttribute: g.questionnaireAttribute,
         topicSkillId: g.topicSkillId ?? null,
-        replaces: g.replaces ?? null
+        replaces: g.replaces ?? null,
+        endsAt: g.endsAt ?? null
       }))
     });
   }

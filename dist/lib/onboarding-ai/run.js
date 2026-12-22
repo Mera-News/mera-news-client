@@ -30,6 +30,23 @@ function cloudSchema(task) {
   if (task !== 'clean-fact') return schema;
   const loose = JSON.parse(JSON.stringify(schema));
   delete loose.properties.versions.items.properties.kind.enum;
+  // The cloud prompt alone may ask for one missing detail (the device prompt has no room for it).
+  loose.properties.ask = {
+    type: 'object',
+    properties: {
+      question: {
+        type: 'string'
+      },
+      options: {
+        type: 'array',
+        items: {
+          type: 'string'
+        },
+        maxItems: 3
+      }
+    },
+    required: ['question', 'options']
+  };
   return loose;
 }
 

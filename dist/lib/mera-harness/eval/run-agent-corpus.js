@@ -23,8 +23,6 @@ var _fakeTools = require("./fake-tools");
  *  be paired with the legs the result hands back. `enableThinking` is not on
  *  AgentLeg, and it is the field that makes an unhonoured switch visible. */
 
-/** `trackedStories.impactQuestion` in en.json: this folder imports no locale. */
-const IMPACT_QUESTION = "Before I add it, how does this affect you? Mera's AI uses this to work out how much an article matters to you. " + "If it doesn't affect you personally, I'd recommend just following it as a story.";
 const ROLE_TO_CALL_TYPE = {
   route: 'agent-route',
   tool: 'agent-tool',
@@ -183,7 +181,6 @@ async function runAgentScript(script, opts) {
     state.activeFilters = fakes.activeFilters();
     // Fact cards the fixture says are waiting, this turn only.
     state.pendingCardStatements = turn.pendingCards ?? [];
-    if (turn.impactTap) (0, _core.withImpactQuestion)(state.turn, IMPACT_QUESTION);
     const turnStartedAtMs = now();
     const captured = [];
     const callModel = async req => {

@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.addFact = exports.PENDING_TOPICS_STALE_MS = exports.FEED_LEVEL_FLOOR = exports.EMPTY_FACT_REQUIRED_RUNS = exports.EMPTY_FACT_MIN_AGE_MS = void 0;
+exports.addFact = exports.PENDING_TOPICS_STALE_MS = exports.FEED_LEVEL_FLOOR = exports.FACT_TOPIC_SKILL = exports.FACT_TOPIC_HOME = exports.EMPTY_FACT_REQUIRED_RUNS = exports.EMPTY_FACT_MIN_AGE_MS = void 0;
 exports.appendFactMetadataTopics = appendFactMetadataTopics;
 exports.chatMayRemoveFact = chatMayRemoveFact;
 exports.deleteFact = exports.deleteAllFacts = void 0;
@@ -18,6 +18,7 @@ exports.hasAnyFacts = hasAnyFacts;
 exports.isFactTopicsAuto = isFactTopicsAuto;
 exports.isNewsStopped = isNewsStopped;
 exports.isRemovableEmptyFact = isRemovableEmptyFact;
+exports.isResidenceFact = isResidenceFact;
 exports.markFactPlacesWrong = void 0;
 exports.markOrphanedFactsAsFailed = markOrphanedFactsAsFailed;
 exports.markTopicsReviewed = markTopicsReviewed;
@@ -25,6 +26,7 @@ exports.observeFact = observeFact;
 exports.observeFacts = observeFacts;
 exports.observeTopicsStatus = observeTopicsStatus;
 exports.patchMetadata = void 0;
+exports.readHomeLine = readHomeLine;
 exports.removeEmptyFact = removeEmptyFact;
 exports.removeFactMetadataTopics = removeFactMetadataTopics;
 exports.removeFailedChatFact = void 0;
@@ -35,7 +37,10 @@ exports.setFactFeedLevel = setFactFeedLevel;
 exports.setFactNewsStopped = setFactNewsStopped;
 exports.setFactTopicsAuto = exports.setFactPlaces = void 0;
 exports.stampPlacesTopicsFor = stampPlacesTopicsFor;
-exports.updateFact = exports.stopNewsForFact = void 0;
+exports.stampTopicHome = stampTopicHome;
+exports.stopNewsForFact = void 0;
+exports.topicSkillFor = topicSkillFor;
+exports.updateFact = void 0;
 var _watermelondb = require("@nozbe/watermelondb");
 var _operators = require("rxjs/operators");
 var _index = _interopRequireDefault(require("../index"));
@@ -90,15 +95,39 @@ opts) {
       }
     });
   });
-  return toFact(record);
+  const fact = toFact(record);
+  afterHomeWrite([fact]);
+  return fact;
+}
+
+/** A write that adds, rewords or removes a residence fact changes every other fact's Home line:
+ *  their topics regenerate once. Fire-and-forget; lazy, as topic-regeneration-service imports this. */
+function afterHomeWrite(facts) {
+  if (!facts.some(isResidenceFact)) return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const regen = require("./topic-regeneration-service");
+  void regen.regenerateForHomeChange();
 }
 const addFact = exports.addFact = (0, _command.command)('addFact', addFactLocal);
+
+/** Fact metadata key: the topic guideline chosen when the fact was saved, `[skillId]`. */
+const FACT_TOPIC_SKILL = exports.FACT_TOPIC_SKILL = 'topic_skill';
+
+/** The topic guideline for a fact: the job's, else the one stored at commit, else the attribute's. */
+function topicSkillFor(fact, payloadSkill) {
+  const stored = fact.metadata?.[FACT_TOPIC_SKILL];
+  const storedId = Array.isArray(stored) && typeof stored[0] === 'string' ? stored[0] : undefined;
+  return payloadSkill ?? storedId ?? (0, _meraHarness.topicSkillForAttribute)(fact.questionnaireAttribute);
+}
 async function updateFactLocal(id, updates) {
   const record = await factsCollection.find(id);
   const metadata = updates.metadata !== undefined ? updates.metadata : record.metadata;
   const reworded = updates.statement !== undefined && updates.statement !== record.statement;
+  const before = toFact(record);
   await record.updateFact(updates.statement ?? record.statement, reworded ? dropEmptyClock(metadata) : metadata);
-  return toFact(record);
+  const after = toFact(record);
+  if (reworded) afterHomeWrite([before, after]);
+  return after;
 }
 const updateFact = exports.updateFact = (0, _command.command)('updateFact', updateFactLocal);
 
@@ -177,7 +206,9 @@ async function markTopicsReviewed(id, at = new Date()) {
 }
 async function deleteFactLocal(id) {
   const record = await factsCollection.find(id);
+  const gone = toFact(record);
   await record.destroyCascade();
+  afterHomeWrite([gone]);
   const purged = await purgeDeadTopicSuggestions();
   if (purged > 0) {
     _logger.default.warn('[fact-service] Purged suggestions for deleted fact', {
@@ -577,7 +608,9 @@ async function replaceFact(oldId, input) {
       });
     }
   }
-  return toFact(created);
+  const fact = toFact(created);
+  afterHomeWrite([fact, ...(oldRecord ? [toFact(oldRecord)] : [])]);
+  return fact;
 }
 
 /**
@@ -701,6 +734,35 @@ async function patchMetadataLocal(factId, patch) {
   });
 }
 const patchMetadata = exports.patchMetadata = (0, _command.command)('patchMetadata', patchMetadataLocal);
+
+/** Fact metadata key: the Home line its topics were last made with, `[line]` (empty for none). */
+const FACT_TOPIC_HOME = exports.FACT_TOPIC_HOME = 'topic_home';
+
+/** Whether a fact says where the reader lives. Its wording only: the residence skill also files a
+ *  place travelled to every day, which is not home. */
+function isResidenceFact(fact) {
+  return /^\s*lives?\s+in\b/i.test(fact.statement);
+}
+
+/** The Home line for one fact's topic call, read now: residence statements, the reader's own country. */
+async function readHomeLine(factId, facts) {
+  const all = facts ?? (await getFacts());
+  const homeCountry = await readOwnCountry();
+  return (0, _factPlaces.homeLineFor)(factId, all.map(f => ({
+    id: f.id,
+    statement: f.statement,
+    createdAt: f.createdAt,
+    isResidence: isResidenceFact(f),
+    places: (0, _factPlaces.factPlaces)(f)
+  })), homeCountry);
+}
+
+/** Stamps the Home line a fact's topics were made with. */
+async function stampTopicHome(factId, line) {
+  await patchMetadataLocal(factId, {
+    [FACT_TOPIC_HOME]: [line ?? '']
+  });
+}
 async function readOwnCountry() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const {

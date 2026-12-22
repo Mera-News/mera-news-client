@@ -301,6 +301,8 @@ function looksLikeSerialisedPayload(text) {
  * text, and the names of the prompt's own parts.
  */
 const FACT_INTERNALS = new RegExp('(' + '\\b(?:fact|id|replaces)\\s+\\[?(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\\d)[a-z0-9]{2,24}\\b' + '|\\(replaces\\b' + '|^\\s*[-*\u2022]?\\s*\\[(?=[\\w-]*\\d)[\\w-]{1,32}\\]' + '|\\breference text\\b|\\bcontext block\\b|\\bknown facts\\b|\\bno tool needed\\b' + '|neighborhood/area|job role and industry|role, employer, and field|teams \\+ sport' + '|second home or frequent location|age group, school, interests' +
+// The interest keys' own descriptors, and any snake_case key, in a reply.
+'|their hobbies|sports they play|preferred genres|artists/creators they follow|general interests' + '|\\b[a-z]+_[a-z_]+:' +
 // The voice rule's own examples, written as the reply on a turn with
 // nothing to say (after an apply, after a "no").
 '|older road bridges\\. where are you (?:originally from|from originally)' + '|already got that one\\. portuguese national team' + ')', 'im');
@@ -333,7 +335,11 @@ function leaksInternals(text) {
 const PROCESS_NARRATION = new RegExp('(' + "\\b(?:let me|i(?:'ll|’ll| will)|i(?:'m|’m| am) going to)\\s+(?:first\\s+|quickly\\s+|just\\s+)?" + '(?:check|look (?:up|at|for|into|through)|load|search|find|verify|pull up|fetch|figure out|go through|review)\\b' + "|\\bthen i(?:'ll|’ll| will| can)\\s+(?:offer|add|propose|suggest|save)\\b" + '|\\b(?:the|an?) (?:appropriate|right|relevant) (?:skill|guideline|tool)\\b' + '|\\bloading (?:the|a|an) (?:skill|guideline|instructions)\\b' + '|\\bone moment while i\\b' +
 // Narrating how it READ the message: "I read that as answering the Porto
 // question, but the word does not fit." (device capture)
-"|\\bi(?:'m|’m| am)? ?(?:read|took|reading|interpreted|understood) (?:that|this|it|your (?:message|reply|answer)) as\\b" + '|\\bas (?:an? )?(?:answer|reply) to (?:the|your|my) .{0,40}question\\b' + ')', 'i');
+"|\\bi(?:'m|’m| am)? ?(?:read|took|reading|interpreted|understood) (?:that|this|it|your (?:message|reply|answer)) as\\b" + '|\\bas (?:an? )?(?:answer|reply) to (?:the|your|my) .{0,40}question\\b' +
+// Narrating how it filed a fact beside the card: "I'll offer this as a
+// commuting habit under general interests", "I'm not offering a new fact",
+// "It doesn't replace your residence fact." (simulator capture)
+"|\\bi(?:'ll|’ll| will| can|'m|’m| am)?(?: not)? (?:offer|offering|propose|proposing)\\b" + "|\\bi(?:'ll|’ll| will)(?: just)? (?:note|log|file|record)\\b" + '|\\b(?:as|under) (?:an? |your )?(?:\\w+ )?(?:general interests?|hobby|hobbies|habit|category)\\b(?! (?:is|was)\\b)' + '|\\b(?:residence|profession|origin|family|interest|existing) fact\\b' + '|\\bthe fact itself\\b' + ')', 'i');
 
 /** True when the reply narrates the loop's process or promises an unmade
  *  offer. Pass CLEANED text. */

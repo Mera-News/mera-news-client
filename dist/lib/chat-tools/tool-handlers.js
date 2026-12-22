@@ -219,6 +219,9 @@ async function handleSaveExtractedFacts(args) {
       } : {}),
       ...(g.topicSkillId ? {
         topicSkillId: g.topicSkillId
+      } : {}),
+      ...(g.endsAt ? {
+        endsAt: g.endsAt
       } : {})
     }))
   };

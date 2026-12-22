@@ -46,6 +46,9 @@ function hydrateAllStores() {
     useBlurImagesStore
   } = require("../stores/blur-images-store");
   const {
+    useChatModeStore
+  } = require("../stores/chat-mode-store");
+  const {
     useRelatedSortStore
   } = require("../stores/related-sort-store");
   const {
@@ -72,7 +75,7 @@ function hydrateAllStores() {
   // grouping and the publication page's offline list. Loaded before
   // database-store.ready so the Source preferences screen groups on a cold
   // start. Never rejects.
-  require("./services/publisher-source-names").hydratePublisherSourceNames(), useForYouPrefsStore.getState().hydrate(), useBlurImagesStore.getState().hydrate(), useRelatedSortStore.getState().hydrate(), useTutorialsStore.getState().hydrate(),
+  require("./services/publisher-source-names").hydratePublisherSourceNames(), useForYouPrefsStore.getState().hydrate(), useBlurImagesStore.getState().hydrate(), useChatModeStore.getState().hydrate(), useRelatedSortStore.getState().hydrate(), useTutorialsStore.getState().hydrate(),
   // The host's own state (its interface preferences, page orders, backup
   // settings). Inside this allSettled so `ready` still flips after it.
   (0, _host.hydrateHostState)(),

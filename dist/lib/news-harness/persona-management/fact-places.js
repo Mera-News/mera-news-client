@@ -7,6 +7,7 @@ exports.PLACE_GLOBAL = exports.DEMONYMS = void 0;
 exports.blocNamedIn = blocNamedIn;
 exports.collapseToCountries = collapseToCountries;
 exports.countriesNamedIn = countriesNamedIn;
+exports.countryName = countryName;
 exports.describeFactPlaces = describeFactPlaces;
 exports.describePlace = describePlace;
 exports.factLineWithPlaces = factLineWithPlaces;
@@ -14,6 +15,7 @@ exports.factPlaceParts = factPlaceParts;
 exports.factPlaces = factPlaces;
 exports.factPlacesBy = factPlacesBy;
 exports.hasSubCountryPlace = hasSubCountryPlace;
+exports.homeLineFor = homeLineFor;
 exports.normalizePlaces = normalizePlaces;
 exports.ownCountry = ownCountry;
 exports.ownCountryFirst = ownCountryFirst;
@@ -413,6 +415,36 @@ function countriesNamedIn(text) {
     }
   }
   return [...out];
+}
+
+// ── The reader's home, for topic generation ─────────────────────────────────
+
+const MAX_HOME_CHARS = 200;
+/** The country a fact's own places name first, else null. */
+function ownPlaceCountry(places) {
+  for (const raw of places ?? []) {
+    const country = parsePlace(raw)?.country;
+    if (country) return country;
+  }
+  return null;
+}
+
+/**
+ * Where the reader lives, from the residence facts' own STATEMENTS (never their places, which hold
+ * countries only): "Nieuw-West, Amsterdam, Netherlands". A statement that names no country gets the
+ * fact's own country place, else the onboarding country. Newest first; null for a residence fact
+ * itself, or with none.
+ */
+function homeLineFor(factId, facts, homeCountry) {
+  if (facts.find(f => f.id === factId)?.isResidence) return null;
+  const lines = facts.filter(f => f.isResidence).sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map(f => {
+    const place = f.statement.trim().replace(/^lives?\s+in\s+/i, '').replace(/[.\s]+$/, '');
+    if (countriesNamedIn(place).length > 0) return place;
+    const country = ownPlaceCountry(f.places) ?? homeCountry;
+    return country ? `${place}, ${countryName(country)}` : place;
+  }).filter(Boolean);
+  if (lines.length === 0) return null;
+  return [...new Set(lines)].join('; ').slice(0, MAX_HOME_CHARS);
 }
 
 /** Blocs a text names ("European Union", "EU", "Asian"). Never 'UK': that is a country. */

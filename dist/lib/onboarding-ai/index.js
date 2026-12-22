@@ -169,7 +169,18 @@ async function suggestPlaces(input, opts) {
 }
 const HOME_KIND_WORDS = new Set(['home', 'location', 'residency']);
 
-/** What the reader typed after "I", as up to three readings: shown text, English statement, topic skill. */
+/** What the reader typed after "I", as up to three readings per fact (a text can hold several facts):
+ *  shown text, English statement, topic skill. The first fact's readings come first. */
+function readAsk(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const question = text(raw.question);
+  const list = raw.options;
+  const options = [...new Set((Array.isArray(list) ? list : []).map(text).filter(Boolean))].slice(0, 3);
+  return question && options.length >= 1 ? {
+    question,
+    options
+  } : null;
+}
 async function cleanFact(input, opts) {
   const typed = input.typed.trim();
   if (!typed) return null;
@@ -181,24 +192,48 @@ async function cleanFact(input, opts) {
   }, opts);
   if (value === null) return null;
   const seen = new Set();
-  const out = [];
+  const parts = new Map();
   for (const r of records(value, 'versions')) {
     // A profile line starts with a capital whatever the model wrote; prompt wording alone did not hold it.
     const raw = text(r.statement);
     const statement = raw.charAt(0).toUpperCase() + raw.slice(1);
     const key = norm(statement);
     if (!statement || seen.has(key)) continue;
+    // `fact` counts from 1; anything else is the first fact.
+    const n = Number(r.fact);
+    const part = Number.isInteger(n) && n >= 1 && n <= _prompts.MAX_FACT_VERSIONS ? n - 1 : 0;
+    const versions = parts.get(part) ?? [];
+    if (versions.length === _prompts.MAX_FACT_VERSIONS) continue;
     seen.add(key);
     // The cloud reply is read loose on the kind; a home written another way must not lose the home key.
     const said = String(r.kind ?? '').trim().toLowerCase();
     const named = HOME_KIND_WORDS.has(said) ? 'residence' : said;
     const kind = _prompts.FACT_KINDS.includes(named) ? named : 'generic';
-    out.push({
+    versions.push({
       display: text(r.display) || statement,
       statement,
-      skillId: `topics/${kind}`
+      skillId: `topics/${kind}`,
+      ...(part > 0 ? {
+        part
+      } : {})
     });
-    if (out.length === _prompts.MAX_FACT_VERSIONS) break;
+    parts.set(part, versions);
   }
+  // Renumbered in order, so a reply that skipped a number still leads with its first fact.
+  const out = [...parts.keys()].sort((a, b) => a - b).flatMap((k, i) => parts.get(k).map(v => {
+    const {
+      part: _part,
+      ...rest
+    } = v;
+    return i > 0 ? {
+      ...rest,
+      part: i
+    } : rest;
+  }));
+  const ask = readAsk(value?.ask);
+  if (ask && out.length > 0) out[0] = {
+    ...out[0],
+    ask
+  };
   return out;
 }

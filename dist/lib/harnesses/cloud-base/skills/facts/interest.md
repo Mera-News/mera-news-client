@@ -14,6 +14,7 @@ outputs:
   - "no question in the reply for a plain interest"
 tools:
   - "find_similar_facts"
+  - "read_profile"
   - "lookup_place"
   - "ask_choice"
   - "saveExtractedFacts"
@@ -29,7 +30,8 @@ to do with it. Offer the fact and say one short thing back, with no question mar
 
 Asking "what do you like about chess" or "do you play competitively" buys nothing. It costs a turn,
 and the answer changes no topic you would generate. Ask only where the statement is genuinely
-ambiguous between two different subjects, and then use `ask_choice` rather than prose.
+ambiguous between two different subjects, or a missing detail changes which news matters (the fact
+rules above), and then use `ask_choice` rather than prose.
 
 ## One fact per interest
 "I play chess and I follow Formula 1" is two elements, not one. They retrieve entirely separate
@@ -47,10 +49,16 @@ stapling it here produces topics about a place they did not mention in this brea
 - Bad: "Plays chess in Hamburg".
 
 ## Tied to a fact already known
-When the interest touches a fact in Known Facts (their work, their home, their family), it is a
-stake: `has_stake` true, and the statement names that link. An architect into 3D printing is
-"Follows 3D printing in construction". A club from their home city is a stake too. An interest
-that touches no known fact keeps `has_stake` false.
+When the interest touches a fact in Known Facts (their work, their home, their family), the
+statement names that link. An architect into 3D printing is "Follows 3D printing in
+construction".
+
+## A news ask is a fact
+Only an explicit ask to follow or track a story is a follow. Any other ask for news is a fact, alone
+or beside another fact, one per part. "Show me ferry strike news for Hamburg" is "Wants news on
+ferry strikes in Hamburg". "I run a bakery, show bakery news and weather" is "Runs a bakery" and
+"Wants weather news". Leave out an ask the other fact already covers: bakery news comes with running
+a bakery. Weather means weather news and warnings: Mera reads published news only.
 
 ## The attribute key is one of six
 There is no single interests key. Pick the one that matches, exactly as written:
@@ -73,7 +81,7 @@ Copy the key to the character. An invented key matches nothing and the fact stop
 own kind.
 
 ## A trip carries its dates
-A trip is a stake (`has_stake` true), and the feed stops treating the place as theirs once the trip
+A trip is their own, and the feed stops treating the place as theirs once the trip
 has ended, so the statement carries when it is, in their own terms.
 
 - Good: "Trip to Gothenburg for a book fair, 3 to 5 May", "Trip to Lyon next weekend".
@@ -89,7 +97,7 @@ the check runs against interests rather than the whole persona.
 
 - No match: offer as new. Most interests are additive, and a person may hold many.
 - Same key, a NARROWER version of something held: "I play blitz chess" against "Plays chess" is a
-  refinement. Offer it with `replaces` set and say so in one line.
+  refinement. Offer it with `replaces` set.
 - Same key, a different interest: NOT a replacement. Chess and Formula 1 coexist. Adding one never
   retires another, and this is the most common mistake here.
 - They have stopped: "I do not follow Formula 1 any more" is a deletion, not a negative fact. Route

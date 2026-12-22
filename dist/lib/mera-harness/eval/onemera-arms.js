@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.STAY_ROUTER_BODY = exports.SETUP_ROUTER_BODY = exports.S3_ROUTER_BODY = exports.S3B_ROUTER_BODY = exports.S1_5_ROUTER_BODY = exports.ACK_REQUEST_ROUTER_BODY = exports.ACK_CAPABILITY_ROUTER_BODY = void 0;
+exports.STAY_ROUTER_BODY = exports.SETUP_ROUTER_BODY = exports.S3_ROUTER_BODY = exports.S3B_ROUTER_BODY = exports.S1_5_ROUTER_BODY = exports.ROUTINE_ROUTER_BODY = exports.PLACELESS_ASK_ROUTER_BODY = exports.NEWS_ASK_ROUTER_BODY = exports.ACK_REQUEST_ROUTER_BODY = exports.ACK_CAPABILITY_ROUTER_BODY = void 0;
 exports.ensureOnemeraArms = ensureOnemeraArms;
 // mera-harness/eval: the router step arms (one step's control and candidate).
 //
@@ -16,8 +16,8 @@ exports.ensureOnemeraArms = ensureOnemeraArms;
 // the floor the candidate is judged against. The recent-conversation, feed-tuning and
 // follow-story steps shipped into router.md, and so did ack-capability and identity-ack; their arms are
 // gone. The bodies stay because each is derived from the one before it:
-// SETUP_ROUTER_BODY is router.md byte for byte (a test pins it), and
-// STAY_ROUTER_BODY is the router before it.
+// PLACELESS_ASK_ROUTER_BODY is router.md byte for byte (a test pins it), and
+// ROUTINE_ROUTER_BODY is the router before it.
 
 /** The recent-conversation router: feed_tuning, the card exception and routing a message that
  *  points back by the action it asks for. The base the later bodies swap from. */
@@ -65,6 +65,18 @@ const STAY_ROUTER_BODY = exports.STAY_ROUTER_BODY = [["- A relative's location i
  *  persona" refused or explained links on the question path. The Step 3
  *  paragraph pays for the new intent and row. */
 const SETUP_ROUTER_BODY = exports.SETUP_ROUTER_BODY = [['  servers keep, encryption, plans, limits, how much Mera reads a day, the licence, fact or follow.\n', '  servers keep, encryption, plans, limits, how much Mera reads a day, the licence, fact or follow.\n' + '- **profile_setup**: the turn asks for help to set up, build or finish their profile or persona, or\n' + '  what to tell you next. Never about_mera.\n'], ['| about_mera | `conversation/about-mera` |\n', '| about_mera | `conversation/about-mera` |\n| profile_setup | `conversation/profile-setup` |\n'], ['Not this router,\nnot the topic guidelines (a background call reaches those, a route never does), and not the two\n' + '`generic` preambles, which are concatenated ahead of a leaf and are never a destination. Every id\n' + 'in that index is a legal answer and nothing outside it is.', 'Not this router,\nthe topic guidelines or the two `generic` preambles. Every id in that index is a legal answer and\n' + 'nothing outside it is.']].reduce((body, [from, to]) => swap(body, from, to), STAY_ROUTER_BODY);
+
+/** A message that only asks to see news is an explicit ask to follow it. Not measured yet. */
+const NEWS_ASK_ROUTER_BODY = exports.NEWS_ASK_ROUTER_BODY = [['  Olympiakos", said about themselves, is **new_fact** interest.\n', '  Olympiakos", said about themselves, is **new_fact** interest.\n' + '- Only asking to see news ("show me storm warnings for Lyon"), nothing about themselves, is\n' + '  **follow_story**.\n'], ['- Between **new_fact** and **chat**, pick new_fact. A fact skill is allowed to propose nothing, so\n' + '  the cost of being wrong is one empty turn. Chat cannot propose anything, so the cost of being\n' + '  wrong there is a fact lost for good. Prefer the branch that can recover.', '- Between **new_fact** and **chat**, pick new_fact: a fact skill may propose nothing, while chat\n' + '  loses the fact for good.']].reduce((body, [from, to]) => swap(body, from, to), SETUP_ROUTER_BODY);
+
+/** The router of the explicit-follow rule: a news ask without follow or track is a fact, and a
+ *  routine of the reader's day is an interest even when it names work. Paid for by trimming
+ *  repeats of the voice rules and the Step 3 note. */
+const ROUTINE_ROUTER_BODY = exports.ROUTINE_ROUTER_BODY = [['- Only asking to see news ("show me storm warnings for Lyon"), nothing about themselves, is\n' + '  **follow_story**.\n', '- Asking to see news ("show me storm warnings for Lyon") without saying follow or track is\n' + '  **new_fact** interest: it is added as a fact.\n'], [' possessions, and anything the other four miss |', ' possessions, daily routines, and anything the other four miss |'], ['  the move.\n- Two subjects in one turn:', '  the move.\n' + '- A routine of their day (how they get to work or school, a habit) is **interest**, even when it\n' + '  names work: the subject is the routine, not the job.\n' + '- Two subjects in one turn:'], ['off-topic redirects, branching\ninternally. There is no separate chat skill.', 'off-topic redirects.'], ['- Never use an em dash or an en dash.\n', '']].reduce((body, [from, to]) => swap(body, from, to), NEWS_ASK_ROUTER_BODY);
+
+/** The routine router with the news-ask rule also covering an ask that names no place
+ *  ("show me weather" went to the question skill). */
+const PLACELESS_ASK_ROUTER_BODY = exports.PLACELESS_ASK_ROUTER_BODY = [['- Asking to see news ("show me storm warnings for Lyon") without saying follow or track is\n' + '  **new_fact** interest: it is added as a fact.\n', '- Asking to see news ("show me storm warnings", with or without a place) without saying follow or\n' + '  track is **new_fact** interest.\n']].reduce((body, [from, to]) => swap(body, from, to), ROUTINE_ROUTER_BODY);
 
 /** Registers the current step's arms. None now: the next step adds its control
  *  (ACK_CAPABILITY_ROUTER_BODY or router.md with its skill hidden), a twin and a candidate. */

@@ -387,12 +387,6 @@ Object.defineProperty(exports, "validateChoiceOptions", {
     return _toolContracts.validateChoiceOptions;
   }
 });
-Object.defineProperty(exports, "withImpactQuestion", {
-  enumerable: true,
-  get: function () {
-    return _core.withImpactQuestion;
-  }
-});
 var _types = require("./core/types");
 var _prose = require("./core/prose");
 var _factRemovedTurn = require("./core/fact-removed-turn");

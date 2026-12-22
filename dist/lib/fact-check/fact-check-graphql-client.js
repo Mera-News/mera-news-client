@@ -53,6 +53,13 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
  * phone before that decision are left exactly as they are.
  */
 
+const GET_FACT_CHECK_SOURCED = (0, _client.gql)`
+  query GetFactCheckSourced($articleId: ID!) {
+    factCheck(articleId: $articleId) {
+      ${_factCheckFields.FACT_CHECK_FIELDS_SOURCED}
+    }
+  }
+`;
 const GET_FACT_CHECK = (0, _client.gql)`
   query GetFactCheck($articleId: ID!) {
     factCheck(articleId: $articleId) {
@@ -71,6 +78,25 @@ const GET_FACT_CHECK_LEGACY = (0, _client.gql)`
 /** "Fact check again". The server re-runs a complete/failed row older than a
  *  day and answers it `pending`; sooner, it answers the row unchanged with a
  *  future `recheckAvailableAt`. */
+const REQUEST_FACT_CHECK_AGAIN_SOURCED = (0, _client.gql)`
+  mutation RequestFactCheckAgainSourced($articleId: ID!) {
+    requestFactCheck(articleId: $articleId, recheck: true) {
+      ${_factCheckFields.FACT_CHECK_FIELDS_SOURCED}
+    }
+  }
+`;
+
+/** "Fact check again" with the article URL the stored check was served with:
+ *  the server keeps a check only until the phone has it, and the article
+ *  itself only 48h, so the URL is how it finds the article. Null means checked
+ *  within the last 24h; the stored answer stays. */
+const RECHECK_FACT_CHECK_SOURCED = (0, _client.gql)`
+  mutation RecheckFactCheckSourced($articleId: ID!, $articleUrl: String!, $articleTitle: String) {
+    recheckFactCheck(articleId: $articleId, articleUrl: $articleUrl, articleTitle: $articleTitle) {
+      ${_factCheckFields.FACT_CHECK_FIELDS_SOURCED}
+    }
+  }
+`;
 const REQUEST_FACT_CHECK_AGAIN = (0, _client.gql)`
   mutation RequestFactCheckAgain($articleId: ID!) {
     requestFactCheck(articleId: $articleId, recheck: true) {
@@ -94,21 +120,44 @@ const isArticleGone = err => graphQLErrorCodes(err).includes('NOT_FOUND');
 /** Set once a server rejects `recheckAvailableAt` (deployed before it): the
  *  session then reads with the legacy documents and offers no recheck call. */
 let recheckUnsupported = false;
+/** Set once a server rejects claim `sources` (deployed before it): the
+ *  session then uses today's documents. */
+let claimSourcesUnsupported = false;
+/** Set once a server rejects `recheckFactCheck` (deployed before it): the
+ *  session then rechecks with `requestFactCheck(recheck: true)`. */
+let recheckByUrlUnsupported = false;
 
 /** Test seam: forget what an earlier test learned about the server. */
 function resetFactCheckSchemaForTest() {
   recheckUnsupported = false;
+  claimSourcesUnsupported = false;
+  recheckByUrlUnsupported = false;
 }
-
-/** One fact-check read, current document first, the legacy one after a
- *  validation failure (and for the rest of the session). Throws otherwise. */
-async function readFactCheck(key, query, legacy, articleId) {
-  if (!recheckUnsupported) {
+/** One fact-check read: the sourced document first, then today's, then the
+ *  legacy one, each step down after a validation failure and for the rest of
+ *  the session. Throws otherwise. */
+async function readFactCheck(key, docs, articleId) {
+  const tiers = [{
+    query: docs.sourced,
+    skip: () => claimSourcesUnsupported || recheckUnsupported,
+    latch: () => {
+      claimSourcesUnsupported = true;
+    }
+  }, {
+    query: docs.current,
+    skip: () => recheckUnsupported,
+    latch: () => {
+      recheckUnsupported = true;
+    }
+  }];
+  for (const tier of tiers) {
+    if (tier.skip()) continue;
     try {
+      // eslint-disable-next-line no-await-in-loop -- each tier only after the one before failed
       const {
         data
       } = await _apolloClient.default.query({
-        query,
+        query: tier.query,
         variables: {
           articleId
         },
@@ -120,13 +169,13 @@ async function readFactCheck(key, query, legacy, articleId) {
       return data?.[key] ?? null;
     } catch (err) {
       if (!isValidationFailure(err)) throw err;
-      recheckUnsupported = true;
+      tier.latch();
     }
   }
   const {
     data
   } = await _apolloClient.default.query({
-    query: legacy,
+    query: docs.legacy,
     variables: {
       articleId
     },
@@ -198,7 +247,11 @@ async function storeServerFactCheck(articleId, row, articleTitle) {
  * check had failed).
  */
 async function fetchFactCheck(articleId) {
-  const row = await readFactCheck('factCheck', GET_FACT_CHECK, GET_FACT_CHECK_LEGACY, articleId);
+  const row = await readFactCheck('factCheck', {
+    sourced: GET_FACT_CHECK_SOURCED,
+    current: GET_FACT_CHECK,
+    legacy: GET_FACT_CHECK_LEGACY
+  }, articleId);
   return {
     terminal: !!row && (0, _factCheckState.isTerminalStatus)(row.status),
     row
@@ -289,6 +342,13 @@ explicit = false) {
     };
   }
 }
+const GET_CACHED_FACT_CHECK_SOURCED = (0, _client.gql)`
+  query GetCachedFactCheckSourced($articleId: ID!) {
+    cachedFactCheck(articleId: $articleId) {
+      ${_factCheckFields.FACT_CHECK_FIELDS_SOURCED}
+    }
+  }
+`;
 const GET_CACHED_FACT_CHECK = (0, _client.gql)`
   query GetCachedFactCheck($articleId: ID!) {
     cachedFactCheck(articleId: $articleId) {
@@ -322,10 +382,19 @@ async function requestFactCheckAgain(articleId, articleTitle) {
       suggestionId: null,
       title: articleTitle ?? null
     }, Date.now(), true);
-    const {
-      data
-    } = await _apolloClient.default.mutate({
-      mutation: REQUEST_FACT_CHECK_AGAIN,
+    const byUrl = await recheckByUrl(articleId, articleTitle);
+    if (byUrl !== undefined) {
+      if (byUrl === null) {
+        // Checked recently: nothing started, so nothing to wait for.
+        await (0, _factCheckSettled.forgetFactCheckAsked)(articleId);
+        return 'not-asked';
+      }
+      await storeServerFactCheck(articleId, byUrl, articleTitle);
+      if (!(0, _factCheckState.isTerminalStatus)(byUrl.status)) ensureAskedFactCheckPoller();
+      return 'asked';
+    }
+    const send = mutation => _apolloClient.default.mutate({
+      mutation,
       variables: {
         articleId
       },
@@ -333,7 +402,17 @@ async function requestFactCheckAgain(articleId, articleTitle) {
         expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_FOUND']
       }
     });
-    const row = data?.requestFactCheck ?? null;
+    let answer = null;
+    if (!claimSourcesUnsupported) {
+      try {
+        answer = await send(REQUEST_FACT_CHECK_AGAIN_SOURCED);
+      } catch (err) {
+        if (!isValidationFailure(err)) throw err;
+        claimSourcesUnsupported = true;
+      }
+    }
+    answer ??= await send(REQUEST_FACT_CHECK_AGAIN);
+    const row = answer.data?.requestFactCheck ?? null;
     if (row) await storeServerFactCheck(articleId, row, articleTitle);
     if (row && !(0, _factCheckState.isTerminalStatus)(row.status)) ensureAskedFactCheckPoller();
     return row ? 'asked' : 'not-asked';
@@ -359,13 +438,47 @@ async function requestFactCheckAgain(articleId, articleTitle) {
   }
 }
 
+/** `recheckFactCheck` with the stored check's URL. Undefined when it was not
+ *  sent (no stored URL, or a server without it, which latches the session);
+ *  otherwise the server's answer. Throws like the other sends. */
+async function recheckByUrl(articleId, articleTitle) {
+  if (recheckByUrlUnsupported || claimSourcesUnsupported) return undefined;
+  const stored = await (0, _factCheckRecordService.getFactCheckForClaim)(articleId);
+  const articleUrl = stored?.payload?.articleUrl;
+  if (!articleUrl) return undefined;
+  try {
+    const {
+      data
+    } = await _apolloClient.default.mutate({
+      mutation: RECHECK_FACT_CHECK_SOURCED,
+      variables: {
+        articleId,
+        articleUrl,
+        articleTitle: articleTitle ?? stored?.articleTitle ?? null
+      },
+      context: {
+        expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_FOUND']
+      }
+    });
+    return data?.recheckFactCheck ?? null;
+  } catch (err) {
+    if (!isValidationFailure(err)) throw err;
+    recheckByUrlUnsupported = true;
+    return undefined;
+  }
+}
+
 /** One read-only re-read through `cachedFactCheck`, stored through the one
- *  store. Never throws; returns the settled-or-not state it saw, or null
- *  when the read failed or the server has no row. */
+ *  store. Never throws; returns the settled-or-not state it saw, `missing`
+ *  when the server has no row, or null when the read failed. */
 async function rereadFactCheck(articleId, articleTitle) {
   try {
-    const row = await readFactCheck('cachedFactCheck', GET_CACHED_FACT_CHECK, GET_CACHED_FACT_CHECK_LEGACY, articleId);
-    if (!row) return null;
+    const row = await readFactCheck('cachedFactCheck', {
+      sourced: GET_CACHED_FACT_CHECK_SOURCED,
+      current: GET_CACHED_FACT_CHECK,
+      legacy: GET_CACHED_FACT_CHECK_LEGACY
+    }, articleId);
+    if (!row) return 'missing';
     await storeServerFactCheck(articleId, row, articleTitle);
     return {
       terminal: (0, _factCheckState.isTerminalStatus)(row.status)
@@ -412,7 +525,10 @@ async function reconcileAskedFactChecks() {
       // eslint-disable-next-line no-await-in-loop -- bounded, and each
       // store must land before the next read decides anything.
       const seen = await rereadFactCheck(ask.articleId, ask.title);
-      if (!seen || !seen.terminal) waiting++;
+      if (seen === 'missing') {
+        // eslint-disable-next-line no-await-in-loop -- as above
+        if (await reaskMissingFactCheck(ask)) waiting++;
+      } else if (!seen || !seen.terminal) waiting++;
     }
   } catch (err) {
     _logger.default.captureException(err, {
@@ -423,6 +539,53 @@ async function reconcileAskedFactChecks() {
     });
   }
   return waiting;
+}
+
+/**
+ * The server holds no row for a check this phone asked for and has not seen settle: another phone
+ * read it first and the server deleted it after delivery. Asks once more through the billed
+ * `factCheck` (within the server's daily cap); a second miss, or a miss on that ask, forgets the ask
+ * so it is not re-read on every return. Returns whether it is still waiting. Never throws.
+ */
+async function reaskMissingFactCheck(ask) {
+  try {
+    const local = await (0, _factCheckRecordService.getFactCheckForClaim)(ask.articleId);
+    // No local row (nothing to settle) or already settled: as before, nothing to ask.
+    if (!local) return true;
+    if ((0, _factCheckState.isTerminalStatus)(local.status)) return false;
+    if (ask.reasked) {
+      await (0, _factCheckSettled.forgetFactCheckAsked)(ask.articleId);
+      return false;
+    }
+    await (0, _factCheckSettled.recordFactCheckAsked)({
+      articleId: ask.articleId,
+      suggestionId: ask.suggestionId,
+      title: ask.title,
+      reasked: true
+    }, ask.askedAt);
+    const outcome = await fetchFactCheck(ask.articleId);
+    if (!outcome.row) {
+      await (0, _factCheckSettled.forgetFactCheckAsked)(ask.articleId);
+      return false;
+    }
+    await storeServerFactCheck(ask.articleId, outcome.row, ask.title);
+    return !outcome.terminal;
+  } catch (err) {
+    if (isArticleGone(err)) {
+      await (0, _factCheckSettled.forgetFactCheckAsked)(ask.articleId);
+      return false;
+    }
+    _logger.default.captureException(err, {
+      tags: {
+        service: 'fact-check-graphql-client',
+        method: 'reaskMissingFactCheck'
+      },
+      extra: {
+        articleId: ask.articleId
+      }
+    });
+    return true;
+  }
 }
 
 /** How often, and for how long, the in-session poller re-reads. Most checks

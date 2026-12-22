@@ -94,17 +94,20 @@ function isUnreadableAnswer(err) {
  * the one the chat turn chose, else the one the fact's attribute implies, else
  * `topics/generic`.
  */
-async function runSkillGuided(payload, fact, ownTopics, declined) {
+async function runSkillGuided(payload, fact, ownTopics, declined, home) {
   const out = await (0, _meraHarness.generateTopicsForFact)({
-    // Places are read from the fact now, never from the job payload.
+    // Places and home are read now, never from the job payload.
     fact: {
       statement: fact.statement,
       questionnaireAttribute: fact.questionnaireAttribute ?? null,
       ...((0, _factPlaces.describeFactPlaces)(fact) ? {
         places: (0, _factPlaces.describeFactPlaces)(fact)
+      } : {}),
+      ...(home ? {
+        home
       } : {})
     },
-    skillId: payload.skillId ?? (0, _meraHarness.topicSkillForAttribute)(fact.questionnaireAttribute),
+    skillId: (0, _factService.topicSkillFor)(fact, payload.skillId),
     existingTopics: ownTopics,
     declinedTopics: [...declined],
     append: payload.mode === 'append',
@@ -159,7 +162,7 @@ async function runSkillGuided(payload, fact, ownTopics, declined) {
 /** What a run reports. Never the statement or a topic text: both are persona content. */
 function topicGenFailureContext(payload, fact) {
   return {
-    skillId: payload.skillId ?? (0, _meraHarness.topicSkillForAttribute)(fact.questionnaireAttribute),
+    skillId: (0, _factService.topicSkillFor)(fact, payload.skillId),
     attribute: fact.questionnaireAttribute ?? null
   };
 }
@@ -224,7 +227,7 @@ async function handleTopicGenJob(payload) {
  * did not keep and stamp the fact, in one write. An answer with nothing usable changes nothing, so the
  * next launch retries this fact. Returning an old topic again keeps it.
  */
-async function finishRegenerate(factId, generated, ownTopics, declined, skillId) {
+async function finishRegenerate(factId, generated, ownTopics, declined, skillId, home) {
   const wanted = freshTopics(generated, [], declined);
   // A thin answer must not thin the feed: below the kind's floor the old topics stay.
   if (wanted.length < Math.ceil((0, _topicCall.topicCountRange)(skillId).min / 2)) {
@@ -234,6 +237,7 @@ async function finishRegenerate(factId, generated, ownTopics, declined, skillId)
       outcome: 'nothing-new'
     };
   }
+  if (home !== undefined) await (0, _factService.stampTopicHome)(factId, home);
   const fresh = freshTopics(wanted, ownTopics, declined);
   if (fresh.length > 0) await (0, _topicGenerationStatusService.completeTopicGeneration)(factId, fresh);
   const retired = await (0, _topicRegenerationService.retireReplacedFactTopics)(factId, new Set(wanted.map(_topicService.normalizeTopicText)));
@@ -282,10 +286,13 @@ async function runTopicGen(payload) {
     veto: 0,
     filter: 0
   };
+  /** The Home line a cloud run used; undefined on device, which sends none and stamps none. */
+  let home;
   try {
     // A job queued in cloud mode runs the on-device branch if the mode has since changed.
     if (payload.useCloud && !(await (0, _onDeviceGate.isOnDeviceMode)())) {
-      const run = await runSkillGuided(payload, fact, vetoTopics, declined);
+      home = await (0, _factService.readHomeLine)(fact.id, allFacts);
+      const run = await runSkillGuided(payload, fact, vetoTopics, declined, home);
       generated = run.topics;
       dropped = run.dropped;
     } else {
@@ -350,7 +357,10 @@ async function runTopicGen(payload) {
       outcome: 'nothing-new'
     };
   }
-  if (regenerate) return finishRegenerate(payload.factId, generated, ownTopics, declined, payload.skillId ?? (0, _meraHarness.topicSkillForAttribute)(fact.questionnaireAttribute));
+  if (regenerate) return finishRegenerate(payload.factId, generated, ownTopics, declined, (0, _factService.topicSkillFor)(fact, payload.skillId), home);
+  // The home this answer was made with, so a later home change knows to regenerate it. Never on
+  // Suggest more: it adds to topics made with the old home, and a new stamp would hide that.
+  if (home !== undefined && generated.length > 0 && !append) await (0, _factService.stampTopicHome)(payload.factId, home);
   const topics = freshTopics(generated, ownTopics, declined);
   // Counts only: a debug line is a breadcrumb in development builds and on anyone's console.
   _logger.default.debug('[topic-gen] generated', {

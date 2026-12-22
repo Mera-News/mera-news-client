@@ -76,6 +76,9 @@ function notifyMeraAiAccessChange() {
     // Topic jobs that waited run now, not at the next idle poll.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("../inference/InferenceQueue").inferenceQueue.notify();
+    // A version sweep or home change skipped while off runs now, not at the next launch.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    void require("../database/services/topic-regeneration-service").catchUpTopicRegeneration();
   }
   for (const l of [...listeners]) l(allowed);
 }

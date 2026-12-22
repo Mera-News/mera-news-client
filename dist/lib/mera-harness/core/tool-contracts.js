@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.WEB_SEARCH_TOOL = exports.SKILL_TOOL_ORDER = exports.SEARCH_NEWS_TOOL = exports.SAVE_INTEREST_FACTS_TOOL = exports.SAVE_FACTS_TOOL = exports.PROPOSE_TRACK_TOOL = exports.PROPOSE_CHANGES_TOOL = exports.MIN_CHOICE_OPTIONS = exports.MAX_CHOICE_OPTIONS = exports.LOOKUP_PLACE_TOOL = exports.LOAD_SKILL_TOOL = exports.HARNESS_TOOLS = exports.FIND_SIMILAR_FACTS_TOOL = exports.EXPLAIN_MERA_TOPIC_IDS = exports.EXPLAIN_MERA_TOOL = exports.DELETE_FACTS_TOOL = exports.CONTINUATION_TOOLS = exports.CANCEL_PROPOSAL_TOOL = exports.ASK_CHOICE_TOOL = exports.APPLY_PROPOSAL_TOOL = void 0;
+exports.WEB_SEARCH_TOOL = exports.SKILL_TOOL_ORDER = exports.SEARCH_NEWS_TOOL = exports.SAVE_FACTS_TOOL = exports.READ_PROFILE_TOOL = exports.PROPOSE_TRACK_TOOL = exports.PROPOSE_CHANGES_TOOL = exports.MIN_CHOICE_OPTIONS = exports.MAX_CHOICE_OPTIONS = exports.LOOKUP_PLACE_TOOL = exports.LOAD_SKILL_TOOL = exports.HARNESS_TOOLS = exports.FIND_SIMILAR_FACTS_TOOL = exports.EXPLAIN_MERA_TOPIC_IDS = exports.EXPLAIN_MERA_TOOL = exports.DELETE_FACTS_TOOL = exports.CONTINUATION_TOOLS = exports.CANCEL_PROPOSAL_TOOL = exports.ASK_CHOICE_TOOL = exports.APPLY_PROPOSAL_TOOL = void 0;
 exports.toolsForLeg = toolsForLeg;
 exports.validateChoiceOptions = validateChoiceOptions;
 // mera-harness/core — the tool wire contract. PURE, RN-free.
@@ -65,6 +65,23 @@ const FIND_SIMILAR_FACTS_TOOL = exports.FIND_SIMILAR_FACTS_TOOL = {
     }
   }
 };
+
+/**
+ * Read-only, with NO argument: tool arguments sit outside the encrypted body,
+ * so nothing personal goes in one. The answer goes back inside it.
+ */
+const READ_PROFILE_TOOL = exports.READ_PROFILE_TOOL = {
+  type: 'function',
+  function: {
+    name: 'read_profile',
+    description: "Read the reader's home, saved facts, followed stories and languages. Call it when a question or its options need that context, such as offering their home city first. It changes nothing.",
+    parameters: {
+      type: 'object',
+      properties: {},
+      required: []
+    }
+  }
+};
 const LOOKUP_PLACE_TOOL = exports.LOOKUP_PLACE_TOOL = {
   type: 'function',
   function: {
@@ -98,7 +115,7 @@ const ASK_CHOICE_TOOL = exports.ASK_CHOICE_TOOL = {
   type: 'function',
   function: {
     name: 'ask_choice',
-    description: 'Ask the user to pick between 2 or 3 readings, shown as tap chips. Use it when a place is ambiguous, or when a new fact might replace one they already have. Never to pick between separate facts: offer every one of those with saveExtractedFacts. This ENDS your turn: the tap arrives as their next message. Ask nothing else in the same turn.',
+    description: 'Ask the user to pick between 2 or 3 readings, shown as tap chips. Use it when a place is ambiguous, when a new fact might replace one they already have, or when a missing detail would change which news matters. Never to pick between separate facts: offer every one of those with saveExtractedFacts. This ENDS your turn: the tap arrives as their next message. Ask nothing else in the same turn.',
     parameters: {
       type: 'object',
       properties: {
@@ -158,69 +175,15 @@ const SAVE_FACTS_TOOL = exports.SAVE_FACTS_TOOL = {
               replaces: {
                 type: 'string'
               },
+              ends_at: {
+                type: 'string'
+              },
               placeChain: {
                 type: 'object',
                 properties: {}
               }
             },
             required: ['statement']
-          }
-        }
-      },
-      required: ['extracted_user_information']
-    }
-  }
-};
-
-/**
- * THE SAVE ON A `facts/interest` LEG: two required slots, because prompt
- * emphasis is not a lever on this model. Residence, work and family never see
- * them. The loop reads `has_stake`, not the model: false leaves the save and
- * goes to a follow card, `story_subject` is that card's first row. Offered only
- * where a follow card can be staged.
- */
-const SAVE_INTEREST_FACTS_TOOL = exports.SAVE_INTEREST_FACTS_TOOL = {
-  type: 'function',
-  function: {
-    ...SAVE_FACTS_TOOL.function,
-    description: `${SAVE_FACTS_TOOL.function.description} Set has_stake true when they said how this touches their life, work, money, health, family or travel, ` + 'or when it ties to a fact already in Known Facts (their work, home or family); then the statement names that link. ' + 'false when they only said they like it and it ties to nothing known. "I\'m into Formula 1" is false. "I\'m going to the Monaco GP" and "I coach a football club" are true. ' + 'An architect saying "I\'m into 3D printing" is true: "Follows 3D printing in construction". Unsure is false.',
-    parameters: {
-      type: 'object',
-      properties: {
-        extracted_user_information: {
-          type: 'array',
-          description: 'New facts from the user message.',
-          items: {
-            type: 'object',
-            properties: {
-              statement: {
-                type: 'string'
-              },
-              has_stake: {
-                type: 'boolean'
-              },
-              story_subject: {
-                type: 'string',
-                description: 'The subject alone, spelled correctly, in the language they wrote: "Formula 1", never "I\'m into Formula 1". No I, my or into.'
-              },
-              questionnaire_attribute: {
-                type: 'string'
-              },
-              alternatives: {
-                type: 'array',
-                items: {
-                  type: 'string'
-                }
-              },
-              replaces: {
-                type: 'string'
-              },
-              placeChain: {
-                type: 'object',
-                properties: {}
-              }
-            },
-            required: ['statement', 'has_stake', 'story_subject']
           }
         }
       },
@@ -478,9 +441,10 @@ const SEARCH_NEWS_TOOL = exports.SEARCH_NEWS_TOOL = {
 
 /** Every tool a skill's `tools:` list may name, in declaration order. Pinned
  *  to the generator's KNOWN_SKILL_TOOLS by a test. */
-const SKILL_TOOL_ORDER = exports.SKILL_TOOL_ORDER = ['find_similar_facts', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts', 'webSearch', 'explainMera', 'proposeChanges', 'applyProposal', 'cancelProposal', 'proposeTrack', 'searchNews'];
+const SKILL_TOOL_ORDER = exports.SKILL_TOOL_ORDER = ['find_similar_facts', 'read_profile', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts', 'webSearch', 'explainMera', 'proposeChanges', 'applyProposal', 'cancelProposal', 'proposeTrack', 'searchNews'];
 const SKILL_TOOL_DEFS = {
   find_similar_facts: FIND_SIMILAR_FACTS_TOOL,
+  read_profile: READ_PROFILE_TOOL,
   lookup_place: LOOKUP_PLACE_TOOL,
   ask_choice: ASK_CHOICE_TOOL,
   saveExtractedFacts: SAVE_FACTS_TOOL,
@@ -501,15 +465,15 @@ const SKILL_TOOL_DEFS = {
  */
 function fallbackSkillTools(skillId) {
   if (skillId.startsWith('facts/')) {
-    return ['find_similar_facts', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts'];
+    return ['find_similar_facts', 'read_profile', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts'];
   }
   if (skillId === 'conversation/correction') {
     return ['find_similar_facts', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts'];
   }
-  if (skillId === 'conversation/question') return ['find_similar_facts', 'lookup_place', 'ask_choice', 'webSearch'];
+  if (skillId === 'conversation/question') return ['find_similar_facts', 'read_profile', 'lookup_place', 'ask_choice', 'webSearch'];
   if (skillId === 'conversation/about-mera') return ['find_similar_facts', 'lookup_place', 'ask_choice', 'explainMera'];
   if (skillId === 'conversation/follow-story') return ['applyProposal', 'cancelProposal', 'proposeTrack'];
-  if (skillId === 'conversation/profile-setup') return ['find_similar_facts'];
+  if (skillId === 'conversation/profile-setup') return ['find_similar_facts', 'read_profile'];
   return ['find_similar_facts', 'lookup_place', 'ask_choice'];
 }
 
@@ -530,9 +494,7 @@ function fallbackSkillTools(skillId) {
  * the model cannot see is one it cannot spend a leg on.
  */
 function toolsForLeg(opts) {
-  // The stake slots go wherever this skill can save, and only where they can be acted on.
-  const saveTool = opts.skillLoaded === 'facts/interest' && opts.tracks === true ? SAVE_INTEREST_FACTS_TOOL : SAVE_FACTS_TOOL;
-  if (opts.forcingProposal) return withoutChoice([saveTool, ASK_CHOICE_TOOL], opts.allowChoice);
+  if (opts.forcingProposal) return withoutChoice([SAVE_FACTS_TOOL, ASK_CHOICE_TOOL], opts.allowChoice);
   const cardTools = () => opts.cards && opts.pendingCard ? [...(opts.pendingCard.appliable ? [APPLY_PROPOSAL_TOOL] : []), CANCEL_PROPOSAL_TOOL] : [];
   if (opts.skillLoaded === null) {
     if (opts.wideRouteLeg) return withoutChoice([...HARNESS_TOOLS], opts.allowChoice);
@@ -546,11 +508,12 @@ function toolsForLeg(opts) {
     if (name === 'proposeChanges') return opts.cards === true;
     if (name === 'proposeTrack') return opts.tracks === true;
     if (name === 'searchNews') return opts.searchNews === true;
+    if (name === 'read_profile') return opts.readProfile === true;
     if (name === 'applyProposal') return opts.cards === true && opts.pendingCard?.appliable === true;
     if (name === 'cancelProposal') return opts.cards === true && !!opts.pendingCard;
     return true;
   });
-  return withoutChoice(offered.map(name => name === 'saveExtractedFacts' ? saveTool : SKILL_TOOL_DEFS[name]), opts.allowChoice);
+  return withoutChoice(offered.map(name => SKILL_TOOL_DEFS[name]), opts.allowChoice);
 }
 function withoutChoice(tools, allowChoice) {
   return allowChoice === false ? tools.filter(t => t.function.name !== 'ask_choice') : tools;
@@ -575,4 +538,4 @@ const HARNESS_TOOLS = exports.HARNESS_TOOLS = [LOAD_SKILL_TOOL, FIND_SIMILAR_FAC
  * `ask_choice` is NOT here: it terminates. Adding a name to this set is the
  * whole wiring for continuation.
  */
-const CONTINUATION_TOOLS = exports.CONTINUATION_TOOLS = new Set(['load_skill', 'find_similar_facts', 'lookup_place', 'explainMera', 'searchNews', 'webSearch']);
+const CONTINUATION_TOOLS = exports.CONTINUATION_TOOLS = new Set(['load_skill', 'find_similar_facts', 'read_profile', 'lookup_place', 'explainMera', 'searchNews', 'webSearch']);

@@ -5,6 +5,7 @@ Object.defineProperty(exports, "__esModule", {
 });
 exports.commitFactChoices = void 0;
 var _factService = require("../database/services/fact-service");
+var _factExpiry = require("../database/services/fact-expiry");
 var _topicGenerationStatusService = require("../database/services/topic-generation-status-service");
 var _factConflict = require("../news-harness/persona-management/fact-conflict");
 var _factRules = require("../news-harness/persona-management/fact-rules");
@@ -53,7 +54,8 @@ async function commitFactChoicesLocal(choices, options = {}) {
   const savedForConflict = [];
   const freshEntries = [];
   for (const choice of wanted) {
-    const statement = choice.statement.trim();
+    const endsAt = (0, _factRules.upcomingEndDate)(choice.endsAt, Date.now());
+    const statement = (0, _factRules.withKeptEndDate)(choice.statement.trim(), choice.endsAt, endsAt);
     const already = existingByStatement.get((0, _factRules.normalizeStatement)(statement));
     if (already) {
       // Already saved — a double tap, or the same reading arrived twice. Report
@@ -73,12 +75,25 @@ async function commitFactChoicesLocal(choices, options = {}) {
     // addFact otherwise leaves the column NULL, which renders as done, so a
     // saved fact would flash done while its generation run is still ahead of
     // it. This path always enqueues, so it always owns that status.
+    // The skill is stored on the fact so a later regenerate run uses it, not the attribute's guess.
+    const skill = {
+      ...(choice.skillId ? {
+        [_factService.FACT_TOPIC_SKILL]: [choice.skillId]
+      } : {}),
+      ...(endsAt ? {
+        [_factExpiry.FACT_ENDS_AT]: [endsAt]
+      } : {})
+    };
     const saved = choice.replaces ? await (0, _factService.replaceFact)(choice.replaces, {
       statement,
+      ...(Object.keys(skill).length > 0 ? {
+        metadata: skill
+      } : {}),
       questionnaire: choice.questionnaire,
       topicsStatus: 'pending'
     }) : await (0, _factService.addFact)(statement, {
-      [_topicGenerationStatusService.TOPICS_FROM_CHAT]: true
+      [_topicGenerationStatusService.TOPICS_FROM_CHAT]: true,
+      ...skill
     }, choice.questionnaire, {
       topicsStatus: 'pending'
     });

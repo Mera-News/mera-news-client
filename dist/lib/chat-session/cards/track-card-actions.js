@@ -3,8 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.addProfileOffer = addProfileOffer;
-exports.askProfileImpact = askProfileImpact;
+exports.addTrackAsFact = addTrackAsFact;
 exports.dismissTrackCard = dismissTrackCard;
 exports.followTickedOptions = followTickedOptions;
 exports.growTrackCard = growTrackCard;
@@ -257,33 +256,35 @@ function dismissTrackCard(source, proposalId) {
 }
 
 /**
- * "Add to my profile instead": never a commit. The fixed question joins the
- * thread with no model call, and the reader's answer is an ordinary turn.
+ * "Add as a fact instead": the card's first option (the reader's own words) is
+ * saved as a fact under the interest guideline, and the card settles as added.
+ * Rows already followed stay followed. False leaves the card as it was.
  */
-async function askProfileImpact(source, question) {
-  patchTrackCard(source, () => ({
-    profileStep: 'asking'
-  }));
-  await (0, _chatSession.askImpactQuestion)(question);
-}
-
-/**
- * "Add it anyway": Mera recommends and never restricts. Commits as written, so
- * topics run as usual, and settles the store's waiting proposal. Rows already
- * followed stay followed. False leaves the card as it was, to tap again.
- */
-async function addProfileOffer(source, proposalId, offer) {
+async function addTrackAsFact(source, proposal) {
+  const first = trackActions(proposal.actions)[0];
+  // Fact statements are English; the first option's search is the reader's own words in English.
+  // shortcut: the subject stands in for a sentence ("Tour de France"); add a proposeTrack field for
+  // a model-written statement if readers find the wording thin.
+  const statement = (first?.searchText || first?.label || '').trim();
+  if (!statement) return false;
   try {
-    const saved = await (0, _factChoiceActions.commitAsWritten)(offer);
+    const saved = await (0, _factChoiceActions.commitAsWritten)([{
+      statement: statement,
+      topic_skill_id: 'topics/interest'
+    }]);
     patchTrackCard(source, () => ({
       profileStep: 'added',
-      profileSaved: saved
+      profileSaved: saved,
+      profileOffer: [{
+        statement: statement,
+        topic_skill_id: 'topics/interest'
+      }]
     }));
     const store = _floatingChatStore.useFloatingChatStore.getState();
-    if (store.proposal?.id === proposalId) store.resolveProposal('applied');
+    if (store.proposal?.id === proposal.id) store.resolveProposal('applied');
     return true;
   } catch (err) {
-    _logger.default.error('[track-card] add to profile failed', err, {
+    _logger.default.error('[track-card] add as fact failed', err, {
       resultKey: source.resultKey
     });
     return false;

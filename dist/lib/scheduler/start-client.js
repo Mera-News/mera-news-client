@@ -40,11 +40,11 @@ function startClient({
       void ensureEnglishStoryLabels();
 
       // Once per topic-generation version: fact-made topics are rebuilt after an update that changed
-      // how they are made (skipped on a paired phone).
+      // how they are made (skipped on a paired phone), then any home change a write had to skip.
       const {
-        ensureTopicsRegenerated
+        catchUpTopicRegeneration
       } = require("../database/services/topic-regeneration-service");
-      void ensureTopicsRegenerated();
+      void catchUpTopicRegeneration();
     }).catch(error => _logger.default.captureException(error, {
       tags: {
         component: 'RootLayout',

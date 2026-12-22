@@ -30,6 +30,9 @@ var _toolHandlers = require("./tool-handlers");
 var _webSearchHandler = require("./web-search-handler");
 var _meraProtocolStore = require("../stores/mera-protocol-store");
 var _factService = require("../database/services/fact-service");
+var _trackedStoryService = require("../database/services/tracked-story-service");
+var _rxjs = require("rxjs");
+var _locationService = require("../database/services/location-service");
 var _appLanguageStore = require("../stores/app-language-store");
 var _supportedLanguages = require("../supported-languages");
 var _languageCodes = require("../algorithms/language-codes");
@@ -371,15 +374,6 @@ function makeAgentToolPort(userMessage, onPhase, cards, onTool, stop) {
     ...(cards ? {
       proposeChanges: args => runCard('proposeChanges', args),
       proposeTrack: async args => {
-        // The loop's handover already put the subject first: a reader's phrase
-        // here would be the whole sentence in any language but English.
-        if (Array.isArray(args.storySubjects)) {
-          const {
-            storySubjects: _subjects,
-            ...card
-          } = args;
-          return runCard('proposeTrack', card);
-        }
         // More options sends no message, so a grown card adds nothing.
         const card = (0, _readerPhrase.withReaderPhrase)(args.options, userMessage, appIsEnglish());
         if (!card) return runCard('proposeTrack', args);
@@ -398,6 +392,7 @@ function makeAgentToolPort(userMessage, onPhase, cards, onTool, stop) {
     } : {}),
     findSimilarFacts: args => live('find_similar_facts', args, () => similarFacts(args)),
     lookupPlace: args => live('lookup_place', args, () => lookupPlaceWithFallback(args)),
+    readProfile: () => live('read_profile', {}, readProfile),
     saveExtractedFacts: args => live('saveExtractedFacts', args, () => (0, _toolHandlers.handleSaveExtractedFacts)(args)),
     deleteUserFacts: args => live('deleteUserFacts', args, () => (0, _toolHandlers.handleDeleteUserFacts)(args)),
     // Mera's own reference text; pure and lazy, no network, so no live row.
@@ -414,6 +409,20 @@ function makeAgentToolPort(userMessage, onPhase, cards, onTool, stop) {
       })
     } : {})
   };
+  async function readProfile() {
+    const [facts, stories, own] = await Promise.all([(0, _factService.getFacts)(), (0, _rxjs.firstValueFrom)((0, _trackedStoryService.observeActive)()), (0, _locationService.readOwnCountry)()]);
+    const residences = facts.filter(_factService.isResidenceFact).map(f => f.statement);
+    const country = own ? _i18nIsoCountries.default.getName(own.toUpperCase(), 'en') : undefined;
+    const appName = (0, _supportedLanguages.promptLanguageName)(_appLanguageStore.useAppLanguageStore.getState().appLanguage);
+    // Capped like every other tool result: a long profile must not outgrow the leg's token budget.
+    const cap = list => list.slice(0, 40).map(t => t.slice(0, 120));
+    return {
+      home: cap([...residences, ...(country ? [country] : [])]),
+      facts: cap(facts.map(f => f.statement)),
+      followedStories: cap(stories.map(s => s.llmHeadline || s.topicText).filter(t => !!t)),
+      languages: [...new Set([appName, 'English'].filter(l => !!l))]
+    };
+  }
   async function similarFacts(args) {
     const similar = await (0, _factSimilarityService.findSimilarFacts)(args.kind ?? null, userMessage, args.limit ?? 5);
     // THE CURRENT HOME, always, on a residence lookup. Similarity is word
@@ -621,6 +630,9 @@ function haltable(port, stop) {
   return {
     findSimilarFacts: a => halted(() => port.findSimilarFacts(a)),
     lookupPlace: a => halted(() => port.lookupPlace(a)),
+    ...(port.readProfile ? {
+      readProfile: () => halted(() => port.readProfile())
+    } : {}),
     saveExtractedFacts: a => halted(() => port.saveExtractedFacts(a)),
     deleteUserFacts: a => halted(() => port.deleteUserFacts(a)),
     ...(port.webSearch ? {

@@ -12,6 +12,7 @@ outputs:
   - "ask_choice, never prose, for an ambiguous place; a replacement is set with replaces and never asked first"
 tools:
   - "find_similar_facts"
+  - "read_profile"
   - "lookup_place"
   - "ask_choice"
   - "saveExtractedFacts"

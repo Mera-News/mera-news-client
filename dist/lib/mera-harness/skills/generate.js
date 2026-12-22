@@ -61,7 +61,8 @@ const SKILL_IDS = ['router', 'facts/generic', 'facts/residence', 'facts/origin',
 // its measured examples.
 const BUDGET = {
   router: 2426,
-  'topics/generic': 1500
+  'topics/generic': 1500,
+  'topics/interest': 1320
 };
 const DEFAULT_BUDGET = 1200;
 
@@ -99,7 +100,7 @@ const ROUTER_ESCAPE_HATCH = ['answer briefly and stop', 'no row matches', 'witho
  * declares them. Pinned to `SKILL_TOOL_ORDER` in core/tool-contracts.ts by a
  * test; kept here because the generator imports nothing from the core.
  */
-const KNOWN_SKILL_TOOLS = exports.KNOWN_SKILL_TOOLS = ['find_similar_facts', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts', 'webSearch', 'explainMera', 'proposeChanges', 'applyProposal', 'cancelProposal', 'proposeTrack', 'searchNews'];
+const KNOWN_SKILL_TOOLS = exports.KNOWN_SKILL_TOOLS = ['find_similar_facts', 'read_profile', 'lookup_place', 'ask_choice', 'saveExtractedFacts', 'deleteUserFacts', 'webSearch', 'explainMera', 'proposeChanges', 'applyProposal', 'cancelProposal', 'proposeTrack', 'searchNews'];
 
 /** Router and fact skills run thinking off, so no phrasing that invites a trace. */
 const DELIBERATION_BANNED = ['reason about', 'consider whether', 'think through', 'weigh whether', 'decide based on'];

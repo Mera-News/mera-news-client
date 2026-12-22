@@ -117,6 +117,12 @@ function readGroupResolutions(result) {
           batch: true
         } : {})
       };
+    } else if (rec.status === 'followed' && typeof rec.label === 'string') {
+      out[id] = {
+        status: 'followed',
+        options: stringArray(rec.options),
+        label: rec.label
+      };
     } else if (rec.status === 'dismissed') {
       out[id] = {
         status: 'dismissed',
@@ -149,6 +155,9 @@ function parseSpine(value) {
       } : {}),
       ...(typeof rec.topicSkillId === 'string' && rec.topicSkillId.trim().length > 0 ? {
         topicSkillId: rec.topicSkillId
+      } : {}),
+      ...(typeof rec.endsAt === 'string' ? {
+        endsAt: rec.endsAt
       } : {})
     });
   });

@@ -3,7 +3,6 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.askImpactQuestion = askImpactQuestion;
 exports.attachChatSession = attachChatSession;
 exports.canRegenerateWithWebSearch = canRegenerateWithWebSearch;
 exports.canRequestMoreOptions = canRequestMoreOptions;
@@ -300,11 +299,6 @@ async function requestMoreOptions(proposalId, cardActions, web) {
     moreOptionsInFlight = false;
     sync();
   }
-}
-
-/** The impact question on a follow card. Answers nothing: the row is the result. */
-async function askImpactQuestion(question) {
-  await live?.engine.askImpact?.(question);
 }
 
 /** An onboarding line, with no model call. False when it did not land: a turn is

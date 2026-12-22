@@ -31,6 +31,8 @@ exports.createAgentTurnState = createAgentTurnState;
 // Tool results
 // ---------------------------------------------------------------------------
 
+/** What `read_profile` returns: read-only, inside the encrypted body, never in an argument. */
+
 /**
  * The place a saved fact carries, as copied back by the model and reconciled
  * against the candidates the port actually returned.

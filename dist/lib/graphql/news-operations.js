@@ -26,7 +26,7 @@ const NEWS_OPERATIONS_NOT_PUBLIC = exports.NEWS_OPERATIONS_NOT_PUBLIC = {
  *  server that passes news through allows them with the list above. */
 const HOST_NEWS_OPERATION_NAMES = exports.HOST_NEWS_OPERATION_NAMES = ['GetNewsPublishers', 'PublicationProfile', 'PublicationProfileLegacy', 'PublicationReadingCriteria', 'SearchPublishers'];
 const ACCOUNT_OPERATION_NAMES = exports.ACCOUNT_OPERATION_NAMES = ['ActiveFeedbackRequests', 'AdvanceOnboardingStage', 'DeleteExpoPushToken', 'FeedbackTree', 'GetReadingPlans', 'GetUserPersona', 'IssueLlmWarning', 'RequestUnblock', 'SubmitFeedbackResponse', 'UnblockRequestStatus', 'UpdateExpoPushToken', 'UpdateNotificationWindow', 'UpdateNotificationsEnabled', 'UpdateProcessingMode', 'UpdateUserConfig'];
-const MERA_SERVICE_OPERATION_NAMES = exports.MERA_SERVICE_OPERATION_NAMES = ['GetCachedFactCheck', 'GetCachedFactCheckLegacy', 'GetFactCheck', 'GetFactCheckLegacy', 'RequestFactCheckAgain'];
+const MERA_SERVICE_OPERATION_NAMES = exports.MERA_SERVICE_OPERATION_NAMES = ['GetCachedFactCheck', 'GetCachedFactCheckLegacy', 'GetCachedFactCheckSourced', 'GetFactCheck', 'GetFactCheckLegacy', 'GetFactCheckSourced', 'RecheckFactCheckSourced', 'RequestFactCheckAgain', 'RequestFactCheckAgainSourced'];
 const NEWS = new Set([...NEWS_OPERATION_NAMES, ...HOST_NEWS_OPERATION_NAMES]);
 
 /** True only for an operation a news server may be sent. Unknown names are not news. */

@@ -6,9 +6,13 @@ Object.defineProperty(exports, "__esModule", {
 exports.MAX_FACT_LENGTH = exports.MAX_FACT_CHOICE_OPTIONS = void 0;
 exports.filterFactChoiceGroups = filterFactChoiceGroups;
 exports.filterNewFacts = filterNewFacts;
+exports.isEndDate = isEndDate;
 exports.normalizeFactEntry = normalizeFactEntry;
 exports.normalizeStatement = void 0;
+exports.upcomingEndDate = upcomingEndDate;
+exports.withKeptEndDate = withKeptEndDate;
 var _normalizeKey = require("../../algorithms/normalize-key");
+var _scoring = require("../article-pipeline/scoring");
 // news-harness — pure fact-acceptance rules.
 //
 // Extracted from lib/chat-tools/tool-handlers.ts::handleSaveExtractedFacts. The
@@ -17,6 +21,32 @@ var _normalizeKey = require("../../algorithms/normalize-key");
 // to filterNewFacts.
 
 const MAX_FACT_LENGTH = exports.MAX_FACT_LENGTH = 200;
+const END_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A real calendar day written YYYY-MM-DD (2026-02-30 is not one). */
+function isEndDate(value) {
+  const m = typeof value === 'string' ? END_DATE.exec(value) : null;
+  return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === value;
+}
+
+/**
+ * The end day to keep, judged against the reader's local today. A day already past moves to next year
+ * (the model writes "until 20 January" in the current year); still past, or not a real day, gives null,
+ * since a past end day would remove the fact at the next cleanup.
+ */
+function upcomingEndDate(value, now) {
+  if (!isEndDate(value)) return null;
+  const today = (0, _scoring.localDay)(now);
+  if (value >= today) return value;
+  const next = `${Number(value.slice(0, 4)) + 1}${value.slice(4)}`;
+  return isEndDate(next) && next >= today ? next : null;
+}
+
+/** The statement with a written end day replaced by the day kept, so a moved year never leaves the old
+ *  date in the fact's own words. */
+function withKeptEndDate(statement, written, kept) {
+  return kept && isEndDate(written) && written !== kept ? statement.split(written).join(kept) : statement;
+}
 
 /** A fact entry from the LLM — either a plain string (legacy) or an object with
  *  questionnaire metadata. */
@@ -179,8 +209,10 @@ function filterFactChoiceGroups(entries, existingStatements) {
     } = filterNewFacts(unique, existingStatements);
     rejected.push(...groupRejected);
     if (accepted.length === 0) continue;
+    const written = typeof entry === 'string' ? undefined : entry.ends_at;
+    const endsAt = upcomingEndDate(written, Date.now());
     groups.push({
-      options: accepted.slice(0, MAX_FACT_CHOICE_OPTIONS).map(a => a.statement),
+      options: accepted.slice(0, MAX_FACT_CHOICE_OPTIONS).map(a => withKeptEndDate(a.statement, written, endsAt)),
       // The attribute belongs to the FACT, not to a reading of it, so it is
       // taken from the entry rather than from whichever option survived.
       // It must reach `addFact`: resolveUserLocationFact keys on it, and a
@@ -191,6 +223,9 @@ function filterFactChoiceGroups(entries, existingStatements) {
       } : {}),
       ...(topicSkillId ? {
         topicSkillId
+      } : {}),
+      ...(endsAt ? {
+        endsAt
       } : {})
     });
   }

@@ -21,6 +21,7 @@ var _floatingChatStore = require("../stores/floating-chat-store");
 var _cloudEngineHelpers = require("./cloud-engine-helpers");
 var _trackOptions = require("./cards/track-options");
 var _engine = require("./engine");
+var _chatModeStore = require("../stores/chat-mode-store");
 var _core = require("../mera-harness/core/core");
 var _historyWindow = require("../news-harness/persona-management/history-window");
 var _aiAccessGate = require("../subscription/ai-access-gate");
@@ -271,6 +272,7 @@ function createCloudEngine(initialAgent) {
         state: agentStateRef.current,
         userMessage,
         forcedSkill,
+        thinking: _chatModeStore.useChatModeStore.getState().thinking,
         deps: (0, _cloudEngineHelpers.withCombinedFactMemory)((0, _agentDevicePort.makeAgentDeps)(userMessage,
         // The route leg's text is not shown while the turn runs.
         () => {}, signal => phaseSinkRef.current?.(signal), stopRef.current.signal, cardTools(), onTool)),
@@ -457,7 +459,7 @@ function createCloudEngine(initialAgent) {
         stream: true,
         route: 'chat-single',
         maxTokens: _constants.CHAT_MAX_OUTPUT_TOKENS,
-        enableThinking: agentRef.current.chatThinking,
+        enableThinking: agentRef.current.chatThinking === true || _chatModeStore.useChatModeStore.getState().thinking,
         onPhase: signal => phaseSinkRef.current?.(signal),
         signal: stopRef.current.signal
       });
@@ -1186,6 +1188,7 @@ function createCloudEngine(initialAgent) {
         userMessage: '',
         deps,
         mode: 'moreOptions',
+        thinking: _chatModeStore.useChatModeStore.getState().thinking,
         moreOptions: {
           shown: req.shown,
           room: req.room,
@@ -1287,20 +1290,6 @@ function createCloudEngine(initialAgent) {
         forcedSkill,
         asked,
         retrying: true
-      });
-    },
-    askImpact: async question => {
-      if (!alive) return;
-      cloud().setMessages(prev => [...prev, {
-        id: `asst-${Date.now()}`,
-        role: 'assistant',
-        content: question
-      }]);
-      // A reopened chat has no turn state yet, and the card can still be tapped there.
-      agentStateRef.current ??= (0, _meraHarness.createAgentState)(await (0, _agentDevicePort.buildAgentPersona)(agentRef.current.id));
-      (0, _meraHarness.withImpactQuestion)(agentStateRef.current.turn, question);
-      cloud().setAgentTurnState({
-        ...agentStateRef.current.turn
       });
     },
     scriptedExchange: async ({

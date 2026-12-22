@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", {
 exports.commitAsWritten = commitAsWritten;
 exports.commitSaveAsWritten = commitSaveAsWritten;
 exports.confirmPendingDelete = confirmPendingDelete;
+exports.followFactInstead = followFactInstead;
 exports.resolveGroup = resolveGroup;
 exports.resolveGroups = resolveGroups;
 var _conversationService = require("../../database/services/conversation-service");
@@ -14,6 +15,9 @@ var _logger = _interopRequireDefault(require("../../logger"));
 var _factCommit = require("../../chat-tools/fact-commit");
 var _toolHandlers = require("../../chat-tools/tool-handlers");
 var _floatingChatStore = require("../../stores/floating-chat-store");
+var _proposalHandlers = require("../../chat-tools/proposal-handlers");
+var _followStory = require("../../news-harness/follow-story");
+var _trackActions = require("../../tracking/track-actions");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // fact-choice-actions — the SIDE-EFFECT half of per-group fact-choice state.
 //
@@ -106,6 +110,41 @@ function resolveGroups(resultKey, entries, baseResult) {
     });
   }
   return settled;
+}
+
+/**
+ * "Follow as a story instead" on a fact card: the statement (English, as every
+ * fact statement is) becomes a followed story and the group is resolved as
+ * followed, so nothing is saved as a fact. False leaves the card pending.
+ */
+async function followFactInstead(card) {
+  const label = card.statement.trim();
+  if (!label) return false;
+  try {
+    const r = await (0, _proposalHandlers.executeProposalActions)([{
+      type: 'track_story',
+      label,
+      searchText: label,
+      subject: (0, _followStory.makeFollowStorySubject)(),
+      labelLanguage: 'en'
+    }], {
+      confirmedByUser: true,
+      syncFeed: false
+    });
+    if (r.applied === 0 || r.errors.length > 0) return false;
+    if (r.alreadyFollowed === 0) void (0, _trackActions.syncFollowedStoryNow)();
+  } catch (err) {
+    _logger.default.error('[fact-choice] follow instead failed', err, {
+      resultKey: card.resultKey
+    });
+    return false;
+  }
+  resolveGroup(card.resultKey, card.groupId, {
+    status: 'followed',
+    options: card.options,
+    label
+  }, card.baseResult);
+  return true;
 }
 
 /** The sentences as written, each with its key and topic guideline. */

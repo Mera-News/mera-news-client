@@ -225,6 +225,7 @@ function stripStateFor(view, deviceWork, engine) {
  *  by the port's method name (`lookupPlace` is not `lookup_place`). */
 const STEP_KIND_BY_TOOL = {
   find_similar_facts: 'facts',
+  read_profile: 'facts',
   lookup_place: 'place',
   saveExtractedFacts: 'write',
   deleteUserFacts: 'remove',

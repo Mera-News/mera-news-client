@@ -4,10 +4,8 @@ Object.defineProperty(exports, "__esModule", {
   value: true
 });
 exports.acceptProposal = exports.SWEEP_COOLDOWN_MS = exports.SANITY_RACE_MS = exports.MIN_PERSONA_AGE_MS = exports.MIN_FACTS_FOR_SWEEP = exports.HYGIENE_PENDING_PRESENTATION_CAP = void 0;
-exports.addFollowInsteadProposal = addFollowInsteadProposal;
 exports.addSanityProposals = addSanityProposals;
 exports.followInsteadTakesFact = followInsteadTakesFact;
-exports.getFollowInsteadState = getFollowInsteadState;
 exports.getPendingCount = getPendingCount;
 exports.getPendingProposals = getPendingProposals;
 exports.rejectProposal = void 0;
@@ -500,46 +498,7 @@ async function addSanityProposals(incoherentFacts, opts) {
   return added.length;
 }
 
-// ── Follow instead (the daily offer) ───────────────────────────────────────
-
-/** What the daily sweep needs before it spends a call. */
-async function getFollowInsteadState() {
-  const [{
-    pending,
-    backlog
-  }, rejected] = await Promise.all([readLive(), readRejected()]);
-  return {
-    rejected,
-    offerWaiting: [...pending, ...backlog].some(p => p.kind === 'follow_instead')
-  };
-}
-
-/**
- * Publish the day's offer. It goes first: a full queue must not park the one
- * proposal that gets a reader out of an empty Feed in the backlog.
- */
-async function addFollowInsteadProposal(proposal) {
-  const {
-    pending,
-    backlog
-  } = await readLive();
-  await publishWithCap([proposal, ...pending, ...backlog]);
-  notifyChange();
-  void _toast.toastManager.showNotifiedToast({
-    type: 'hygiene',
-    source: 'hygiene',
-    title: 'hygiene.followInsteadNotificationTitle',
-    body: 'hygiene.followInsteadNotificationBody',
-    icon: 'cleaning-services',
-    context: {
-      count: await getPendingCount()
-    },
-    actions: [{
-      id: 'review-hygiene',
-      labelKey: 'hygiene.reviewChip'
-    }]
-  });
-}
+// ── Follow instead (offers queued by older builds) ─────────────────────────
 
 /** Whether accepting takes the fact too, which has no undo: always on the no-stake
  *  trigger, and on a flood when this was the fact's last active topic. Read live,

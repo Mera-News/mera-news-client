@@ -11,6 +11,7 @@ var _trackActions = require("../../tracking/track-actions");
 var _AppScheduler = require("../AppScheduler");
 var _backgroundIdle = require("../background-idle");
 var _schedulerPersistence = require("../scheduler-persistence");
+var _factExpiry = require("../../database/services/fact-expiry");
 const SUGGESTION_TTL_MS = 48 * 60 * 60 * 1000;
 const IMPRESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const NOTIFICATION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
@@ -44,6 +45,10 @@ _AppScheduler.AppScheduler.register({
   exclusive: true,
   handler: async (_input, ctx) => {
     await (0, _schedulerPersistence.pruneOldJobs)();
+
+    // A fact past its end day goes with its topics; one inbox row offers Undo.
+    const endedCount = await (0, _factExpiry.expireEndedFacts)();
+    if (endedCount > 0) ctx.log(`removed ${endedCount} facts past their end day`);
 
     // Before the sweep deletes them: rows that reached the Feed mark their topics as live.
     await (0, _topicSignalService.stampTopicSignalsFromFeed)();

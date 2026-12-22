@@ -25,10 +25,11 @@ var _topicSimilarity = require("./topic-similarity");
 // in the user message. The model returns a list and the job ends.
 //
 // ISOLATED (owner design, which revises the earlier "one call, no halves"
-// rule): the call sees THIS FACT ONLY, never other facts and never a location
-// line. Topics that exist because two facts sit side by side come from the
-// deferred combination pass (lib/inference/handlers/topic-combo-handler.ts),
-// cloud only.
+// rule): the call sees THIS FACT ONLY, never another fact's subject. The one
+// exception is a Home line, where the reader lives, so the guideline can place
+// a fact that plays out at home; it is never sent for the residence fact itself.
+// Topics that exist because two facts sit side by side come from the deferred
+// combination pass (lib/inference/handlers/topic-combo-handler.ts), cloud only.
 
 /** The cap. There is NO per-persona ceiling. */
 const MAX_TOPICS_PER_FACT = exports.MAX_TOPICS_PER_FACT = 20;
@@ -94,7 +95,7 @@ function topicSkillForAttribute(attribute) {
   if (has('expat', 'origin', 'nationality', 'heritage')) return 'topics/origin';
   if (has('location', 'residence', 'neighborhood', 'neighbourhood')) return 'topics/residence';
   if (has('profession', 'job', 'occupation', 'employer', 'company', 'industry', 'career')) return 'topics/profession';
-  if (has('hobbies', 'sport', 'sports', 'teams', 'entertainment', 'artists', 'interest', 'interests', 'topics', 'exercise')) return 'topics/interest';
+  if (has('hobbies', 'sport', 'sports', 'teams', 'entertainment', 'artists', 'interest', 'interests', 'topics', 'exercise', 'trips')) return 'topics/interest';
   return FALLBACK_SKILL;
 }
 
@@ -119,6 +120,7 @@ function buildTopicUserMessage(p) {
     lines.push(`Attribute: ${(0, _stateLine.escapeUntrusted)(p.fact.questionnaireAttribute, 120)}`);
   }
   if (p.fact.places) lines.push(`Place: ${(0, _stateLine.escapeUntrusted)(p.fact.places, 200)}`);
+  if (p.fact.home) lines.push(`Home: ${(0, _stateLine.escapeUntrusted)(p.fact.home, 200)}`);
   // A DEDUPE LIST, NOT CONTEXT (measured): the model read the list as
   // facts about the person, and a school fact whose list held "Poland news"
   // came back with six Poland school topics. So this fact's own topics are

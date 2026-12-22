@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", {
 exports.generateMoreAndWait = generateMoreAndWait;
 exports.generateMoreTopicsForFact = void 0;
 exports.holdFactOnScreen = holdFactOnScreen;
+exports.isFactOnScreen = isFactOnScreen;
 exports.promisesRemoval = promisesRemoval;
 exports.sweepTopicLifecycle = sweepTopicLifecycle;
 var _aiAccessGate = require("../../subscription/ai-access-gate");
@@ -151,6 +152,9 @@ function holdFactOnScreen(factId) {
     const left = (onScreen.get(factId) ?? 1) - 1;
     if (left > 0) onScreen.set(factId, left);else onScreen.delete(factId);
   };
+}
+function isFactOnScreen(factId) {
+  return onScreen.has(factId);
 }
 let sweeping = false;
 

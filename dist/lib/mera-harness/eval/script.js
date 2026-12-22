@@ -238,9 +238,6 @@ function parseTurn(scriptId, i, raw, opts) {
     ...(pendingCards !== undefined ? {
       pendingCards: pendingCards
     } : {}),
-    ...(rec.impactTap === true ? {
-      impactTap: true
-    } : {}),
     expect: {
       ...(routeKind !== undefined ? {
         routeKind

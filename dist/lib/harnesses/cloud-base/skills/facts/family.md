@@ -13,6 +13,7 @@ outputs:
   - "ask_choice, never prose, for a place choice or a replacement"
 tools:
   - "find_similar_facts"
+  - "read_profile"
   - "lookup_place"
   - "ask_choice"
   - "saveExtractedFacts"
