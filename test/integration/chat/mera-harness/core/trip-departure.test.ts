@@ -367,6 +367,13 @@ describe('one fact per trip', () => {
     expect(departureEntry(trip('Trip to Lisbon New Year'), [LONDON], null)?.statement).toBe('Travelling from London to Lisbon, New Year');
   });
 
+  it('a when answer that adds another trip after its time is not the answer', () => {
+    for (const reply of ['In May, and Paris in June', 'Next week, also Paris', 'In May, Rome in June', 'In March, then Berlin', 'Over Christmas, Rome too', 'Next week, plus Madrid', 'Not sure, maybe Rome']) {
+      expect(readTripAnswer('when', reply)).toBeNull();
+    }
+    expect(readTripAnswer('when', 'Not sure yet')).toEqual({ when: null, mode: null });
+  });
+
   it('a month or holiday right after the place is not the place', () => {
     expect(departureEntry(trip('Trip to Lisbon May 2027'), [LONDON], null)?.statement).toBe('Travelling from London to Lisbon, May 2027');
     const saved = { id: 'r', statement: 'Trip to Rome', attribute: TRIP_KEY };
