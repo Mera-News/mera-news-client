@@ -64,7 +64,7 @@ import {
   withExactKey,
 } from './fact-normalise';
 import { contentJaccard, isSubsetTopic, namesFact } from './topic-similarity';
-import { departureEntry, destinationOf, isDepartureStatement, isTripUnderWayOrPast, isTripEntry, readTripAnswer, travelModeOf, whenOf, withWhen, type TravelMode } from './trip';
+import { departureEntry, destinationOf, isDepartureStatement, isTripUnderWayOrPast, isTripEntry, readTripAnswer, travelModeOf, tripOnFile, whenOf, withWhen, type TravelMode } from './trip';
 
 /** A forced offer's grounding: a shared subject word, or a number the text
  *  carries. `namesFact` ignores numbers, and "Age: 34" from "I'm 34" is the
@@ -2366,6 +2366,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           const own = ownDeparture();
           if (own) {
             if (typeof e.ends_at === 'string' && typeof own.ends_at !== 'string') own.ends_at = e.ends_at;
+            if (typeof e.replaces === 'string' && typeof own.replaces !== 'string') own.replaces = e.replaces;
             withdraw(String(e.statement));
             continue;
           }
@@ -2388,6 +2389,13 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           proposals.push({ statement, kind: routeKind, place: null, replaces: null });
           proposedStatements.add(statement.toLowerCase());
           offeredThisTurn.push(statement.toLowerCase());
+        }
+        // THE MODEL'S OWN DEPARTURE UPDATES a saved trip to the same place, as the loop's does.
+        for (const x of sanitised) {
+          if (loopDepartures.has(x) || typeof x.replaces === 'string' || !isDepartureStatement(String(x.statement))) continue;
+          const to = destinationOf(String(x.statement));
+          const filed = to ? tripOnFile(to, state.persona.facts) : null;
+          if (filed) x.replaces = filed;
         }
         // ONLY A HELD TRIP: nothing to stage, and the port's empty-list answer
         // reads as staged. The loop writes the question after this leg.
