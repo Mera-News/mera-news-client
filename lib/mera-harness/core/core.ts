@@ -2332,15 +2332,24 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           const when = whenOf(tripStatement) ?? said;
           // An end day, or an answer to a question already asked, is never asked when again.
           const answered = choiceWasWaiting || typeof e.ends_at === 'string';
-          const withdraw = (statement: string): void => {
-            sanitised.splice(sanitised.indexOf(e), 1);
+          const withdraw = (statement: string, entry: Record<string, unknown> = e): void => {
+            sanitised.splice(sanitised.indexOf(entry), 1);
             const at = proposals.findIndex((p) => p.statement === statement);
             if (at >= 0) proposals.splice(at, 1);
             proposedStatements.delete(statement.toLowerCase());
             const o = offeredThisTurn.indexOf(statement.toLowerCase());
             if (o >= 0) offeredThisTurn.splice(o, 1);
           };
+          // The model's own departure to this trip's place (never one the loop built for another trip).
+          const ownDeparture = (): Record<string, unknown> | undefined => {
+            const to = destinationOf(String(e.statement))?.toLocaleLowerCase();
+            return to === undefined ? undefined : sanitised.find((x) => !loopDepartures.has(x)
+              && isDepartureStatement(String(x.statement)) && destinationOf(String(x.statement))?.toLocaleLowerCase() === to);
+          };
           if (!when && timeReadable && tripAsk === null && !answered && !isTripUnderWayOrPast(`${userMessage} ${tripStatement}`)) {
+            // The when answer writes the departure, so the model's undated one goes with the trip.
+            const undated = ownDeparture();
+            if (undated) withdraw(String(undated.statement), undated);
             withdraw(tripStatement);
             heldTrip = e;
             continue;
@@ -2354,9 +2363,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
             offeredThisTurn.push(String(e.statement).toLowerCase());
           }
           // The model wrote the departure itself: it stands for the trip, so the trip card goes.
-          const to = destinationOf(String(e.statement))?.toLocaleLowerCase();
-          const own = sanitised.find((x) => !loopDepartures.has(x) && isDepartureStatement(String(x.statement))
-            && to !== undefined && destinationOf(String(x.statement))?.toLocaleLowerCase() === to);
+          const own = ownDeparture();
           if (own) {
             if (typeof e.ends_at === 'string' && typeof own.ends_at !== 'string') own.ends_at = e.ends_at;
             withdraw(String(e.statement));

@@ -83,7 +83,8 @@ export function isDepartureStatement(statement: string): boolean {
  * capitalised, the first one.
  */
 export function destinationOf(statement: string): string | null {
-  const re = /\b(?:to|in)\s+(.+?)(?=\s+(?:next|this|coming|in|on|for|from|during|over|until|tomorrow|tonight|by|with|to|at)\b|[,;()]|\s*$)/gi;
+  // The place stops at a time or route word, or at a number ("Madeira 24 Dec", "Lisbon 3-5 May").
+  const re = /\b(?:to|in)\s+(.+?)(?=\s+(?:next|this|coming|in|on|for|from|during|over|until|tomorrow|tonight|by|with|to|at|early|late|mid|around|before|after|via|soon|later|between|starting|leaving)\b|\s+\d|[,;()]|\s*$)/gi;
   const hits = [...(statement ?? '').matchAll(re)].map((m) => m[1].trim().replace(/[.!?]+$/, ''));
   const month = new RegExp(`^${MONTH}`, 'i');
   const place = hits.find((h) => /^\p{Lu}/u.test(h) && !month.test(h)) ?? hits[0];
