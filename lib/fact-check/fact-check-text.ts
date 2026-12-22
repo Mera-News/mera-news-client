@@ -120,6 +120,9 @@ export function shareableCitations(payload: FactCheckRow | null): FactCheckCitat
     return (payload?.citations ?? []).filter((c) => !!c && !!secure(sourceHref(c)));
 }
 
+/** Assessments that say other reporting was found. */
+const ELSEWHERE: ReadonlySet<string> = new Set(['supported', 'disputed']);
+
 export function factCheckContent(payload: FactCheckRow | null): FactCheckContent {
     // Citation index to its 1-based place among the sources that can be shared.
     const place = new Map<number, number>();
@@ -139,13 +142,14 @@ export function factCheckContent(payload: FactCheckRow | null): FactCheckContent
         })),
         claims: (payload?.claims ?? [])
             .filter((c) => !!c && oneLine(c.claim))
-            .map((c) => ({
-                claim: oneLine(c.claim),
-                assessment: c.assessment ?? '',
-                ...(c.sources == null
-                    ? {}
-                    : { sources: claimSourceIndices(payload, c).map((i) => place.get(i)).filter((n): n is number => !!n) }),
-            })),
+            .map((c) => {
+                const assessment = c.assessment ?? '';
+                if (c.sources == null) return { claim: oneLine(c.claim), assessment };
+                const sources = claimSourceIndices(payload, c).map((i) => place.get(i)).filter((n): n is number => !!n);
+                // "Reported" or "Contradicted elsewhere" with no source to show is a claim nothing backs: Unclear.
+                const elsewhere = sources.length === 0 && ELSEWHERE.has(assessment.trim().toLowerCase());
+                return { claim: oneLine(c.claim), assessment: elsewhere ? 'unknown' : assessment, sources };
+            }),
         summary: oneLine(payload?.summary) || null,
         sources,
     };

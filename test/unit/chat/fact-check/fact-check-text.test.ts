@@ -125,6 +125,20 @@ describe('factCheckContent', () => {
     expect(content.claims).toHaveLength(2);
   });
 
+  it('never says reported or contradicted elsewhere for a claim with no source to show', () => {
+    const content = factCheckContent(payload({
+      citations: [{ uri: 'https://thefederal.com/z' }, { uri: 'http://insecure.example/y' }],
+      claims: [
+        { claim: 'Nothing grounded this.', assessment: 'supported', sources: [] },
+        { claim: 'Only an insecure link.', assessment: 'Disputed', sources: [1] },
+        { claim: 'Grounded.', assessment: 'supported', sources: [0] },
+        { claim: 'Only here.', assessment: 'unverifiable', sources: [] },
+        { claim: 'Stored before sources.', assessment: 'supported' },
+      ],
+    }));
+    expect(content.claims.map((c) => c.assessment)).toEqual(['unknown', 'unknown', 'supported', 'unverifiable', 'supported']);
+  });
+
   it('is empty, never throws, for a null payload', () => {
     expect(factCheckContent(null)).toEqual({ factChecks: [], claims: [], summary: null, sources: [] });
   });
