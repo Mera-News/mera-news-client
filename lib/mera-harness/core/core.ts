@@ -64,7 +64,7 @@ import {
   withExactKey,
 } from './fact-normalise';
 import { contentJaccard, isSubsetTopic, namesFact } from './topic-similarity';
-import { departureEntry, isDepartureStatement, isTripUnderWayOrPast, isTripEntry, readTripAnswer, travelModeOf, whenOf, withWhen, type TravelMode } from './trip';
+import { departureEntry, destinationOf, isDepartureStatement, isTripUnderWayOrPast, isTripEntry, readTripAnswer, travelModeOf, whenOf, withWhen, type TravelMode } from './trip';
 
 /** A forced offer's grounding: a shared subject word, or a number the text
  *  carries. `namesFact` ignores numbers, and "Age: 34" from "I'm 34" is the
@@ -705,7 +705,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   // model call; any other message leaves what it held to the end of this turn.
   // A how chip never becomes `resolvedChoice`, which authorises deletes.
   const tripAsk = params.mode === 'moreOptions' || params.forcedSkill ? null : turn.tripAsk ?? null;
-  if (params.mode !== 'moreOptions') turn.tripAsk = null;
+  if (params.mode !== 'moreOptions' && !params.forcedSkill) turn.tripAsk = null;
   if (tripAsk) {
     const said = userMessage.trim().toLowerCase();
     const chip = tripAsk.stage === 'how'
@@ -2351,7 +2351,13 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
             proposedStatements.add(String(e.statement).toLowerCase());
             offeredThisTurn.push(String(e.statement).toLowerCase());
           }
-          if (sanitised.some((x) => isDepartureStatement(String(x.statement)))) continue;
+          // The model wrote the departure itself: it stands for the trip, so the trip card goes.
+          const own = sanitised.find((x) => isDepartureStatement(String(x.statement)));
+          if (own) {
+            if (typeof e.ends_at === 'string' && typeof own.ends_at !== 'string') own.ends_at = e.ends_at;
+            withdraw(String(e.statement));
+            continue;
+          }
           // A stay under way or over has no getting there: the trip stands as it is.
           if (isTripUnderWayOrPast(`${userMessage} ${String(e.statement)}`)) continue;
           const mode = travelModeOf(`${userMessage} ${String(e.statement)}`);
@@ -3149,14 +3155,21 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     reply = params.fallbacks?.followCard ?? REPLY_FOLLOW_CARD_FALLBACK;
   }
 
+  // A failed turn keeps the trip question it read, so the next message still finishes the trip.
+  if (terminalReason === 'transport-error' && tripAsk && !turn.tripAsk) turn.tripAsk = tripAsk;
   // ---- A TRIP: asked when, asked how, or what an unanswered question held --
   if (!moreOptionsMode && terminalReason !== 'transport-error') {
     const copy = params.tripCopy ?? TRIP_COPY;
     const tripOffered = proposals.some((p) => isTripEntry({ statement: p.statement }));
     const departureOffered = proposals.some((p) => isDepartureStatement(p.statement));
     const late: Record<string, unknown>[] = [];
-    // The reader moved on from last turn's question: what it held, as it stands.
-    if (tripAsk && !tripOffered && !departureOffered) late.push(departureEntry(tripAsk.trip, state.persona.facts, tripAsk.mode) ?? tripAsk.trip);
+    // The reader moved on from last turn's question: what it held, as it stands,
+    // unless this turn offered a trip to the same place (another trip does not count).
+    const heldTo = destinationOf(String(tripAsk?.trip.statement ?? ''))?.toLocaleLowerCase() ?? null;
+    const sameTripOffered = heldTo === null
+      ? tripOffered || departureOffered
+      : proposals.some((p) => (isTripEntry({ statement: p.statement }) || isDepartureStatement(p.statement)) && destinationOf(p.statement)?.toLocaleLowerCase() === heldTo);
+    if (tripAsk && !sameTripOffered) late.push(departureEntry(tripAsk.trip, state.persona.facts, tripAsk.mode) ?? tripAsk.trip);
     let askWhen = false;
     // The skill asked its own question: the trip waits for that answer, and the loop asks nothing.
     if (heldTrip !== null && !factSkillAsked) {
