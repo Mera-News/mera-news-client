@@ -335,6 +335,22 @@ describe('one fact per trip', () => {
     expect(departureEntry(trip('Trip to Lisbon next month'), [LONDON, saved], null)).toMatchObject({ replaces: 'l' });
   });
 
+  it('a bare date or a time word after the place is not the place', () => {
+    expect(departureEntry(trip('Trip to Madeira 24 Dec to 2 Jan'), [LONDON], null)?.statement).toBe('Travelling from London to Madeira, 24 Dec to 2 Jan');
+    expect(departureEntry(trip('Trip to Lisbon early next month'), [LONDON], null)?.statement).toBe('Travelling from London to Lisbon, next month');
+    const saved = { id: 'm', statement: 'Flying from London to Madeira, 24 Dec to 2 Jan', attribute: TRIP_KEY };
+    expect(departureEntry(trip('Trip to Madeira 20 Dec to 2 Jan'), [LONDON, saved], 'flight')).toHaveProperty('replaces', 'm');
+  });
+
+  it('the model\'s own undated departure goes with a trip held for when', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    const out = await h.turn("I'm flying to Madeira", interestTurn([trip('Trip to Madeira'), { statement: 'Flying from London to Madeira', questionnaire_attribute: TRIP_KEY }]));
+    expect(out.reply).toBe('When are you going?');
+    expect(h.saved.flat()).toEqual([]);
+    await h.turn('next week');
+    expect(h.saved.flat()).toEqual(['Flying from London to Madeira, next week']);
+  });
+
   it('two trips in one message are two departures, each with its own end day', async () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
     await h.turn('I am flying to Rome in March and to Lisbon in May', interestTurn([
