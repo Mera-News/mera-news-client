@@ -66,6 +66,13 @@ community and business side: Streamers and creators, the tournament
 calendar, prize money, sponsorship, attendance, rights deals. This is the half that is missed most
 often and it is where a lot of the real reporting lives.
 
+## A trip has two ends
+A fact that travels from one place to another ("Flying from Amsterdam to Madeira, 24 Dec to 2 Jan")
+is not an interest band. Split it: about a third on leaving home (the home airport or station, the
+home country's carriers and their strikes, roads and rail out, the weather there on the travel
+days), the rest on the destination (its airport and transport, weather and storm warnings, safety,
+events, disruption). Name both places in their topics; never let one end take every topic.
+
 ## Concrete subjects only
 Never "<interest> news", "<interest> updates" or "<interest> community". Those retrieve everything
 and therefore nothing. Every topic names a competition, a person, a platform, a rule, an

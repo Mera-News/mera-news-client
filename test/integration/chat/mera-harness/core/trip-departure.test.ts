@@ -1,5 +1,5 @@
-// A trip leaves from home. With a home on file, a trip also gets the departure as
-// its own fact, so news about getting there shows at once. A trip with no time is
+// A trip leaves from home. With a home on file, a trip is saved as its departure,
+// one fact naming both ends, so news about getting there shows at once. A trip with no time is
 // asked when first; a departure with no mode is asked how, with three chips.
 
 import { createAgentState, runAgentTurn, type AgentPersona, type AgentState } from '@/lib/mera-harness/core/core';
@@ -122,7 +122,7 @@ describe('a trip turn with a home on file', () => {
   it('a dated trip that says how gets the narrowed departure and no question', async () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
     const out = await h.turn("I'm going to Paris next week by train", interestTurn([trip('Trip to Paris next week')]));
-    expect(h.saved.flat()).toEqual(['Trip to Paris next week', 'Taking the train from London to Paris, next week']);
+    expect(h.saved.flat()).toEqual(['Taking the train from London to Paris, next week']);
     expect(h.state.turn.pendingChoice).toBeNull();
     expect(out.terminalReason).not.toBe('awaiting-user');
   });
@@ -130,7 +130,8 @@ describe('a trip turn with a home on file', () => {
   it('a dated trip asks how, and the chip narrows the departure with no model call', async () => {
     const h = harness({ surface: 'CONFIG', facts: [CANARY] });
     const first = await h.turn("I'm travelling to Amsterdam next week", interestTurn([trip('Trip to Amsterdam next week')]));
-    expect(h.saved.flat()).toEqual(['Trip to Amsterdam next week']);
+    // One fact per trip: the trip waits for the answer instead of showing as its own card.
+    expect(h.saved.flat()).toEqual([]);
     expect(h.state.turn.pendingChoice?.question).toBe('How are you getting there?');
     expect(h.state.turn.pendingChoice?.options.map((o) => o.text)).toEqual(['Flight', 'Train', 'Car']);
     expect(first.terminalReason).toBe('awaiting-user');
@@ -139,7 +140,7 @@ describe('a trip turn with a home on file', () => {
 
     const second = await h.turn('Flight');
     expect(second.calls).toBe(0);
-    expect(h.saved.flat()).toEqual(['Trip to Amsterdam next week', 'Flying from London to Amsterdam, next week']);
+    expect(h.saved.flat()).toEqual(['Flying from London to Amsterdam, next week']);
     expect(h.state.turn.pendingChoice).toBeNull();
     expect(h.state.turn.resolvedChoice).toBeNull();
   });
@@ -148,14 +149,14 @@ describe('a trip turn with a home on file', () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
     await h.turn('Trip to Manchester next month', interestTurn([trip('Trip to Manchester next month')]));
     await h.turn('Car');
-    expect(h.saved.flat()).toEqual(['Trip to Manchester next month', 'Driving from London to Manchester, next month']);
+    expect(h.saved.flat()).toEqual(['Driving from London to Manchester, next month']);
   });
 
   it('a reader who ignores the how question still gets the departure', async () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
     await h.turn("I'm travelling to Amsterdam next week", interestTurn([trip('Trip to Amsterdam next week')]));
     await h.turn('I also love jazz', interestTurn([{ statement: 'Loves jazz', questionnaire_attribute: 'entertainment_genres: preferred genres' }]));
-    expect(h.saved.flat()).toEqual(['Trip to Amsterdam next week', 'Loves jazz', 'Travelling from London to Amsterdam, next week']);
+    expect(h.saved.flat()).toEqual(['Loves jazz', 'Travelling from London to Amsterdam, next week']);
     expect(h.state.turn.pendingChoice).toBeNull();
   });
 
@@ -168,18 +169,18 @@ describe('a trip turn with a home on file', () => {
 
     const second = await h.turn('next week');
     expect(second.calls).toBe(0);
-    expect(h.saved.flat()).toEqual(['Traveling to Amsterdam, next week']);
+    expect(h.saved.flat()).toEqual([]);
     expect(h.state.turn.pendingChoice?.question).toBe('How are you getting there?');
 
     await h.turn('Train');
-    expect(h.saved.flat()).toEqual(['Traveling to Amsterdam, next week', 'Taking the train from London to Amsterdam, next week']);
+    expect(h.saved.flat()).toEqual(['Taking the train from London to Amsterdam, next week']);
   });
 
   it('an answer to when that also says how asks nothing more', async () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
     await h.turn("I'm travelling to Amsterdam", interestTurn([trip('Traveling to Amsterdam')]));
     await h.turn('in March, flying');
-    expect(h.saved.flat()).toEqual(['Traveling to Amsterdam, in March', 'Flying from London to Amsterdam, in March']);
+    expect(h.saved.flat()).toEqual(['Flying from London to Amsterdam, in March']);
     expect(h.state.turn.pendingChoice).toBeNull();
   });
 
@@ -187,7 +188,7 @@ describe('a trip turn with a home on file', () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
     await h.turn("I'm travelling to Amsterdam", interestTurn([trip('Traveling to Amsterdam')]));
     await h.turn('I also love jazz', interestTurn([{ statement: 'Loves jazz', questionnaire_attribute: 'entertainment_genres: preferred genres' }]));
-    expect(h.saved.flat()).toEqual(['Loves jazz', 'Traveling to Amsterdam', 'Travelling from London to Amsterdam']);
+    expect(h.saved.flat()).toEqual(['Loves jazz', 'Travelling from London to Amsterdam']);
   });
 });
 
@@ -232,7 +233,7 @@ describe('the trip questions: the model\'s first, else the loop\'s', () => {
     ]);
     const out = await h.turn('From London by plane, back on 10 January', interestTurn([{ ...trip('Trip to New York, back on 10 January'), ends_at: '2027-01-10' }]));
     expect(out.reply).not.toBe('When are you going?');
-    expect(h.saved.flat()).toEqual(['Trip to New York, back on 10 January', 'Flying from London to New York']);
+    expect(h.saved.flat()).toEqual(['Flying from London to New York']);
   });
 
   it('an undated trip is held and asked when, never a follow card', async () => {
@@ -248,7 +249,8 @@ describe('the trip questions: the model\'s first, else the loop\'s', () => {
     const out = await h.turn("I'm travelling to Amsterdam", interestTurn([trip('Trip to Amsterdam next weekend')]));
     expect(out.reply).toBe('When are you going?');
     await h.turn('in May');
-    expect(h.saved.flat()).toEqual(['Trip to Amsterdam, in May']);
+    expect(h.saved.flat()).toEqual([]);
+    expect(h.state.turn.pendingChoice?.question).toBe('How are you getting there?');
   });
 
   it('a looked-up destination is never offered back as the home', async () => {
@@ -262,6 +264,26 @@ describe('the trip questions: the model\'s first, else the loop\'s', () => {
     ]);
     expect(h.saved.flat()).toEqual([]);
     expect(out.reply).toBe('When are you going?');
+  });
+});
+
+describe('one fact per trip', () => {
+  it('the departure keeps the trip\'s end day', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn('Trip to Madeira from 24 Dec to 2 Jan', interestTurn([{ ...trip('Trip to Madeira from 24 Dec to 2 Jan'), ends_at: '2027-01-02' }]));
+    expect(h.saved.flat()).toEqual([]);
+    expect(departureEntry({ ...trip('Trip to Madeira from 24 Dec to 2 Jan'), ends_at: '2027-01-02' }, [LONDON], 'flight'))
+      .toMatchObject({ statement: 'Flying from London to Madeira, from 24 Dec to 2 Jan', ends_at: '2027-01-02' });
+    await h.turn('Flight');
+    expect(h.saved.flat()).toEqual(['Flying from London to Madeira, from 24 Dec to 2 Jan']);
+  });
+
+  it('a trip to the same place already saved is updated, never added beside it', () => {
+    const saved = { id: 't1', statement: 'Trip to Madeira from 24 Dec to 2 Jan', attribute: TRIP_KEY };
+    expect(departureEntry(trip('Trip to Madeira from 24 Dec to 2 Jan'), [LONDON, saved], 'flight'))
+      .toMatchObject({ statement: 'Flying from London to Madeira, from 24 Dec to 2 Jan', replaces: 't1' });
+    const other = { id: 't2', statement: 'Trip to Lisbon in March', attribute: TRIP_KEY };
+    expect(departureEntry(trip('Trip to Madeira next week'), [LONDON, other], 'flight')).not.toHaveProperty('replaces');
   });
 });
 

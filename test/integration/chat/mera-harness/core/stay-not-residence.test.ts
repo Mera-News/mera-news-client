@@ -70,7 +70,7 @@ describe('speaksOfStayNotMove', () => {
   ])('%s -> %s', (message, stay) => expect(speaksOfStayNotMove(message)).toBe(stay));
 });
 
-it('a dated trip turn offers the departure from home beside the trip', async () => {
+it('a dated trip turn offers the departure from home in place of the trip', async () => {
   const saved: Record<string, unknown>[] = [];
   let i = 0;
   const script = [
@@ -95,6 +95,6 @@ it('a dated trip turn offers the departure from home beside the trip', async () 
     skillIds: () => ['facts/interest', 'topics/interest'],
   };
   await runAgentTurn({ state: createAgentState(PERSONA), userMessage: "I'm flying to china next month", deps });
-  expect(saved.map((e) => e.statement)).toEqual(['Trip to China next month', 'Flying from Amsterdam to China, next month']);
-  expect(saved[1]).toMatchObject({ questionnaire_attribute: 'planned_travel: upcoming trips', topic_skill_id: 'topics/interest' });
+  expect(saved.map((e) => e.statement)).toEqual(['Flying from Amsterdam to China, next month']);
+  expect(saved[0]).toMatchObject({ questionnaire_attribute: 'planned_travel: upcoming trips', topic_skill_id: 'topics/interest' });
 });

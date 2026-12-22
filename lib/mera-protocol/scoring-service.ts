@@ -1119,7 +1119,7 @@ async function writeNotesOnDevice(): Promise<number> {
   const reps = new Set(plan.repIds);
   const toWrite = owed.filter((c) => reps.has(c.id));
   toWrite.sort((a, b) => (b.relevance ?? 0) - (a.relevance ?? 0));
-  const fullUserContext = buildUserContext(await loadAllFactStatements(false));
+  const fullUserContext = buildUserContext(await loadAllFactStatements(false), localDay(Date.now()));
   let written = plan.filled;
   for (const candidate of toWrite) {
     // Skip notes turned on mid-sweep: stop; the next sweep finalises what is left.
