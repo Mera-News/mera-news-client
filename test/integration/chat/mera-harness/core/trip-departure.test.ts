@@ -112,6 +112,8 @@ describe('the departure fact', () => {
     expect(readTripAnswer('when', 'next week, and I work as a nurse at the Royal London Hospital')).toBeNull();
     expect(readTripAnswer('how', 'by train')).toEqual({ when: null, mode: 'train' });
     expect(readTripAnswer('how', 'I also love jazz')).toBeNull();
+    expect(readTripAnswer('how', 'Also Rome in May by train')).toBeNull();
+    expect(readTripAnswer('how', 'Train, probably')).toEqual({ when: null, mode: 'train' });
     // The return day is when the trip ends, not when it starts.
     expect(whenOf('From Amsterdam by plane, back on 10 January')).toBeNull();
     expect(readTripAnswer('when', 'back on 10 January')).toBeNull();
@@ -300,6 +302,41 @@ describe('one fact per trip', () => {
     const bogota = { id: 'b', statement: 'Trip to Bogotá in March', attribute: TRIP_KEY };
     expect(departureEntry(trip('Trip to Bogotá in March'), [LONDON, bogota], 'flight')).toMatchObject({ replaces: 'b' });
     expect(departureEntry(trip('Trip to Malmö next week'), [{ ...LONDON, statement: 'Lives in Malmö', placeParts: [{ city: 'Malmö', country: 'Sweden' }] }], null)).toBeNull();
+  });
+
+  it('a reader who moves on to another trip keeps the first one too', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn("I'm going to Paris next week", interestTurn([trip('Trip to Paris next week')]));
+    expect(h.state.turn.pendingChoice?.question).toBe('How are you getting there?');
+    await h.turn('And a work trip to Rome in May, by train', interestTurn([trip('Trip to Rome in May')]));
+    expect(h.saved.flat()).toEqual(['Taking the train from London to Rome, in May', 'Travelling from London to Paris, next week']);
+  });
+
+  it('a turn that fails keeps the how question for the next message', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn("I'm going to Paris next week", interestTurn([trip('Trip to Paris next week')]));
+    await h.turn('What is the weather like?', [res({ error: 'network', finishReason: 'error' })]);
+    expect(h.state.turn.tripAsk?.stage).toBe('how');
+  });
+
+  it('the model\'s own departure stands for the trip, with the trip\'s end day', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn("I'm flying to Rome from 3 to 9 May", interestTurn([
+      { ...trip('Trip to Rome from 3 to 9 May'), ends_at: '2027-05-09' },
+      trip('Flying from London to Rome, from 3 to 9 May'),
+    ]));
+    expect(h.saved.flat()).toEqual(['Flying from London to Rome, from 3 to 9 May']);
+  });
+
+  it('the destination stops before who they go with or why', () => {
+    expect(departureEntry(trip('Trip to Lisbon with friends next week'), [LONDON], null)?.statement).toBe('Travelling from London to Lisbon, next week');
+    expect(departureEntry(trip('Trip to Lisbon to see family'), [LONDON], null)?.statement).toBe('Travelling from London to Lisbon');
+    const saved = { id: 'l', statement: 'Trip to Lisbon with friends next week', attribute: TRIP_KEY };
+    expect(departureEntry(trip('Trip to Lisbon next month'), [LONDON, saved], null)).toMatchObject({ replaces: 'l' });
+  });
+
+  it('the trip\'s own replace carries over to the departure', () => {
+    expect(departureEntry({ ...trip('Trip to Lisbon next week'), replaces: 'v' }, [LONDON], null)).toMatchObject({ replaces: 'v' });
   });
 
   it('a trip to the same place already saved is updated, never added beside it', () => {

@@ -66,9 +66,9 @@ export function isDepartureStatement(statement: string): boolean {
   return DEPARTURE.test((statement ?? '').trim());
 }
 
-/** The place a trip goes to, in the statement's own words ("Trip to Gothenburg for a book fair" gives "Gothenburg"). */
-function destinationOf(statement: string): string | null {
-  const m = /\b(?:to|in)\s+(.+?)(?=\s+(?:next|this|coming|in|on|for|from|during|over|until|tomorrow|tonight|by)\b|[,;()]|\s*$)/i.exec(statement ?? '');
+/** The place a trip goes to, in the statement's own words ("Trip to Gothenburg for a book fair" gives "Gothenburg", "Trip to Lisbon with friends" gives "Lisbon"). */
+export function destinationOf(statement: string): string | null {
+  const m = /\b(?:to|in)\s+(.+?)(?=\s+(?:next|this|coming|in|on|for|from|during|over|until|tomorrow|tonight|by|with|to|at)\b|[,;()]|\s*$)/i.exec(statement ?? '');
   return m ? m[1].trim().replace(/[.!?]+$/, '') : null;
 }
 
@@ -108,7 +108,8 @@ export function departureEntry(
   const at = new RegExp(`(?<![\\p{L}\\p{N}])${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu');
   if ((to && to.toLowerCase() === from.toLowerCase()) || at.test(statement)) return null;
   const when = whenOf(statement);
-  const onFile = to ? tripOnFile(to, facts) : null;
+  // A saved trip to the same place, else the trip's own replace (a rewording of a fact on file).
+  const replaces = (to ? tripOnFile(to, facts) : null) ?? (typeof trip.replaces === 'string' ? trip.replaces : null);
   return {
     statement: `${VERB[mode ?? 'none']} from ${from}${to ? ` to ${to}` : ''}${when ? `, ${when}` : ''}`,
     questionnaire_attribute: TRAVEL_KEY,
@@ -116,7 +117,7 @@ export function departureEntry(
     // The departure stands in for the trip, so it ends when the trip does.
     ...(typeof trip.ends_at === 'string' ? { ends_at: trip.ends_at } : {}),
     // A trip to the same place already saved is UPDATED, never added beside it.
-    ...(onFile ? { replaces: onFile } : {}),
+    ...(replaces ? { replaces } : {}),
   };
 }
 
@@ -158,5 +159,8 @@ export function readTripAnswer(
   for (const [, re] of MODE_WORDS) rest = rest.replace(new RegExp(re.source, 'gi'), ' ');
   rest = rest.replace(new RegExp(UNSURE.source, 'gi'), ' ').replace(FILLER, ' ');
   const words = rest.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  // A how answer that names a place ("Also Rome in May by train") is a new trip, not this one's answer.
+  const first = message.trim().split(/[^\p{L}\p{N}]+/u)[0];
+  if (stage === 'how' && words.some((w) => w !== first && /^\p{Lu}/u.test(w))) return null;
   return words.length <= 3 ? { when, mode } : null;
 }
