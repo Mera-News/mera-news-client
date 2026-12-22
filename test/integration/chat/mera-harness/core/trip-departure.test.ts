@@ -278,6 +278,30 @@ describe('one fact per trip', () => {
     expect(h.saved.flat()).toEqual(['Flying from London to Madeira, from 24 Dec to 2 Jan']);
   });
 
+  it('a forced leg after the how question never stages the trip a second time', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    const t = trip('Trip to Amsterdam next week');
+    const first = await h.turn("I'm travelling to Amsterdam next week", [
+      ...interestTurn([t]).slice(0, 2),
+      res({ toolCalls: [tc('saveExtractedFacts', { extracted_user_information: [t] })] }),
+      res({ toolCalls: [tc('saveExtractedFacts', { extracted_user_information: [t] })] }),
+    ]);
+    expect(first.calls).toBe(2);
+    expect(h.saved.flat()).toEqual([]);
+    await h.turn('Flight');
+    expect(h.saved.flat()).toEqual(['Flying from London to Amsterdam, next week']);
+  });
+
+  it('only a trip filed as one, to the same place, is replaced', () => {
+    const blogger = { id: 'p', statement: 'Travel blogger covering Madeira', attribute: 'profession: job title and industry' };
+    const santo = { id: 's', statement: 'Trip to Porto Santo next week', attribute: TRIP_KEY };
+    expect(departureEntry(trip('Trip to Madeira in March'), [LONDON, blogger], null)).not.toHaveProperty('replaces');
+    expect(departureEntry(trip('Trip to Porto in March'), [LONDON, santo], null)).not.toHaveProperty('replaces');
+    const bogota = { id: 'b', statement: 'Trip to Bogotá in March', attribute: TRIP_KEY };
+    expect(departureEntry(trip('Trip to Bogotá in March'), [LONDON, bogota], 'flight')).toMatchObject({ replaces: 'b' });
+    expect(departureEntry(trip('Trip to Malmö next week'), [{ ...LONDON, statement: 'Lives in Malmö', placeParts: [{ city: 'Malmö', country: 'Sweden' }] }], null)).toBeNull();
+  });
+
   it('a trip to the same place already saved is updated, never added beside it', () => {
     const saved = { id: 't1', statement: 'Trip to Madeira from 24 Dec to 2 Jan', attribute: TRIP_KEY };
     expect(departureEntry(trip('Trip to Madeira from 24 Dec to 2 Jan'), [LONDON, saved], 'flight'))

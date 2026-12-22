@@ -2624,9 +2624,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       break;
     }
 
-    // A HELD TRIP ENDS THE TURN: the loop asks when, and a later leg would only
-    // be forced to offer the same undated trip again.
-    if (heldTrip !== null && !terminatedByChoice && !terminatedByCard) break;
+    // A HELD TRIP ENDS THE TURN: the loop asks when (or how), and a later leg
+    // would only be forced to offer the same trip again, as a second card.
+    if ((heldTrip !== null || tripToAskHow !== null) && !terminatedByChoice && !terminatedByCard) break;
     if (terminatedByChoice || terminatedByCard) {
       if (terminalReason === 'settled') terminalReason = 'awaiting-user';
       // THE SENTENCE BESIDE A CARD IS THE REPLY, and the card ends the turn

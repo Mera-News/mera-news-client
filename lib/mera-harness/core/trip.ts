@@ -105,7 +105,7 @@ export function departureEntry(
   const from = home ? homeCityOf(home) : null;
   if (!from) return null;
   const to = destinationOf(statement);
-  const at = new RegExp(`\\b${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+  const at = new RegExp(`(?<![\\p{L}\\p{N}])${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu');
   if ((to && to.toLowerCase() === from.toLowerCase()) || at.test(statement)) return null;
   const when = whenOf(statement);
   const onFile = to ? tripOnFile(to, facts) : null;
@@ -120,10 +120,18 @@ export function departureEntry(
   };
 }
 
-/** The id of a saved trip or departure to `destination`, or null. */
+/**
+ * The id of a saved trip or departure to `destination`, or null. Only a fact
+ * filed as a trip (or keyless and worded as one) counts, and the destinations
+ * must be equal: "Porto" is not "Porto Santo", and a profession that names the
+ * place is never replaced without the reader's choice.
+ */
 export function tripOnFile(destination: string, facts: readonly AgentPersonaFact[]): string | null {
-  const to = new RegExp(`\\b${destination.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-  const hit = facts.find((f) => (f.attribute === TRAVEL_KEY || isTripEntry({ statement: f.statement }) || isDepartureStatement(f.statement)) && to.test(f.statement));
+  const want = destination.toLocaleLowerCase();
+  const hit = facts.find((f) => {
+    const filed = f.attribute === TRAVEL_KEY || (!f.attribute && (isTripEntry({ statement: f.statement }) || isDepartureStatement(f.statement)));
+    return filed && destinationOf(f.statement)?.toLocaleLowerCase() === want;
+  });
   return hit?.id ?? null;
 }
 
