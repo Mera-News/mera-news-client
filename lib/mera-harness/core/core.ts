@@ -2316,9 +2316,10 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           // shortcut: the time words are English, so only an English message in an English chat is judged undated; upgrade with time words per language.
           const timeReadable = (state.persona.languageName ?? 'English') === 'English' && /\p{Script=Latin}/u.test(userMessage);
           // A time in the trip the message never gave was made up ("next weekend" for no time at all): it goes.
+          // Not on an answer to a question about the trip: its time came in an earlier message.
           const said = whenOf(userMessage);
           const written = whenOf(String(e.statement));
-          if (timeReadable && tripAsk === null && said === null && written !== null) {
+          if (timeReadable && tripAsk === null && !choiceWasWaiting && said === null && written !== null) {
             const was = String(e.statement);
             e.statement = was.replace(written, '').replace(/[\s,]+$/, '').replace(/\s{2,}/g, ' ').trim();
             const p = proposals.find((x) => x.statement === was);

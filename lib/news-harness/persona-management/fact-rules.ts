@@ -113,12 +113,23 @@ function comingDay(md: string, year: number | null, now: number): string | null 
   return day >= shiftDay(today, -UNDER_WAY_DAYS) ? day : upcomingEndDate(day, now);
 }
 
-/** Travel is an event by itself; any other fact is one only when it carries an end day. */
+/** Words of something that comes back every year, or is over. */
+const NOT_AHEAD = /\b(?:every|each|annual(?:ly)?|yearly|birthdays?|anniversar(?:y|ies)|born|was|were|had|went|used\s+to)\b/i;
+
+/** The model often leaves the end day out: a range of days, or one day with its year, is an event all the same.
+ *  With nothing else to call it one, a year already past is believed. */
+function namesEvent(statement: string, today: string): boolean {
+  const days = writtenDates(statement).filter((d) => d.hasDay);
+  if (NOT_AHEAD.test(statement) || (days.length > 0 && days.every((d) => d.year !== null && `${d.year}-${d.to}` < today))) return false;
+  return days.length > 1 || days.some((d) => d.year !== null || d.to !== d.from);
+}
+
+/** Travel is an event by itself; any other fact is one when it carries an end day or its words name one. */
 export const isTravelAttribute = (attribute: string | null | undefined): boolean => /^planned_travel\b/.test(attribute ?? '');
 
 /**
  * The first day of the dated event a fact names, only while it is still ahead, and the end day (`endsAt`, or
- * for travel the one the words give). The year comes from here, never from the model: with an end day, the
+ * the one the words give). The year comes from here, never from the model: with an end day, the
  * latest one that keeps the first day before it.
  */
 export function eventWindow(
@@ -126,11 +137,11 @@ export function eventWindow(
   fact: { endsAt: string | null; travel: boolean },
   now: number,
 ): { firstDay: string | null; endsAt: string | null } {
-  if (!fact.endsAt && !fact.travel) return { firstDay: null, endsAt: null };
+  const today = localDay(now);
+  if (!fact.endsAt && !fact.travel && !namesEvent(statement, today)) return { firstDay: null, endsAt: null };
   const dates = writtenDates(statement);
   const before = (d: WrittenDate): string => statement.slice(0, d.index);
   if (dates.some((d) => SINCE_BEFORE.test(before(d)))) return { firstDay: null, endsAt: fact.endsAt };
-  const today = localDay(now);
   const first = dates.find((d) => !ENDS_BEFORE.test(before(d)));
   const last = dates.find((d) => d.hasDay && (d === first ? d.to !== d.from : ENDS_BEFORE.test(before(d))));
   const said = !fact.endsAt && last ? comingDay(last.to, last.year, now) : null;

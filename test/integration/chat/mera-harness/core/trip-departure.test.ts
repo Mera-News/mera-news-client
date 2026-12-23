@@ -257,6 +257,16 @@ describe('the trip questions: the model\'s first, else the loop\'s', () => {
     expect(h.state.turn.pendingChoice?.question).toBe('How are you getting there?');
   });
 
+  it('keeps the dates of an earlier message when the reader answers a question about the trip', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn("I'm travelling to Lisbon from 19 to 30 January", [
+      res({ content: 'One moment.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
+      res({ toolCalls: [tc('ask_choice', { question: 'How are you getting there?', options: ['Plane', 'Train'] })] }),
+    ]);
+    await h.turn('By plane', interestTurn([trip('Trip to Lisbon from 19 to 30 January, by plane')]));
+    expect(h.saved.flat()).toEqual(['Flying from London to Lisbon, from 19 to 30 January']);
+  });
+
   it('a looked-up destination is never offered back as the home', async () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
     const amsterdam = { locality: 'Amsterdam', admin1: 'North Holland', countryCode: 'NL', countryName: 'Netherlands', bloc: 'EU' as const };

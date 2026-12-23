@@ -38,6 +38,22 @@ it('a fact that is no travel and has no end day asks nothing', () => {
   expect(eventWindow('Birthday is on 19 January', { endsAt: null, travel: false }, NOW)).toEqual({ firstDay: null, endsAt: null });
 });
 
+it.each([
+  // The model gave no end day, but the words are a coming event: a range, or one whole date.
+  ['Has exams from 11 to 22 January', '2027-01-11', '2027-01-22'],
+  ['Renovating kitchen from 29 December to 15 January', '2026-12-29', '2027-01-15'],
+  ["Sister's wedding is in Pune on 14 February 2027", '2027-02-14', null],
+  // Not one event ahead.
+  ['Celebrates a birthday on 14 February', null, null],
+  ['Closes the shop every year from 1 to 20 August', null, null],
+  ['Was in hospital from 3 to 10 September', null, null],
+  ['Works in Pune from March to May', null, null],
+  ['Ran the Rotterdam marathon on 12 April 2026', null, null],
+  ['Has had type 1 diabetes since 3 March 2015', null, null],
+])('with no end day and no travel: %s', (statement, firstDay, endsAt) => {
+  expect(eventWindow(statement, { endsAt: null, travel: false }, NOW)).toEqual({ firstDay, endsAt });
+});
+
 it('moves every date the words put in the wrong year, and no other year', () => {
   expect(withKeptEndDate('Trip to Rio, 19 to 30 January 2026', '2026-01-30', '2027-01-30')).toBe('Trip to Rio, 19 to 30 January 2027');
   expect(withKeptEndDate('Trip from 2026-01-19 to 2026-01-30', '2026-01-30', '2027-01-30')).toBe('Trip from 2027-01-19 to 2027-01-30');
