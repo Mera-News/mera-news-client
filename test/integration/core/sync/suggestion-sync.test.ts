@@ -327,8 +327,8 @@ describe('SuggestionSyncService', () => {
 
     it('counts unscored and relevant articles and keeps the server article count', async () => {
       await seedArticles([{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]);
-      await scoreRow('a', 0.9);
-      await scoreRow('b', 0.3); // exactly on the display threshold: not above it
+      await scoreRow('a', 0.4); // exactly on the Feed's gate: shown
+      await scoreRow('b', 0.35); // a weak match the Feed does not show
       await scoreRow('c', 0.1); // below it
       // d stays unscored
       useForYouStore.setState({ articleCount: 10 });
@@ -338,7 +338,7 @@ describe('SuggestionSyncService', () => {
       const state = useForYouStore.getState();
       expect(state.unscoredCount).toBe(1);
       expect(state.articleCount).toBe(10);
-      expect(state.relevantArticleCount).toBe(1); // only relevance > 0.3
+      expect(state.relevantArticleCount).toBe(1); // only what the Feed shows
     });
 
     it('keeps two unscored rows (both sort last) and counts both as unscored', async () => {

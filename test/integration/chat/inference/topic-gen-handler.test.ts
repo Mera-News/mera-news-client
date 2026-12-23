@@ -556,6 +556,19 @@ describe('the first feed follows the topics', () => {
     trigger.mockRestore();
   });
 
+  it('topics that land after an empty first Feed run ended open it again for their sync', async () => {
+    const trigger = jest.spyOn(AppScheduler, 'trigger').mockResolvedValue('ran');
+    const fact = await pendingFact(JOB, 'profession: job role and industry');
+    useForYouStore.setState({ lastProcessingRunFinishedAt: Date.now(), relevantArticleCount: 0 });
+    reply('["Paediatric nursing pay"]');
+
+    await run({ factId: fact.id, factStatement: JOB, useCloud: true });
+
+    expect(trigger).toHaveBeenCalledWith(...sync);
+    expect(useForYouStore.getState().lastProcessingRunFinishedAt).toBeNull();
+    trigger.mockRestore();
+  });
+
   it('an on-device run that mints topics does too', async () => {
     const trigger = jest.spyOn(AppScheduler, 'trigger').mockResolvedValue('ran');
     const fact = await pendingFact('Plays chess');

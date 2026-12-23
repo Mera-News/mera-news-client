@@ -14,6 +14,7 @@ import logger from '@/lib/logger';
 import { processAllUnscored } from '@/lib/mera-protocol/scoring-service';
 import { transportServesJobs } from '@/lib/llm/cloudComplete';
 import { runBackgroundCycle } from '@/lib/background/run-inference-handler';
+import { relevancePassesGate } from '@/lib/stores/fact-rows-selector';
 import { useForYouStore } from '@/lib/stores/for-you-store';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
 import { ProcessingMode } from '@/lib/generated/graphql-types';
@@ -214,8 +215,6 @@ export function __resetSuggestionsRefreshThrottleForTests(): void {
 
 // --- Internal helpers ---
 
-const RELEVANCE_DISPLAY_THRESHOLD = 0.3;
-
 async function refreshSuggestionsInStore(): Promise<void> {
   const suggestions = await loadSuggestions();
   suggestions.sort(byRelevanceDesc);
@@ -233,7 +232,7 @@ async function refreshSuggestionsInStore(): Promise<void> {
   for (const s of merged) {
     if (s.status === ArticleSuggestionStatus.Unscored) {
       unscoredCount++;
-    } else if (s.relevance > RELEVANCE_DISPLAY_THRESHOLD) {
+    } else if (relevancePassesGate(s)) {
       relevantArticleCount++;
     }
   }

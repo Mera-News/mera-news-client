@@ -4,10 +4,8 @@
 import { getFacts, PENDING_TOPICS_STALE_MS } from '@/lib/database/services/fact-service';
 import { getActiveTopicGenFactIds } from '@/lib/database/services/inference-job-service';
 import { getPipeline } from '@/lib/database/services/scoring-pipeline-store';
-import { ProcessingMode } from '@/lib/generated/graphql-types';
 import logger from '@/lib/logger';
 import { useForYouStore } from '@/lib/stores/for-you-store';
-import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
 
 /** True while no run has finished and the Feed holds no pick. */
 export function firstRunOpen(): boolean {
@@ -19,13 +17,12 @@ export function firstRunOpen(): boolean {
 async function moreIsComing(runStartedAt: number): Promise<boolean> {
   if (await getPipeline()) return true;
   const [facts, live] = await Promise.all([getFacts(), getActiveTopicGenFactIds()]);
-  const onDevice = useMeraProtocolStore.getState().processingMode === ProcessingMode.OnDevice;
+  const now = Date.now();
   return facts.some((f) => {
     const stampedAt = Date.parse(f.topicsUpdatedAt ?? '');
-    if (f.topicsStatus === 'pending') {
-      // The phone's own model may never be ready, so its wait is capped.
-      return live.has(f.id) && (!onDevice || Date.now() - stampedAt < PENDING_TOPICS_STALE_MS);
-    }
+    if (stampedAt > now) return false; // the phone's clock was moved back
+    // Capped: a busy gateway is retried without limit, and the phone's own model may never be ready.
+    if (f.topicsStatus === 'pending') return live.has(f.id) && now - stampedAt < PENDING_TOPICS_STALE_MS;
     // Topics that landed after this run read its topic list: they start a sync of their own.
     return f.topicsStatus === 'done' && stampedAt > runStartedAt && !!f.metadata?.topics?.length;
   });

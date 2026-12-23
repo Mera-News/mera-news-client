@@ -5,6 +5,7 @@
 import { getFacts, isFactTopicsAuto, readHomeLine, stampTopicHome, topicSkillFor } from '../../database/services/fact-service';
 import { enqueueJob } from '../../database/services/inference-job-service';
 import { generateTopicsForFact } from '../../mera-protocol/topic-generation-service';
+import { reopenFirstRun } from '../../services/first-run';
 import { useFloatingChatStore } from '../../stores/floating-chat-store';
 import { useForYouStore } from '../../stores/for-you-store';
 import { getByFact, normalizeTopicText } from '../../database/services/topic-service';
@@ -221,6 +222,8 @@ function topicGenFailureContext(payload: TopicGenPayload, fact: Fact): Record<st
  * enqueue path imports.
  */
 function followWithFeedSync(): void {
+  // The wait for these topics may have been given up; their articles are coming now.
+  reopenFirstRun();
   try {
     const { AppScheduler } =
       require('../../scheduler/AppScheduler') as typeof import('../../scheduler/AppScheduler');

@@ -54,10 +54,10 @@ const store = () => useForYouStore.getState();
 const finished = () => store().lastProcessingRunFinishedAt !== null;
 const sync = () => advanceUntilDone(startMachine(makeCtx()));
 
-/** Every article scores under the Feed's bar. */
-const allLow: GatewayResponder = (call) => {
+/** Every article gets this score; the Feed shows 0.4 and up. */
+const allScore = (score: number): GatewayResponder => (call) => {
   const answer = defaultResponder(call);
-  return call.callId?.startsWith('score:') ? String(answer).replace(/0\.9/g, '0.1') : answer;
+  return call.callId?.startsWith('score:') ? String(answer).replace(/0\.9/g, String(score)) : answer;
 };
 
 const jobs = () => database.get<InferenceJob>('inference_jobs').query().fetch();
@@ -197,7 +197,7 @@ describe('the end of the first Feed run', () => {
     const fact = await saveFact('Follows formula 1');
     await topicsLand(fact.id, ['formula 1']);
     serve({ 'formula 1': ids(6) });
-    server.use(...mockGateway(allLow));
+    server.use(...mockGateway(allScore(0.1)));
 
     await sync();
     await settleScoring();
@@ -220,7 +220,7 @@ describe('the end of the first Feed run', () => {
       gate: (r: { ids: string[] }) => (isLast(r) ? held.held : undefined),
       respond: (r: { ids: string[] }) => (none && isLast(r) ? { articles: [] } : undefined),
     });
-    server.use(...mockGateway(allLow));
+    server.use(...mockGateway(allScore(0.1)));
     const running = startMachine(makeCtx());
     await waitFor(async () => served.stats.inFlight === 1 && (await scoringPipeline.getPipelineStatus()) === 'running', 'the first articles to be sent');
     await settleScoring();
@@ -235,12 +235,12 @@ describe('the end of the first Feed run', () => {
     expect(finished()).toBe(true);
   });
 
-  it('one fact under the bar, another still being written: stays open', async () => {
+  it.each([0.1, 0.35])('one fact\'s articles all at %s, another fact still being written: stays open', async (score) => {
     const first = await saveFact('Follows formula 1');
     const second = await saveFact('Follows chess');
     await topicsLand(first.id, ['formula 1']);
     serve({ 'formula 1': ids(6) });
-    server.use(...mockGateway(allLow));
+    server.use(...mockGateway(allScore(score)));
     await sync();
     await settleScoring();
     expect(finished()).toBe(false);
@@ -267,6 +267,32 @@ describe('the end of the first Feed run', () => {
   it('a fact marked pending with no job left does not hold it open', async () => {
     const fact = await saveFact('Follows formula 1');
     for (const job of await jobs()) if (job.payload.factId === fact.id) await database.write(() => job.destroyPermanently());
+
+    await sync();
+
+    expect(finished()).toBe(true);
+  });
+
+  it.each([ProcessingMode.Cloud, ProcessingMode.OnDevice])('a topic job that waits more than ten minutes no longer holds it open (%s)', async (processingMode) => {
+    useMeraProtocolStore.setState({ processingMode });
+    await saveFact('Follows formula 1');
+    jest.setSystemTime(Date.now() + 9 * 60_000);
+    await sync();
+    expect(finished()).toBe(false);
+
+    jest.setSystemTime(Date.now() + 2 * 60_000);
+    await sync();
+    expect(finished()).toBe(true);
+  });
+
+  const written: [string, (id: string) => Promise<unknown>][] = [
+    ['queued', async () => undefined],
+    ['written', (id) => topicsLand(id, ['formula 1'])],
+  ];
+  it.each(written)('topics %s before the phone\'s clock moved back do not hold it open', async (_name, before) => {
+    const fact = await saveFact('Follows formula 1');
+    await before(fact.id);
+    jest.setSystemTime(Date.now() - 24 * 3_600_000);
 
     await sync();
 
@@ -380,15 +406,6 @@ describe('the end of the first Feed run', () => {
 
       await topicsLand(fact.id, ['formula 1']);
       await sync();
-      expect(finished()).toBe(true);
-    });
-
-    it('does not wait for ever for a model that never comes', async () => {
-      await saveFact('Follows formula 1');
-      jest.setSystemTime(Date.now() + 11 * 60_000);
-
-      await sync();
-
       expect(finished()).toBe(true);
     });
   });
