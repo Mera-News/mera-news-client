@@ -30,7 +30,7 @@ const serverCountry = (code: string | null): string | null =>
  * `countryCode` null is World. `retry()` refetches; a connection that returns refetches by itself.
  * `enabled` false sends nothing (the country group before step 1 is answered) and reads as loading.
  */
-export function useHeadlineGroup(countryCode: string | null, enabled = true): HeadlinePage & { retry: () => void } {
+export function useHeadlineGroup(countryCode: string | null, enabled = true, first = HEADLINES_PER_GROUP): HeadlinePage & { retry: () => void } {
     const isConnected = useIsConnected();
     const language = useAppLanguage();
     const country = serverCountry(countryCode);
@@ -44,10 +44,10 @@ export function useHeadlineGroup(countryCode: string | null, enabled = true): He
     useEffect(() => {
         if (!enabled || !isConnected || doneKey.current === key) return;
         let live = true;
-        ArticleService.getWorldHeadlines(country, { first: HEADLINES_PER_GROUP, language, counted: true })
+        ArticleService.getWorldHeadlines(country, { first, language, counted: true })
             .then((page) => {
                 if (!live) return;
-                const articles = page.headlines.map((h) => h.article).slice(0, HEADLINES_PER_GROUP);
+                const articles = page.headlines.map((h) => h.article).slice(0, first);
                 doneKey.current = key;
                 const publisherCounts = Object.fromEntries(page.headlines.map((h) => [h.article._id, h.publisherCount ?? 0]));
                 setSettled({ key, status: articles.length ? 'ready' : 'empty', articles, publisherCounts });
@@ -60,7 +60,7 @@ export function useHeadlineGroup(countryCode: string | null, enabled = true): He
         return () => {
             live = false;
         };
-    }, [key, country, language, isConnected, attempt, enabled]);
+    }, [key, country, language, isConnected, attempt, enabled, first]);
 
     const retry = useCallback(() => {
         doneKey.current = null;

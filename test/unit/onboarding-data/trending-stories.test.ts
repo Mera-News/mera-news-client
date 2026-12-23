@@ -11,3 +11,17 @@ it('keeps only stories with a headline, most publications first, the country and
   // 5 is past the four headlines sent: no story behind it.
   expect(rows).toEqual(['c-big', 'w-big', 'c-small', 'w-small']);
 });
+
+it.each([
+  ['one place given a number', [story('Gas prices', 1), story('Rail strike', 2), story('Utrecht news', 3), story('Elections', 4), story('Zuid news', 0)]],
+  ['every place given a number', [story('Gas prices', 1), story('Rail strike', 2), story('Amsterdam Zuid news', 3), story('Elections', 4), story('Water levy', 0), story('Utrecht news', 3), story('A', 0), story('B', 0), story('North Holland news', 4)]],
+  ['a language written without spaces', [story('Gas prices', 1), story('Rail strike', 2), story('ユトレヒトニュース', 3), story('Elections', 4), story('北ホラントニュース', 0)]],
+])('never shows a place: %s', (_name, rows) => {
+  const out = trendingStories(rows, [4, 3, 2, 1], []);
+  expect(out).toEqual(['Gas prices', 'Rail strike', 'Elections']);
+});
+
+it('keeps stories that share a word when no place does', () => {
+  const rows = [story('Gaza talks', 1), story('Trade talks', 2), story('Utrecht news', 0), story('Amsterdam news', 0)];
+  expect(trendingStories(rows, [2, 1], [])).toEqual(['Gaza talks', 'Trade talks']);
+});
