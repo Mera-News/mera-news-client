@@ -209,6 +209,10 @@ describe('cloud mode', () => {
     // A mistyped town "corrected" into another one.
     expect(await read('live in jablpur', ['x'], version('Lives in Jalpur'))).toEqual([undefined]);
     expect(await read('live in jablpur', ['x'], version('Lives in Jabalpur'))).toEqual([true]);
+    // A short word like "in" must not vouch for another town, nor a name that only shares letters.
+    expect(await read('i live in Bonn', ['x'], version('Lives in Linz'))).toEqual([undefined]);
+    expect(await read('lives in Nice', ['x'], version('Lives in Venice'))).toEqual([undefined]);
+    expect(await read('live in Manchster', ['x'], version('Lives in Manchester'))).toEqual([true]);
   });
 
   it('reads a fact and a news ask in one text as separate facts: the first fact leads, each later one carries its part', async () => {
