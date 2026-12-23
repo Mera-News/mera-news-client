@@ -25,6 +25,7 @@ import { TOPIC_CALL_MAX_TOKENS, loadSkill } from '@/lib/mera-harness';
 import { EMPTY_RETRY_NUDGE, JUDGEMENT_NUDGE } from '@/lib/mera-harness/core/topic-call';
 import { ACTION_NAMES } from '@/lib/news-harness/persona-management/action-names';
 import { useFloatingChatStore } from '@/lib/stores/floating-chat-store';
+import { useForYouStore } from '@/lib/stores/for-you-store';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
 import { AppScheduler } from '@/lib/scheduler/AppScheduler';
 import { useSchedulerStore } from '@/lib/scheduler/scheduler-store';
@@ -586,14 +587,18 @@ describe('the first feed follows the topics', () => {
     trigger.mockRestore();
   });
 
-  it('a run with no usable topics starts nothing', async () => {
+  it('a run with no usable topics starts one only while the first Feed run waits for it', async () => {
     const trigger = jest.spyOn(AppScheduler, 'trigger').mockResolvedValue('ran');
+    useForYouStore.setState({ lastProcessingRunFinishedAt: null });
     const fact = await pendingFact(JOB, 'profession: job role and industry');
     reply('[]');
 
     await run({ factId: fact.id, factStatement: JOB, useCloud: true });
+    expect(trigger).toHaveBeenCalledTimes(1);
 
-    expect(trigger).not.toHaveBeenCalled();
+    useForYouStore.setState({ lastProcessingRunFinishedAt: Date.now() });
+    await run({ factId: fact.id, factStatement: JOB, useCloud: true });
+    expect(trigger).toHaveBeenCalledTimes(1);
     trigger.mockRestore();
   });
 });

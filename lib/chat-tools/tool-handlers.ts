@@ -16,6 +16,7 @@ import { useUserStore } from '../stores/user-store';
 import { ProcessingMode } from '../generated/graphql-types';
 import { enqueueJob, hasPendingJob } from '../database/services/inference-job-service';
 import { inferenceQueue } from '../inference/InferenceQueue';
+import { reopenFirstRun } from '../services/first-run';
 import logger from '../logger';
 import {
   filterFactChoiceGroups,
@@ -290,6 +291,7 @@ export async function startTopicGeneration(
           // Deliberately NO excludeTopics: the handler reads the live lists at
           // RUN time. A snapshot here is durable and stale by the time it runs.
         });
+        reopenFirstRun();
         inferenceQueue.notify();
       } catch (err: unknown) {
         logger.warn('Failed to enqueue topic gen', { factId: entry.id, error: String(err) });

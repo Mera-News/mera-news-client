@@ -8,6 +8,7 @@ import type {
   ClusterMembership,
   MatchedTopicRef,
 } from '@/lib/stores/for-you-store';
+import { finishProcessingRun } from '@/lib/services/first-run';
 import { classifyScoringError } from '@/lib/services/scoring-error';
 import logger from '@/lib/logger';
 import { processAllUnscored } from '@/lib/mera-protocol/scoring-service';
@@ -80,7 +81,7 @@ export async function runScoringPass(batchSize = 20): Promise<number> {
     // Terminal exactness: cancel any pending throttled refresh and reflect the
     // final DB state before the run is marked finished.
     await flushSuggestionsRefresh();
-    useForYouStore.getState().markProcessingRunFinished();
+    await finishProcessingRun();
     return scored;
   } catch (error) {
     logger.captureException(error, {

@@ -2976,7 +2976,11 @@ async function doFinalize(
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { useForYouStore } = require('@/lib/stores/for-you-store') as typeof import('@/lib/stores/for-you-store');
-    useForYouStore.getState().markProcessingRunFinished();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { finishProcessingRun, firstRunOpen } = require('@/lib/services/first-run') as typeof import('@/lib/services/first-run');
+    // A first run's articles are still arriving: the sync that brings them ends it.
+    const arriving = firstRunOpen() && useForYouStore.getState().syncStatusMessage?.state === 'hydrating';
+    if (!arriving) await finishProcessingRun();
   } catch (err) {
     logger.captureException(err, {
       tags: { service: 'scoring-pipeline', step: 'finalize-mark-finished' },

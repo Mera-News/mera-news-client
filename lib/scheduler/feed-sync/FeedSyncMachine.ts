@@ -5,6 +5,7 @@ import {
   requestSuggestionsRefresh,
   flushSuggestionsRefresh,
 } from '@/lib/services/SuggestionSyncService';
+import { finishProcessingRun, firstRunOpen } from '@/lib/services/first-run';
 import { useForYouStore } from '@/lib/stores/for-you-store';
 import { ArticleService } from '@/lib/article-service';
 import type { TaskContext } from '../scheduler-types';
@@ -453,9 +454,10 @@ class FeedSyncMachine {
         //
         // Skipped while suppressed: a live scoring run owns the unscored backlog
         // and will stamp its own finalize, so claiming "finished" here would
-        // resolve the card while work is genuinely still in flight.
+        // resolve the card while work is genuinely still in flight. A first run
+        // with topics or a scoring run still on their way is not stamped either.
         if (!suppressScoring && this._isCurrentRun(runId)) {
-          useForYouStore.getState().markProcessingRunFinished();
+          await finishProcessingRun(runStartedAt);
         }
         try {
           await feedPersistence.clearMachineSnapshot();
@@ -534,6 +536,12 @@ class FeedSyncMachine {
       this._transitionTo('done', runId);
       publish('done');
       useForYouStore.getState().setLastSyncAt(Date.now());
+      // A scoring run that ended while articles were still arriving left the end
+      // of a first run to this sync. With everything read, nothing else ends it.
+      const allRead = useForYouStore.getState().unscoredCount === 0;
+      if (aiAllowed && !bg && allRead && firstRunOpen() && this._isCurrentRun(runId)) {
+        await finishProcessingRun(runStartedAt);
+      }
       try {
         await feedPersistence.clearMachineSnapshot();
       } catch (snapErr) {

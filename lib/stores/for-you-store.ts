@@ -314,6 +314,8 @@ interface ForYouState {
     setHydrationProgress: (completed: number, total: number) => void;
     resetHydrationProgress: () => void;
     markProcessingRunFinished: () => void;
+    /** Back to "no run has finished" (see lib/services/first-run). */
+    clearProcessingRunFinished: () => void;
 }
 
 const initialState = {
@@ -500,6 +502,13 @@ export const useForYouStore = create<ForYouState>()((set, get) => ({
         set({ lastProcessingRunFinishedAt: ts });
         persistFeedMetadata(metaFromState(get())).catch((err) => logger.captureException(err, {
             tags: { store: 'for-you-store', method: 'markProcessingRunFinished' },
+        }));
+    },
+
+    clearProcessingRunFinished: () => {
+        set({ lastProcessingRunFinishedAt: null });
+        persistFeedMetadata(metaFromState(get())).catch((err) => logger.captureException(err, {
+            tags: { store: 'for-you-store', method: 'clearProcessingRunFinished' },
         }));
     },
 

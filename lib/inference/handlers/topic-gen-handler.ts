@@ -6,6 +6,7 @@ import { getFacts, isFactTopicsAuto, readHomeLine, stampTopicHome, topicSkillFor
 import { enqueueJob } from '../../database/services/inference-job-service';
 import { generateTopicsForFact } from '../../mera-protocol/topic-generation-service';
 import { useFloatingChatStore } from '../../stores/floating-chat-store';
+import { useForYouStore } from '../../stores/for-you-store';
 import { getByFact, normalizeTopicText } from '../../database/services/topic-service';
 import {
   afterFactRegenerated,
@@ -247,7 +248,10 @@ async function currentStatement(factId: string): Promise<string | null> {
 
 export async function handleTopicGenJob(payload: TopicGenPayload): Promise<TopicGenResult> {
   try {
-    return await runTopicGen(payload);
+    const result = await runTopicGen(payload);
+    // No topics, so no sync follows them: a first run that waited for this fact needs one to end.
+    if (result.outcome !== 'added' && useForYouStore.getState().lastProcessingRunFinishedAt === null) followWithFeedSync();
+    return result;
   } finally {
     // The last job of a batch fires it, so several empty facts make one reply.
     await flushRemovedFacts(payload.factId).catch((err: unknown) => {
