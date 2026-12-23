@@ -26,13 +26,14 @@ import { ProcessingMode } from '../../generated/graphql-types';
 import { enqueueJob, hasPendingJob } from './inference-job-service';
 import { prepareAppend } from './persona-change-log-service';
 import { holdOrphanPrune, markComboPending, runPendingComboPass } from './combo-pass-service';
-import { FACT_TOPIC_HOME, getFacts, isFactTopicsAuto, isNewsStopped, isResidenceFact, readHomeLine } from './fact-service';
+import { FACT_TOPIC_HOME, getFacts, isFactTopicsAuto, isNewsStopped, isResidenceFact, patchMetadata, readHomeLine } from './fact-service';
 import { getSetting, setSetting } from './setting-service';
 import { normalizeTopicText } from './topic-service';
 import type FactModel from '../models/Fact';
 import type InferenceJobModel from '../models/InferenceJob';
 import type TopicModel from '../models/Topic';
 import type TrackedStoryModel from '../models/TrackedStory';
+import type { Fact } from '../../mera-protocol-toolkit/types';
 
 /** Bump when topic generation changes. A device with no row reads as 1. */
 export const TOPIC_GENERATION_VERSION = 5;
@@ -43,6 +44,8 @@ export const FACT_TOPIC_GEN_VERSION = 'topic_gen_version';
 const FACT_OWED = 0;
 /** Fact metadata key: failed regenerate runs so far. */
 export const FACT_TOPIC_GEN_ATTEMPTS = 'topic_gen_attempts';
+/** Fact metadata key: the version for which a fact short of topics was already asked for more. */
+const FACT_TOPIC_TOPUP_VERSION = 'topic_topup_version';
 /** After this many failed runs a fact keeps its old topics and is stamped, so the rest can finish. */
 export const REGEN_MAX_ATTEMPTS = 3;
 /** The feed window: rows scored against a retired text age out within it. */
@@ -60,6 +63,20 @@ export async function readTopicGenerationVersion(): Promise<number> {
 
 const factGenVersion = (f: { metadata?: Record<string, unknown> | null }) =>
   Number((f.metadata as Record<string, unknown> | undefined)?.[FACT_TOPIC_GEN_VERSION]);
+
+/** May this fact be asked for more topics? Once per version, and never when it is owed a rebuild. */
+export function isTopUpAllowed(fact: Fact): boolean {
+  return (
+    isFactTopicsAuto(fact) &&
+    !isNewsStopped(fact) &&
+    factGenVersion(fact) !== FACT_OWED &&
+    Number((fact.metadata as Record<string, unknown> | undefined)?.[FACT_TOPIC_TOPUP_VERSION]) !== TOPIC_GENERATION_VERSION
+  );
+}
+
+export async function markToppedUp(factId: string): Promise<void> {
+  await patchMetadata(factId, { [FACT_TOPIC_TOPUP_VERSION]: TOPIC_GENERATION_VERSION });
+}
 
 /** Facts still waiting for this version's regeneration (a fact marked owed included). */
 async function factsStillOwed() {
@@ -129,6 +146,8 @@ export async function retireReplacedFactTopics(factId: string, keepKeys: Readonl
     const now = new Date();
     const metadata = { ...((fact.metadata ?? {}) as Record<string, unknown>) };
     delete metadata[FACT_TOPIC_GEN_ATTEMPTS];
+    // A fresh set may be short too, so it may be asked once more.
+    delete metadata[FACT_TOPIC_TOPUP_VERSION];
     if (Array.isArray(metadata.topics)) {
       metadata.topics = (metadata.topics as string[]).filter((t) => !retiredKeys.has(normalizeTopicText(t)));
     }

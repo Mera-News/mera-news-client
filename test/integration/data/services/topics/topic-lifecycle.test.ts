@@ -1,18 +1,23 @@
 // The empty-fact lifecycle: stuck facts move on, background ladders run on their slots, and a fact
 // goes only when every guard holds, in one write with its inbox row and audit entry.
+import database from '@/lib/database';
+import type InferenceJobModel from '@/lib/database/models/InferenceJob';
 import { addFact, getFacts, getTopicsStatus, isRemovableEmptyFact, patchMetadata, removeEmptyFact, setFactTopicsAuto, updateFact } from '@/lib/database/services/fact-service';
 import { enqueueJob } from '@/lib/database/services/inference-job-service';
 import { getByTypes } from '@/lib/database/services/notification-service';
 import { countEmptyFactRemovals, getRecent } from '@/lib/database/services/persona-change-log-service';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
 import { failTopicGeneration, restartTopicClocks, settleEmptyTopicGeneration, LEGACY_EMPTY_ERROR } from '@/lib/database/services/topic-generation-status-service';
-import { holdFactOnScreen, promisesRemoval, sweepTopicLifecycle } from '@/lib/database/services/topic-planning-service';
+import { holdFactOnScreen, promisesRemoval, sweepTopicLifecycle, topUpThinFacts } from '@/lib/database/services/topic-planning-service';
+import { TOPIC_GENERATION_VERSION, TOPIC_GENERATION_VERSION_KEY } from '@/lib/database/services/topic-regeneration-service';
+import { setSetting } from '@/lib/database/services/setting-service';
 import { createTopics, getByFact } from '@/lib/database/services/topic-service';
+import { useForYouStore } from '@/lib/stores/for-you-store';
 import { useNetworkStore } from '@/lib/stores/network-store';
 import { useSchedulerStore } from '@/lib/scheduler/scheduler-store';
 import { testHost, useFakeClock } from '@/test/helpers';
 
-import { cleanupTopics, failBatchWhere, jobRows, resetCloudMemory, resetTopicsMemory, setMode } from './support';
+import { cleanupTopics, failBatchWhere, jobRows, resetCloudMemory, resetTopicsMemory, seedFact, seedTopics, setMode } from './support';
 
 const T0 = Date.parse('2026-11-05T10:00:00Z');
 const HOUR = 60 * 60 * 1000;
@@ -159,6 +164,90 @@ describe('background ladders', () => {
     await restartTopicClocks();
 
     expect(await meta(fact.id)).toMatchObject({ topics_empty_since: T0, topics_empty_runs: 0, topics_retry_at: T0 + HOUR });
+  });
+});
+
+describe('facts with few topics', () => {
+  const names = (n: number, of: string) => Array.from({ length: n }, (_, i) => `${of} subject ${i}`);
+  const queued = async () => (await jobRows('topic_gen')).map((j) => (j.payload as { factId: string }).factId);
+
+  beforeEach(async () => {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    useForYouStore.setState({ lastProcessingRunFinishedAt: T0 });
+  });
+  afterEach(() => {
+    delete testHost.meraAiAllowed;
+    delete testHost.podCommand;
+  });
+
+  it('are topped up in the background, three at a time, and not again while those runs are waiting', async () => {
+    for (const s of ['Plays chess', 'Keeps bees', 'Sails', 'Paints']) await seedFact(s, names(5, s));
+
+    expect(await topUpThinFacts()).toBe(3);
+    const jobs = await jobRows('topic_gen');
+    expect(jobs).toHaveLength(3);
+    for (const j of jobs) expect(j.payload).toMatchObject({ mode: 'append', background: true, useCloud: true });
+    expect(await topUpThinFacts()).toBe(0);
+  });
+
+  it('count every active topic, and need 15, or the most a narrow kind asks for', async () => {
+    await seedFact('Plays chess', [...names(13, 'chess'), { text: 'My own chess club', provenance: 'user' }, { text: 'Amsterdam chess', provenance: 'combo' }]);
+    const short = (await seedFact('Keeps bees', [...names(14, 'bees'), { text: 'Bees retired', status: 'retired' }])).fact;
+    const parents = await addFact('Parents live in Bhopal', undefined, { attribute: 'family: parents location' });
+    await seedTopics(parents.id, names(8, 'Bhopal'));
+    const origin = await addFact('From Bhopal', undefined, { attribute: 'background: origin' });
+    await seedTopics(origin.id, names(12, 'India'));
+
+    await topUpThinFacts();
+
+    expect(await queued()).toEqual([short.id]);
+  });
+
+  it('are left alone when empty, managed by the reader, stopped, still being written, or already asked for this version', async () => {
+    await addFact('No topics at all');
+    const manual = (await seedFact('Manual', ['a manual topic'])).fact;
+    await setFactTopicsAuto(manual.id, false);
+    const stopped = (await seedFact('Stopped', ['a stopped topic'])).fact;
+    await patchMetadata(stopped.id, { news_stopped: true });
+    const asked = (await seedFact('Asked', ['an asked topic'])).fact;
+    await patchMetadata(asked.id, { topic_topup_version: TOPIC_GENERATION_VERSION });
+    const owed = (await seedFact('Owed', ['an owed topic'])).fact;
+    await patchMetadata(owed.id, { topic_gen_version: 0 });
+    const failed = (await seedFact('Failed', ['a failed topic'])).fact;
+    await failTopicGeneration(failed.id, 'boom');
+
+    expect(await topUpThinFacts()).toBe(0);
+  });
+
+  it.each([
+    ['without Mera AI access', () => { testHost.meraAiAllowed = () => false; }],
+    ['on a phone paired with a pod', () => { testHost.podCommand = jest.fn(); }],
+    ['in on-device mode', () => setMode('on-device')],
+    ['offline', () => useNetworkStore.setState({ isConnected: false })],
+    ['before this version rebuilt its topics', () => setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION - 1))],
+    ['during the first Feed run', () => useForYouStore.setState({ lastProcessingRunFinishedAt: null, relevantArticleCount: 0 })],
+  ])('wait %s', async (_name, arrange) => {
+    await seedFact('Plays chess', ['chess openings']);
+    await arrange();
+
+    expect(await topUpThinFacts()).toBe(0);
+  });
+
+  it('go one after another: a fact whose run failed does not hold back the rest', async () => {
+    for (const s of ['Plays chess', 'Keeps bees', 'Sails', 'Paints']) await seedFact(s, names(5, s));
+    await topUpThinFacts();
+    // Every run ended, and none left a mark on its fact.
+    for (const j of await jobRows('topic_gen')) await (await database.get<InferenceJobModel>('inference_jobs').find(j.id)).markDone({});
+
+    expect(await topUpThinFacts()).toBe(1);
+  });
+
+  it('are asked again after a reword', async () => {
+    const { fact } = await seedFact('Plays chess', ['chess openings']);
+    await patchMetadata(fact.id, { topic_topup_version: TOPIC_GENERATION_VERSION });
+    await updateFact(fact.id, { statement: 'Plays correspondence chess' });
+
+    expect(await topUpThinFacts()).toBe(1);
   });
 });
 

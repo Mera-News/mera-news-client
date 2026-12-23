@@ -2,7 +2,7 @@
 // the skill core on cloud and the local engine on device. Combination topics
 // come only from the deferred pass (topic-combo-handler.ts), cloud only.
 
-import { getFacts, isFactTopicsAuto, readHomeLine, stampTopicHome, topicSkillFor } from '../../database/services/fact-service';
+import { getFacts, isFactTopicsAuto, isNewsStopped, readHomeLine, stampTopicHome, topicSkillFor } from '../../database/services/fact-service';
 import { enqueueJob } from '../../database/services/inference-job-service';
 import { generateTopicsForFact } from '../../mera-protocol/topic-generation-service';
 import { reopenFirstRun } from '../../services/first-run';
@@ -11,6 +11,7 @@ import { useForYouStore } from '../../stores/for-you-store';
 import { getByFact, normalizeTopicText } from '../../database/services/topic-service';
 import {
   afterFactRegenerated,
+  markToppedUp,
   maybeFinishTopicRegeneration,
   noteRegenerateFailure,
   retireReplacedFactTopics,
@@ -25,7 +26,7 @@ import {
 } from '../../database/services/topic-generation-status-service';
 import { describeFactPlaces } from '../../news-harness/persona-management/fact-places';
 import { generateTopicsForFact as generateViaSkill } from '@/lib/mera-harness';
-import { topicCountRange } from '@/lib/mera-harness/core/topic-call';
+import { topicCountRange, topicTarget } from '@/lib/mera-harness/core/topic-call';
 import { flushRemovedFacts } from '../../chat-session/chat-session';
 import { resolveEmptyChatFact } from '../../chat-session/fact-removal';
 import { cloudComplete } from '../../llm/cloudComplete';
@@ -63,7 +64,7 @@ export interface TopicGenPayload {
    */
   skillId?: string;
   /** A scheduled retry of an empty fact: nobody is waiting, so it shows nothing
-   *  and an error here changes nothing. */
+   *  and an error here changes nothing. With 'append', a top-up of a fact short of topics. */
   background?: boolean;
 }
 
@@ -94,6 +95,9 @@ async function readExclusionsNow(factId: string): Promise<{
    *  so a bad read can never put a fact on the road to removal. */
   hasAnyTopics: boolean;
   declined: Set<string>;
+  /** For a top-up: how many topics are live now, the texts of those that no longer are, and every
+   *  text the fact ever had. Null when a read failed: adding blind could bring a removed topic back. */
+  history: { live: number; past: string[]; all: string[] } | null;
 }> {
   const rows = await getByFact(factId).catch((err: unknown) => {
     logger.warn('[topic-gen] own-topic read failed', { factId, error: String(err) });
@@ -110,9 +114,16 @@ async function readExclusionsNow(factId: string): Promise<{
     .filter(Boolean);
   const declined = await getAllDeclinedNormalizedTexts().catch((err: unknown) => {
     logger.warn('[topic-gen] declined-topic read failed', { factId, error: String(err) });
-    return new Set<string>();
+    return null;
   });
-  return { ownTopics, keptTopics, hasAnyTopics: rows === null || rows.length > 0, declined };
+  const history = rows && declined
+    ? {
+        live: rows.filter((r) => r.status === 'active' && !r.pendingDeleteAt).length,
+        past: rows.filter((r) => r.status !== 'active' && r.provenance !== 'combo').map((r) => r.text).filter(Boolean),
+        all: rows.map((r) => r.text),
+      }
+    : null;
+  return { ownTopics, keptTopics, hasAnyTopics: rows === null || rows.length > 0, declined: declined ?? new Set(), history };
 }
 
 /** What a run may still mint: never a declined text and never one the fact
@@ -301,12 +312,16 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
     if (payload.mode === 'regenerate') await maybeFinishTopicRegeneration();
     return { topics: [], outcome: 'nothing-new' };
   }
-  const { ownTopics, keptTopics, hasAnyTopics, declined } = await readExclusionsNow(payload.factId);
+  const { ownTopics, keptTopics, hasAnyTopics, declined, history } = await readExclusionsNow(payload.factId);
   const append = payload.mode === 'append';
   const regenerate = payload.mode === 'regenerate';
-  // A regenerate run is not vetoed by its own old fact-made topics: it writes a fresh set.
-  const vetoTopics = regenerate ? keptTopics : ownTopics;
   const background = payload.background === true;
+  const topUp = append && background;
+  const lacking = topUp && history ? topicTarget(topicSkillFor(fact, payload.skillId)) - history.live : 0;
+  // Things may have changed since a top-up was queued, and its prompt is for the cloud only.
+  if (topUp && (lacking <= 0 || isNewsStopped(fact) || (await isOnDeviceMode()))) return { topics: [], outcome: 'nothing-new' };
+  // A regenerate run is not vetoed by its own old fact-made topics: it writes a fresh set.
+  const vetoTopics = regenerate ? keptTopics : topUp ? [...ownTopics, ...history!.past] : ownTopics;
 
   let generated: string[];
   let dropped = { veto: 0, filter: 0 };
@@ -316,7 +331,7 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
     // A job queued in cloud mode runs the on-device branch if the mode has since changed.
     if (payload.useCloud && !(await isOnDeviceMode())) {
       home = await readHomeLine(fact.id, allFacts);
-      const run = await runSkillGuided(payload, fact, vetoTopics, declined, home);
+      const run = await runSkillGuided(topUp ? { ...payload, totalCount: lacking } : payload, fact, vetoTopics, declined, home);
       generated = run.topics;
       dropped = run.dropped;
     } else {
@@ -358,7 +373,7 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
       await failTopicGeneration(payload.factId, message);
     }
     if (regenerate) await noteRegenerateFailure(payload.factId);
-    if (background && !regenerate && isUnreadableAnswer(err)) await noteUnreadableLadder(payload.factId);
+    if (background && !regenerate && isUnreadableAnswer(err)) await (topUp ? markToppedUp : noteUnreadableLadder)(payload.factId);
     return { topics: [], outcome: 'error' };
   }
 
@@ -384,11 +399,12 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
   // Suggest more: it adds to topics made with the old home, and a new stamp would hide that.
   if (home !== undefined && generated.length > 0 && !append) await stampTopicHome(payload.factId, home);
 
-  const topics = freshTopics(generated, ownTopics, declined);
+  const topics = freshTopics(generated, topUp ? history!.all : ownTopics, declined);
   // Counts only: a debug line is a breadcrumb in development builds and on anyone's console.
   logger.debug('[topic-gen] generated', { factId: payload.factId, returned: generated.length, kept: topics.length });
   if (topics.length > 0) {
     await completeTopicGeneration(payload.factId, topics);
+    if (topUp) await markToppedUp(payload.factId);
     useFloatingChatStore.getState().notifyFactMutation();
     // The wait for a new fact's topics may have been given up; their articles are coming now.
     if (!background) reopenFirstRun();
@@ -396,6 +412,10 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
     return { topics, outcome: 'added' };
   }
 
+  if (topUp) {
+    await markToppedUp(payload.factId);
+    return { topics: [], outcome: 'nothing-new' };
+  }
   if (append) {
     await settleEmptyTopicGeneration(payload.factId, fact.statement, { onlyIfClockRunning: true });
     return { topics: [], outcome: 'nothing-new' };

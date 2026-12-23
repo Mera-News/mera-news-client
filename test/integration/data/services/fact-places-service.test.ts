@@ -1,6 +1,6 @@
 // Fact places services : set / equal / user guard / change-log row / revert / mark wrong / stop news /
 // regeneration gates. Real in-memory DB; only the model gateway is faked.
-import { addFact, getFacts, markFactPlacesWrong, setFactPlaces, setFactTopicsAuto, stopNewsForFact } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, markFactPlacesWrong, patchMetadata, setFactPlaces, setFactTopicsAuto, stopNewsForFact } from '@/lib/database/services/fact-service';
 import { getRecent, revertChange } from '@/lib/database/services/persona-change-log-service';
 import { sweepForMutation } from '@/lib/database/services/persona-mutation-sweeps';
 import { regenerateTopicsForFact } from '@/lib/database/services/topic-replacement-service';
@@ -76,6 +76,7 @@ describe('revert of set_fact_places', () => {
     await addFact('Lives in Amsterdam');
     await set(fact.id, ['IN'], 'sweep', { regenerate: false });
     const before = await meta(fact.id);
+    await patchMetadata(fact.id, { topic_topup_version: 5 });
     const out = await set(fact.id, ['NL'], 'user', { regenerate: false });
     server.use(...mockGateway(() => '["Netherlands cricket broadcasts"]'));
 
@@ -85,6 +86,8 @@ describe('revert of set_fact_places', () => {
     expect(m).toMatchObject({ places: ['IN'], places_by: 'sweep', places_source: before.places_source });
     expect(gatewayCalls('batch')).toHaveLength(1);
     expect(m.places_topics_for).toEqual(['IN']);
+    // A remade set may be short again, so the background top-up may ask once more.
+    expect(m).not.toHaveProperty('topic_topup_version');
   });
 
   it('a newer places write owns the value: the undo is a no-op', async () => {

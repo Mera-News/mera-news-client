@@ -34,6 +34,12 @@ export function topicCountRange(skillId?: string): { min: number; max: number } 
   return (skillId && TOPIC_COUNT_RANGE[skillId]) || { min: MIN_TOPICS_PER_FACT, max: MAX_TOPICS_PER_FACT };
 }
 
+/** How many topics a fact should hold. A fact with fewer is topped up once in the background, but a
+ *  narrow kind stops at its own cap: past it the added topics were mostly loose. */
+export function topicTarget(skillId?: string): number {
+  return Math.min(15, topicCountRange(skillId).max);
+}
+
 /** Output budget. Thinking is OFF, so no reasoning headroom is added: measured,
  *  thinking ON returned EMPTY content on 8 of 10 probes at 8-10s because a
  *  ~2000-token trace ate the budget for a ~55-token answer, against 0.8-1.0s
@@ -394,9 +400,11 @@ export async function generateTopicsForFact(
   const term = residence || params.skillId === 'topics/family' ? userPlaceTerm(params.fact.statement) : null;
   if (term) {
     const added = `${term} news`;
+    // An added set only needs it when the fact has none: the caller would drop the repeat.
+    const have = appending ? [...(params.existingTopics ?? []), ...topics] : topics;
     const covered = residence
-      ? topics.some((t) => normalizeTopicText(t) === normalizeTopicText(added))
-      : topics.some((t) => t.toLowerCase().includes(term.toLowerCase()));
+      ? have.some((t) => normalizeTopicText(t) === normalizeTopicText(added))
+      : have.some((t) => t.toLowerCase().includes(term.toLowerCase()));
     if (!covered && !declined.has(normalizeTopicText(added))) {
       topics = [added, ...topics].slice(0, ceiling);
     }

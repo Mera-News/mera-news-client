@@ -20,7 +20,7 @@ import {
   planTopupTopicRows,
 } from '../../news-harness/persona-management/topic-topup';
 import { parseTopicsFromOutput } from '../../news-harness/persona-management/topic-generation';
-import { appendFactMetadataTopics, getFacts, isFactTopicsAuto, isNewsStopped, stampPlacesTopicsFor } from './fact-service';
+import { appendFactMetadataTopics, getFacts, isFactTopicsAuto, isNewsStopped, patchMetadata, stampPlacesTopicsFor } from './fact-service';
 import { FACT_MADE_PROVENANCES } from '../../news-harness/persona-management/fact-hygiene';
 import { factLineWithPlaces, factPlaces } from '../../news-harness/persona-management/fact-places';
 import { ProcessingMode } from '../../generated/graphql-types';
@@ -192,7 +192,11 @@ export async function regenerateTopicsForFact(factId: string): Promise<ReplaceOu
       const now = (await getFacts()).find((f) => f.id === factId);
       return !!now && !isNewsStopped(now) && isFactTopicsAuto(now) && samePlaces(factPlaces(now), snapshot);
     });
-    if (outcome.ok) await stampPlacesTopicsFor(factId, snapshot);
+    if (outcome.ok) {
+      await stampPlacesTopicsFor(factId, snapshot);
+      // The new set may be short, so the fact may be asked for more topics again.
+      await patchMetadata(factId, { topic_topup_version: null });
+    }
     return outcome;
   } catch (error) {
     logger.captureException(error, {

@@ -13,7 +13,8 @@
 import { meraAiAllowed } from '../../subscription/ai-access-gate';
 import { enqueueJob, getActiveTopicGenFactIds, hasPendingJob } from './inference-job-service';
 import { getByFact } from './topic-service';
-import { getFacts, isFactTopicsAuto, isRemovableEmptyFact, patchMetadata, removeEmptyFact, EMPTY_FACT_MIN_AGE_MS, EMPTY_FACT_REQUIRED_RUNS } from './fact-service';
+import { getFacts, isFactTopicsAuto, isRemovableEmptyFact, patchMetadata, removeEmptyFact, topicSkillFor, EMPTY_FACT_MIN_AGE_MS, EMPTY_FACT_REQUIRED_RUNS } from './fact-service';
+import { TOPIC_GENERATION_VERSION, isTopUpAllowed, readTopicGenerationVersion } from './topic-regeneration-service';
 import { countEmptyFactRemovals } from './persona-change-log-service';
 import {
   LEGACY_EMPTY_ERROR,
@@ -33,6 +34,9 @@ import { handleTopicGenJob } from '../../inference/handlers/topic-gen-handler';
 import { inferenceQueue } from '../../inference/InferenceQueue';
 import { useMeraProtocolStore } from '../../stores/mera-protocol-store';
 import { ProcessingMode } from '../../generated/graphql-types';
+import { topicTarget } from '@/lib/mera-harness/core/topic-call';
+import { firstRunOpen } from '../../services/first-run';
+import { platform } from '../../platform';
 import logger from '../../logger';
 import type { Fact } from '../../mera-protocol-toolkit/types';
 import { command } from '../../sync/command';
@@ -221,4 +225,37 @@ export async function sweepTopicLifecycle(
   } finally {
     sweeping = false;
   }
+}
+
+const MAX_TOP_UPS_PER_SWEEP = 3;
+/** Facts asked since the app started. A failed run leaves no stamp on its fact, and must not keep the others waiting. */
+const toppedUpThisRun = new Set<string>();
+
+/**
+ * Facts with fewer topics than they should hold (`topicTarget`) are asked for more, a few per
+ * foreground, once per topic version. The run adds to what is there and shows nothing. Waits while
+ * any other topic run is queued, and until this version's rebuild and the first Feed run are over.
+ * Cloud only. Returns the number of runs queued.
+ */
+export async function topUpThinFacts(): Promise<number> {
+  if (!meraAiAllowed() || platform('lib/database/services/topic-planning-service').podCommand) return 0;
+  if (useMeraProtocolStore.getState().processingMode !== ProcessingMode.Cloud) return 0;
+  if (!useNetworkStore.getState().isConnected || firstRunOpen()) return 0;
+  if ((await readTopicGenerationVersion()) < TOPIC_GENERATION_VERSION) return 0;
+  if ((await getActiveTopicGenFactIds()).size > 0) return 0;
+
+  let queued = 0;
+  for (const fact of await getFacts()) {
+    if (queued >= MAX_TOP_UPS_PER_SWEEP) break;
+    if (toppedUpThisRun.has(fact.id) || !isTopUpAllowed(fact)) continue;
+    if (fact.topicsStatus === 'pending' || fact.topicsStatus === 'error') continue;
+    const active = (await getByFact(fact.id)).filter((t) => t.status === 'active' && !t.pendingDeleteAt).length;
+    // None at all is the empty-fact lifecycle's.
+    if (active === 0 || active >= topicTarget(topicSkillFor(fact))) continue;
+    toppedUpThisRun.add(fact.id);
+    await enqueueJob('topic_gen', { factId: fact.id, factStatement: fact.statement, useCloud: true, mode: 'append', background: true });
+    queued++;
+  }
+  if (queued > 0) inferenceQueue.notify();
+  return queued;
 }

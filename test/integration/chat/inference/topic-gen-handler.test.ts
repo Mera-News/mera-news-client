@@ -10,10 +10,11 @@
 //   filter that eats everything; an empty append is not reported; a throw records a failure;
 //   deleted fact is a no-op. On-device: no location and no other facts; first run with nothing
 //   usable settles as an error. Only non-combo own topics listed.
-import { addFact, getFacts, getTopicsStatus, deleteFact, updateFact } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, getTopicsStatus, deleteFact, patchMetadata, updateFact } from '@/lib/database/services/fact-service';
 import * as changeLog from '@/lib/database/services/persona-change-log-service';
 import { completeTopicGeneration } from '@/lib/database/services/topic-generation-status-service';
 import { generateMoreTopicsForFact } from '@/lib/database/services/topic-planning-service';
+import { TOPIC_GENERATION_VERSION, retireReplacedFactTopics } from '@/lib/database/services/topic-regeneration-service';
 import { createTopics, getByFact } from '@/lib/database/services/topic-service';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
 import { upsertLocation } from '@/lib/database/services/location-service';
@@ -619,6 +620,115 @@ describe('the first feed follows the topics', () => {
     await run({ factId: fact.id, factStatement: JOB, useCloud: true });
     expect(trigger).toHaveBeenCalledTimes(1);
     trigger.mockRestore();
+  });
+});
+
+describe('a background top-up', () => {
+  const CHESS = 'Plays chess';
+  const topUp = (factId: string) => run({ factId, factStatement: CHESS, useCloud: true, mode: 'append', background: true });
+  const metaOf = async (id: string) => (await getFacts()).find((f) => f.id === id)?.metadata as unknown as Record<string, unknown>;
+  const asked = async (id: string) => (await metaOf(id)).topic_topup_version === TOPIC_GENERATION_VERSION;
+  const owned = async (n: number) => {
+    const fact = await addFact(CHESS);
+    await createTopics(Array.from({ length: n }, (_, i) => ({ factId: fact.id, text: `Chess club ${i}`, weight: 1, provenance: 'llm' as const })));
+    return fact;
+  };
+
+  it('asks only for what the fact lacks, adds it and stamps the fact as asked', async () => {
+    const fact = await owned(12);
+    reply('["Grandmaster titles", "FIDE rating rules", "Junior world final", "Bullet cheating bans"]');
+
+    const out = await topUp(fact.id);
+
+    expect(gatewayCalls('chat')[0].messages[1].content).toContain('Generate at most 3 topics.');
+    expect(out.topics).toHaveLength(3);
+    expect(await getByFact(fact.id)).toHaveLength(15);
+    expect(await asked(fact.id)).toBe(true);
+  });
+
+  it('never brings back a topic that was removed, retired, hidden or made by a combination', async () => {
+    const fact = await owned(1);
+    await recordDecline('Chess openings', fact.id);
+    await createTopics([
+      { factId: fact.id, text: 'Chess boxing bans', weight: 1, provenance: 'llm', status: 'retired' },
+      { factId: fact.id, text: 'Blitz finals', weight: 1, provenance: 'llm', status: 'suppressed' },
+      { factId: fact.id, text: 'Ghent chess cafes', weight: 1, provenance: 'combo' },
+    ]);
+    reply('["Chess openings", "chess boxing bans", "Blitz finals", "Ghent chess cafes", "FIDE rating rules"]');
+
+    const out = await topUp(fact.id);
+
+    expect(out.topics).toEqual(['FIDE rating rules']);
+    const user = gatewayCalls('chat')[0].messages[1].content;
+    expect(user).toContain('- Chess boxing bans');
+    expect(user).toContain('- Blitz finals');
+    expect(user).not.toContain('Ghent chess cafes');
+  });
+
+  it('that finds nothing new, or answers in no readable form, counts as asked and changes nothing else', async () => {
+    for (const text of ['["Chess club 0"]', 'I cannot help with that.']) {
+      const fact = await owned(2);
+      const before = (await getFacts()).find((f) => f.id === fact.id)!;
+      reply(text);
+
+      expect((await topUp(fact.id)).topics).toEqual([]);
+
+      const after = (await getFacts()).find((f) => f.id === fact.id)!;
+      expect(await asked(fact.id)).toBe(true);
+      expect(after.metadata).not.toHaveProperty('topics_unreadable_runs');
+      expect(after.topicsStatus).toBe(before.topicsStatus);
+      expect(after.topicsUpdatedAt).toBe(before.topicsUpdatedAt);
+    }
+  });
+
+  it('that fails is not counted as asked', async () => {
+    const fact = await owned(2);
+    server.use(...mockGateway(() => ({ status: 400, body: { error: 'nope' } })));
+
+    expect((await topUp(fact.id)).outcome).toBe('error');
+
+    expect(await asked(fact.id)).toBe(false);
+    expect(await texts(fact.id)).toEqual(['Chess club 0', 'Chess club 1']);
+  });
+
+  it.each([
+    ['the fact filled up', async (id: string) => { await createTopics(Array.from({ length: 13 }, (_, i) => ({ factId: id, text: `Rook ${i}`, weight: 1 }))); }],
+    ['its news was stopped', (id: string) => patchMetadata(id, { news_stopped: true })],
+    ['the reader took its topics over', (id: string) => patchMetadata(id, { topics_auto: false })],
+    ['the phone went to on-device mode', () => setMode('on-device')],
+  ])('asks nothing when %s after it was queued', async (_name, change) => {
+    const fact = await owned(2);
+    await change(fact.id);
+    const before = await texts(fact.id);
+
+    expect((await topUp(fact.id)).outcome).toBe('nothing-new');
+
+    expect(gatewayCalls('chat')).toHaveLength(0);
+    expect(llamaCalls()).toHaveLength(0);
+    expect(await texts(fact.id)).toEqual(before);
+  });
+
+  it('never opens a finished first Feed run again, and its topics start a feed sync', async () => {
+    const trigger = jest.spyOn(AppScheduler, 'trigger').mockResolvedValue('ran');
+    const finishedAt = Date.now();
+    useForYouStore.setState({ lastProcessingRunFinishedAt: finishedAt, relevantArticleCount: 0 });
+    const fact = await owned(2);
+    reply('["FIDE rating rules"]');
+
+    await topUp(fact.id);
+
+    expect(useForYouStore.getState().lastProcessingRunFinishedAt).toBe(finishedAt);
+    expect(trigger).toHaveBeenCalled();
+    trigger.mockRestore();
+  });
+
+  it('is due again once the fact\'s topics were rebuilt', async () => {
+    const fact = await owned(2);
+    await patchMetadata(fact.id, { topic_topup_version: TOPIC_GENERATION_VERSION });
+
+    await retireReplacedFactTopics(fact.id, new Set());
+
+    expect(await asked(fact.id)).toBe(false);
   });
 });
 

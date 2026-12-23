@@ -25,16 +25,14 @@ import { buildBaseUserPrompt } from './topic-generation';
 const TOPIC_CFG = DEFAULT_HARNESS_CONFIG.topicGen;
 
 /**
- * Ceiling on a fact's ACTIVE topics that the top-up will fill toward.
+ * Ceiling on a fact's ACTIVE topics that a refill will fill toward: what one topic
+ * run may write (MAX_TOPICS_PER_FACT), so replacing a fact's topics keeps their number.
  *
- * Deliberately equal to HYGIENE_THRESHOLDS.tooBroadTopicFanout (8): a fact above
- * that gets a `too_broad_fact` downweight proposal, so a top-up that pushed
- * facts past it would make the same sweep run argue with itself — fattening a
- * fact and then proposing to penalise it. Because eligibility requires headroom,
- * growth CONVERGES instead of ratcheting: a fact stops being eligible at 8, so
- * the top-up can only ever refill room made by retires and user deletes.
+ * Must stay at or under HYGIENE_THRESHOLDS.tooBroadTopicFanout: a fact above that
+ * gets a `too_broad_fact` downweight proposal, so a refill past it would fatten a
+ * fact and then propose to penalise it.
  */
-export const TOPUP_FANOUT_CEILING = 8;
+export const TOPUP_FANOUT_CEILING = 20;
 
 /** New topics one fact may gain in a single sweep. */
 export const TOPUP_MAX_TOPICS_PER_FACT = 2;

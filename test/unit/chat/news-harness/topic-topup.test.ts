@@ -68,7 +68,7 @@ describe('selectTopupCandidates — watermark mode', () => {
       topics('f-old', TOPUP_FANOUT_CEILING - 1, 30),
       { nowMs: T0 },
     );
-    expect(out[0].requestCount).toBe(1); // 8 - 7, below the per-fact max of 2
+    expect(out[0].requestCount).toBe(1); // below the per-fact max of 2
   });
 
   it('counts only ACTIVE topics toward the ceiling', () => {
@@ -169,6 +169,16 @@ describe('selectTopupCandidates — fillTo mode (one-time backfill)', () => {
     });
     expect(out).toHaveLength(1);
     expect(out[0].requestCount).toBe(3); // 4 target - 1 surviving
+  });
+
+  it('refills a fact that held more than 8 topics', () => {
+    const out = selectTopupCandidates([a, b], topics('f-a', 1, 30), {
+      mode: 'fillTo',
+      fillTargets: new Map([['f-a', 15]]),
+      nowMs: T0,
+      maxTopicsPerFact: 15,
+    });
+    expect(out[0].requestCount).toBe(14);
   });
 
   it('never fills above the fan-out ceiling', () => {

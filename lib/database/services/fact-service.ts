@@ -119,10 +119,10 @@ async function updateFactLocal(
 
 export const updateFact = command('updateFact', updateFactLocal);
 
-/** A reworded fact is a new question: its empty runs say nothing about it. */
+/** A reworded fact is a new question: its empty runs, and having been asked for more topics, say nothing about it. */
 function dropEmptyClock(metadata: Fact['metadata']): Fact['metadata'] {
   if (!metadata) return metadata;
-  const { topics_empty_since: _s, topics_empty_runs: _r, topics_retry_at: _a, topics_unreadable_runs: _u, topics_ask_removal: _t, ...rest } = metadata as LooseMetadata;
+  const { topics_empty_since: _s, topics_empty_runs: _r, topics_retry_at: _a, topics_unreadable_runs: _u, topics_ask_removal: _t, topic_topup_version: _v, ...rest } = metadata as LooseMetadata;
   return rest as Fact['metadata'];
 }
 

@@ -3,7 +3,7 @@ import { rescueStalePendingTopicFacts } from '@/lib/database/services/fact-servi
 import { flushPendingDeletes } from '@/lib/database/services/topic-decline-service';
 import { repairUnweightedTopics } from '@/lib/database/services/topic-service';
 import { runPendingComboPass } from '@/lib/database/services/combo-pass-service';
-import { sweepTopicLifecycle } from '@/lib/database/services/topic-planning-service';
+import { sweepTopicLifecycle, topUpThinFacts } from '@/lib/database/services/topic-planning-service';
 import { recoverOpenFactsDraft } from '@/lib/services/facts-draft-service';
 import { recoverInterruptedTurn } from '@/lib/chat-session/turn-inflight';
 import logger from '@/lib/logger';
@@ -105,6 +105,8 @@ AppScheduler.register({
     try {
       const swept = await sweepTopicLifecycle();
       if (swept.ladders + swept.removed > 0) ctx.log(`topic lifecycle: ${swept.ladders} retries, ${swept.removed} removed`);
+      const toppedUp = await topUpThinFacts();
+      if (toppedUp > 0) ctx.log(`asked for more topics on ${toppedUp} facts`);
     } catch (err) {
       // Never fail recovery over it: the next foreground sweeps again.
       logger.captureException(err, { tags: { task: 'inference-recover', step: 'topic-lifecycle' } });

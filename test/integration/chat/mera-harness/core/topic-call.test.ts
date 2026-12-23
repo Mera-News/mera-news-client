@@ -378,6 +378,14 @@ describe('Generate more', () => {
     expect(out.topics).toEqual(['FIDE rating rules']);
   });
 
+  it('does not spend a place on "<home> news" when the fact has it already', async () => {
+    const out = await generateTopicsForFact({
+      fact: { statement: 'Lives in De Pijp, Amsterdam' }, skillId: 'topics/residence', append: true, ceiling: 2,
+      existingTopics: ['De Pijp news'], deps: seq('["Amsterdam ferry timetable", "Dutch pension age"]'),
+    });
+    expect(out.topics).toEqual(['Amsterdam ferry timetable', 'Dutch pension age']);
+  });
+
   it('a transport error is not re-asked', async () => {
     const callModel = jest.fn(async (_req: Req) => ({ ...res(''), error: 'timeout' }));
     await generateTopicsForFact({ fact: CHESS, append: true, deps: { callModel, loadSkill: (id: string) => id } });

@@ -33,8 +33,9 @@ import { findTopicOverlapAcrossFacts } from '../feed-select/fact-stats';
 // ── Thresholds (conservative by design) ─────────────────────────────────────
 
 export const HYGIENE_THRESHOLDS = {
-  /** Active-topic fan-out STRICTLY above which a fact is "too broad". */
-  tooBroadTopicFanout: 8,
+  /** Active-topic fan-out STRICTLY above which a fact is "too broad": a full topic run
+   *  (MAX_TOPICS_PER_FACT) plus its combination topics (COMBO_PASS_MAX_TOPICS) is normal. */
+  tooBroadTopicFanout: 24,
   /** A fact statement with word-count ≤ this is "too generic" (single word). */
   genericStatementMaxWords: 1,
   /** A too-broad fact is only proposed while its effective weight is above this

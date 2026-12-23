@@ -5,6 +5,8 @@ import {
   type HygieneFactInput,
   type HygieneTopicInput,
 } from '@/lib/news-harness/persona-management/fact-hygiene';
+import { MAX_TOPICS_PER_FACT } from '@/lib/mera-harness/core/topic-call';
+import { COMBO_PASS_MAX_TOPICS } from '@/lib/news-harness/prompts/persona-prompts';
 import { ACTION_NAMES } from '@/lib/news-harness/persona-management/action-names';
 
 const NOW = 1_700_000_000_000;
@@ -110,13 +112,14 @@ describe('duplicate_facts', () => {
 });
 
 describe('too_broad_fact', () => {
-  function nineActiveTopics(factId: string): HygieneTopicInput[] {
-    return Array.from({ length: 9 }, (_, i) => topic(`bt${i}`, factId, `broad topic ${i}`));
+  const full = HYGIENE_THRESHOLDS.tooBroadTopicFanout;
+  function tooManyActiveTopics(factId: string): HygieneTopicInput[] {
+    return Array.from({ length: full + 1 }, (_, i) => topic(`bt${i}`, factId, `broad topic ${i}`));
   }
 
   it('proposes a downweight when active topic fan-out exceeds the threshold', () => {
     const facts = [fact('f1', 'general interests across many areas', 0.8)];
-    const topics = nineActiveTopics('f1'); // 9 > 8
+    const topics = tooManyActiveTopics('f1');
     const proposals = run({ facts, topics });
     const broad = proposals.filter((p) => p.kind === 'too_broad_fact');
     expect(broad).toHaveLength(1);
@@ -131,9 +134,10 @@ describe('too_broad_fact', () => {
     });
   });
 
-  it('does not fire at exactly the fan-out threshold (strictly greater)', () => {
+  it('leaves alone a fact with a full first run and its combination topics', () => {
+    expect(full).toBe(MAX_TOPICS_PER_FACT + COMBO_PASS_MAX_TOPICS);
     const facts = [fact('f1', 'general interests across many areas', 0.8)];
-    const topics = Array.from({ length: 8 }, (_, i) => topic(`bt${i}`, 'f1', `t ${i}`));
+    const topics = Array.from({ length: full }, (_, i) => topic(`bt${i}`, 'f1', `t ${i}`));
     const proposals = run({ facts, topics });
     expect(proposals.filter((p) => p.kind === 'too_broad_fact')).toHaveLength(0);
   });
