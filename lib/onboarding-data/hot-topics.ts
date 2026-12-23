@@ -55,7 +55,8 @@ export function trendingStories(
     const real = withoutPlaces(stories);
     const ranked = (from: number, counts: readonly number[]) =>
         real
-            .filter((s) => s.headline > from && s.headline <= from + counts.length)
+            // One row per headline, Mera's first: a second is mostly a place or a restatement.
+            .filter((s, i, all) => s.headline > from && s.headline <= from + counts.length && all.findIndex((o) => o.headline === s.headline) === i)
             .sort((a, b) => counts[b.headline - from - 1] - counts[a.headline - from - 1]);
     const here = ranked(0, country);
     const there = ranked(country.length, world);

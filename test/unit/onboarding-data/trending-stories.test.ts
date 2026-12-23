@@ -25,3 +25,8 @@ it('keeps stories that share a word when no place does', () => {
   const rows = [story('Gaza talks', 1), story('Trade talks', 2), story('Utrecht news', 0), story('Amsterdam news', 0)];
   expect(trendingStories(rows, [2, 1], [])).toEqual(['Gaza talks', 'Trade talks']);
 });
+
+it('shows one row per headline, the first: a bare place numbered after its story is dropped', () => {
+  const rows = [story('Waffenstillstandsgespräche', 1), story('Zinsentscheidung', 2), story('Kairo', 1)];
+  expect(trendingStories(rows, [], [5, 2])).toEqual(['Waffenstillstandsgespräche', 'Zinsentscheidung']);
+});
