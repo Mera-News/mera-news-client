@@ -222,8 +222,6 @@ function topicGenFailureContext(payload: TopicGenPayload, fact: Fact): Record<st
  * enqueue path imports.
  */
 function followWithFeedSync(): void {
-  // The wait for these topics may have been given up; their articles are coming now.
-  reopenFirstRun();
   try {
     const { AppScheduler } =
       require('../../scheduler/AppScheduler') as typeof import('../../scheduler/AppScheduler');
@@ -392,6 +390,8 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
   if (topics.length > 0) {
     await completeTopicGeneration(payload.factId, topics);
     useFloatingChatStore.getState().notifyFactMutation();
+    // The wait for a new fact's topics may have been given up; their articles are coming now.
+    if (!background) reopenFirstRun();
     followWithFeedSync();
     return { topics, outcome: 'added' };
   }

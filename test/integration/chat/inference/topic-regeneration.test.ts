@@ -20,6 +20,8 @@ import {
 import { trackStory } from '@/lib/database/services/tracked-story-service';
 import { handleTopicGenJob, type TopicGenPayload } from '@/lib/inference/handlers/topic-gen-handler';
 import { ProcessingMode } from '@/lib/generated/graphql-types';
+import { AppScheduler } from '@/lib/scheduler/AppScheduler';
+import { useForYouStore } from '@/lib/stores/for-you-store';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
 import { gatewayCalls, mockGateway, server } from '@/test/helpers';
 import { loadSkill } from '@/lib/mera-harness';
@@ -84,6 +86,27 @@ describe('the sweep', () => {
 
     expect(await version()).toBe(String(TOPIC_GENERATION_VERSION));
     expect(await jobRows('topic_gen')).toHaveLength(0);
+  });
+
+  it('rewriting every fact\'s topics never opens the first Feed run again, even on an empty Feed', async () => {
+    for (const city of ['Lisbon', 'Porto', 'Faro', 'Braga']) await oldInstallFact(`Works as a bus driver in ${city}`);
+    const endedAt = Date.now();
+    useForYouStore.setState({ lastProcessingRunFinishedAt: endedAt, relevantArticleCount: 0 });
+    const trigger = jest.spyOn(AppScheduler, 'trigger').mockImplementation(async () => {
+      // The sync that follows each fact ends the run, so a reopened one shows up as a changed stamp.
+      if (useForYouStore.getState().lastProcessingRunFinishedAt === null) reopened += 1;
+      useForYouStore.setState({ lastProcessingRunFinishedAt: endedAt });
+      return 'ran';
+    });
+    let reopened = 0;
+    reply('["Bus lane plans", "Bus driver pay", "Night bus routes", "Bus depot jobs", "Electric bus orders", "Driver shift rules"]');
+
+    expect(await sweep()).toBe(4);
+    await runJobs();
+
+    expect(trigger).toHaveBeenCalledTimes(4);
+    expect(reopened).toBe(0);
+    trigger.mockRestore();
   });
 
   it('a fact that holds no Mera-made topic is regenerated too', async () => {

@@ -556,15 +556,21 @@ describe('the first feed follows the topics', () => {
     trigger.mockRestore();
   });
 
-  it('topics that land after an empty first Feed run ended open it again for their sync', async () => {
+  it('a new reader\'s topics that land after the run ended open it again, once for all of them', async () => {
     const trigger = jest.spyOn(AppScheduler, 'trigger').mockResolvedValue('ran');
-    const fact = await pendingFact(JOB, 'profession: job role and industry');
+    const facts = [await pendingFact(JOB, 'profession: job role and industry'), await pendingFact('Plays chess')];
     useForYouStore.setState({ lastProcessingRunFinishedAt: Date.now(), relevantArticleCount: 0 });
+    const reopened = jest.fn();
+    const stop = useForYouStore.subscribe((s, prev) => {
+      if (s.lastProcessingRunFinishedAt === null && prev.lastProcessingRunFinishedAt !== null) reopened();
+    });
     reply('["Paediatric nursing pay"]');
 
-    await run({ factId: fact.id, factStatement: JOB, useCloud: true });
+    for (const f of facts) await run({ factId: f.id, factStatement: f.statement, useCloud: true });
+    stop();
 
     expect(trigger).toHaveBeenCalledWith(...sync);
+    expect(reopened).toHaveBeenCalledTimes(1);
     expect(useForYouStore.getState().lastProcessingRunFinishedAt).toBeNull();
     trigger.mockRestore();
   });
