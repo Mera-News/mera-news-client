@@ -276,7 +276,7 @@ export interface SeededDevice {
  * retention row, one followed story, a publication visit, and the settings above.
  */
 export async function seedDevice(): Promise<SeededDevice> {
-  const f1 = await addFact('I follow Formula 1 racing', { topics: ['formula 1'] });
+  const f1 = await addFact('I follow Formula 1 racing', { topics: ['formula 1'], starts_at: ['2099-01-12'], ends_at: ['2099-01-30'] });
   const f2 = await addFact('I live in Berlin');
   const [t1, t2, t3] = await createTopics([
     { factId: f1.id, text: 'Formula 1', weight: 0.8 },
