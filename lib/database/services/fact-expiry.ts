@@ -64,6 +64,10 @@ export async function setFactStartsAt(factId: string, startsAt: string | null): 
   const end = startsAt === null ? null : await dayOf(factId, factEndsAt);
   const day = startsAt && end && startsAt > end ? end : startsAt;
   await patchMetadata(factId, { [FACT_STARTS_AT]: day === null ? null : [day] } as never);
+  // The stories Mera has not read leave the lists while the fact waits, and come back with it.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { requestSuggestionsRefresh } = require('../../services/SuggestionSyncService') as typeof import('../../services/SuggestionSyncService');
+  void requestSuggestionsRefresh();
 }
 
 async function dayOf(factId: string, read: (fact: Fact) => string | null): Promise<string | null> {

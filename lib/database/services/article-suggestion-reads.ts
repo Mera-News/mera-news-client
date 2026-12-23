@@ -21,6 +21,7 @@ import { normalizeKeyOrEmpty } from '@/lib/algorithms/normalize-key';
 import { FEED_LEVEL_FLOOR, factFeedLevel, getFacts } from './fact-service';
 import { isFactWaiting, waitingFactIds } from './fact-expiry';
 import { describeFactPlaces } from '@/lib/news-harness/persona-management/fact-places';
+import { isHeadlineScope } from '@/lib/news-harness/article-pipeline/scoring';
 import logger from '../../logger';
 import { parseJsonArray, toForYouSuggestion, toStageRow, toGroupingRow, hasReadableReason, parseTopicIds, geoTextFromTags, placeValueFromTags } from './article-suggestion-mappers';
 import type { SuggestionGroupingRow } from './article-suggestion-mappers';
@@ -102,7 +103,7 @@ export async function getLocalSuggestionServerIds(): Promise<string[]> {
 export async function loadSuggestions(): Promise<ForYouSuggestion[]> {
   // Intentionally uncapped: article_suggestions is bounded by the server's 48h
   // suggestion TTL, not by a query limit here.
-  const rows = await articleSuggestionsCol.query().fetch();
+  const rows = await withoutWaiting(await articleSuggestionsCol.query().fetch(), ArticleSuggestionStatus.Unscored);
   if (rows.length === 0) return [];
   const factIdsBySuggestion = await loadFactIdsBySuggestion(rows.map((r) => r.id));
   const floors = await loadFactLevelFloors([...factIdsBySuggestion.values()].flat());
@@ -164,6 +165,31 @@ async function loadFactIdsBySuggestion(
   return map;
 }
 
+/**
+ * The rows minus those in `status` that only a fact still ahead of its start day asks for: no
+ * scorer, count or list sees them, so nothing judges them until the fact starts. A row a live fact
+ * or a headline also brought is kept.
+ */
+async function withoutWaiting(
+  rows: ArticleSuggestionModel[],
+  status: ArticleSuggestionStatus,
+): Promise<ArticleSuggestionModel[]> {
+  if (rows.length === 0) return rows;
+  const facts = await getFacts();
+  const waiting = new Set(facts.filter((f) => isFactWaiting(f)).map((f) => f.id));
+  if (waiting.size === 0) return rows;
+  const live = new Set(facts.filter((f) => !waiting.has(f.id)).map((f) => f.id));
+  const held = rows.filter((r) => r.status === status && !isHeadlineScope(r.headlineScope)).map((r) => r.id);
+  const factIds = await loadFactIdsBySuggestion(held);
+  const waits = new Set(
+    held.filter((id) => {
+      const linked = factIds.get(id) ?? [];
+      return linked.some((f) => waiting.has(f)) && !linked.some((f) => live.has(f));
+    }),
+  );
+  return waits.size === 0 ? rows : rows.filter((r) => !waits.has(r.id));
+}
+
 // Canonical home is now lib/news-harness/core/types.ts; re-exported here so
 // importers of ScoringCandidate from this service keep working unchanged.
 import type { ScoringCandidate } from '@/lib/news-harness/core/types';
@@ -183,13 +209,10 @@ function relatedFactOf(fact: FactModel): ScoringCandidate['relatedFacts'][number
 export async function getUnscoredSuggestionsWithFacts(
   limit?: number,
 ): Promise<ScoringCandidate[]> {
-  const newestFirst = [
-    Q.where('status', ArticleSuggestionStatus.Unscored),
-    Q.sortBy('first_pub_date', Q.desc),
-  ];
-  const rows = await (limit !== undefined
-    ? articleSuggestionsCol.query(...newestFirst, Q.take(limit)).fetch()
-    : articleSuggestionsCol.query(...newestFirst).fetch());
+  const all = await articleSuggestionsCol
+    .query(Q.where('status', ArticleSuggestionStatus.Unscored), Q.sortBy('first_pub_date', Q.desc))
+    .fetch();
+  const rows = (await withoutWaiting(all, ArticleSuggestionStatus.Unscored)).slice(0, limit);
   if (rows.length === 0) return [];
 
   const ids = rows.map((r) => r.id);
@@ -226,9 +249,8 @@ export async function getUnscoredSuggestionsWithFacts(
 }
 
 export async function countUnscoredSuggestions(): Promise<number> {
-  return articleSuggestionsCol
-    .query(Q.where('status', ArticleSuggestionStatus.Unscored))
-    .fetchCount();
+  const rows = await articleSuggestionsCol.query(Q.where('status', ArticleSuggestionStatus.Unscored)).fetch();
+  return (await withoutWaiting(rows, ArticleSuggestionStatus.Unscored)).length;
 }
 
 /**
@@ -241,10 +263,9 @@ export async function getOldestUnscoredCreatedAt(): Promise<number | null> {
     .query(
       Q.where('status', ArticleSuggestionStatus.Unscored),
       Q.sortBy('created_at', Q.asc),
-      Q.take(1),
     )
     .fetch();
-  return rows[0]?.createdAt.getTime() ?? null;
+  return (await withoutWaiting(rows, ArticleSuggestionStatus.Unscored))[0]?.createdAt.getTime() ?? null;
 }
 
 export async function getScoredSuggestionsWithoutReasons(
@@ -258,13 +279,10 @@ export async function getScoredSuggestionsWithoutReasons(
   // retryMissingReasons / enqueueOrphanedReasons: an excluded row has no reason
   // and will never get one, so a status-notEq(unscored) predicate here would
   // re-spend LLM calls on it forever. Do not widen this query.
-  const rows = await (limit !== undefined
-    ? articleSuggestionsCol
-        .query(Q.where('status', ArticleSuggestionStatus.ReasonPending), Q.take(limit))
-        .fetch()
-    : articleSuggestionsCol
-        .query(Q.where('status', ArticleSuggestionStatus.ReasonPending))
-        .fetch());
+  const all = await articleSuggestionsCol
+    .query(Q.where('status', ArticleSuggestionStatus.ReasonPending))
+    .fetch();
+  const rows = (await withoutWaiting(all, ArticleSuggestionStatus.ReasonPending)).slice(0, limit);
   if (rows.length === 0) return [];
 
   const ids = rows.map((r) => r.id);
@@ -319,7 +337,7 @@ export async function getUnscoredGroupingRows(): Promise<SuggestionGroupingRow[]
   const rows = await articleSuggestionsCol
     .query(Q.where('status', ArticleSuggestionStatus.Unscored), Q.sortBy('first_pub_date', Q.desc))
     .fetch();
-  return rows
+  return (await withoutWaiting(rows, ArticleSuggestionStatus.Unscored))
     .filter((r) => r.status === ArticleSuggestionStatus.Unscored)
     .map(toGroupingRow);
 }
