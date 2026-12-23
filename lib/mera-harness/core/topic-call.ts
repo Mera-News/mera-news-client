@@ -27,7 +27,7 @@ export const MIN_TOPICS_PER_FACT = 10;
  *  a relative's city or an origin country with crime, weather and treaty topics. */
 const TOPIC_COUNT_RANGE: Partial<Record<string, { min: number; max: number }>> = {
   'topics/family': { min: 3, max: 8 },
-  'topics/origin': { min: 6, max: 12 },
+  'topics/origin': { min: 6, max: 8 },
 };
 
 export function topicCountRange(skillId?: string): { min: number; max: number } {

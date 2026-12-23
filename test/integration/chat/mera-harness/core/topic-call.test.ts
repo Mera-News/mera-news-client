@@ -136,11 +136,11 @@ describe('ceiling and parsing', () => {
     expect(out.topics).toHaveLength(8);
   });
 
-  it('asks an origin fact for 6 to 12 topics and caps it at 12', async () => {
+  it('asks an origin fact for 6 to 8 topics and caps it at 8', async () => {
     const deps = depsReturning(JSON.stringify(Array.from({ length: 16 }, (_, i) => `place${i} trade deal`)));
     const out = await generateTopicsForFact({ fact: FACT, skillId: 'topics/origin', deps });
-    expect(deps.callModel.mock.calls[0][0].messages[0].content).toContain('Generate between 6 and 12 topics.');
-    expect(out.topics).toHaveLength(12);
+    expect(deps.callModel.mock.calls[0][0].messages[0].content).toContain('Generate between 6 and 8 topics.');
+    expect(out.topics).toHaveLength(8);
   });
 
   it('honours a skill body asking for 10 without clamping to something smaller', async () => {

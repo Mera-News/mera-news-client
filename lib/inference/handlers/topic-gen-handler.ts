@@ -373,7 +373,10 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
       await failTopicGeneration(payload.factId, message);
     }
     if (regenerate) await noteRegenerateFailure(payload.factId);
-    if (background && !regenerate && isUnreadableAnswer(err)) await (topUp ? markToppedUp : noteUnreadableLadder)(payload.factId);
+    // A blank reply is the provider failing: a top-up stays unasked.
+    if (background && !regenerate && isUnreadableAnswer(err) && !(topUp && err instanceof EmptyReplyError)) {
+      await (topUp ? markToppedUp : noteUnreadableLadder)(payload.factId);
+    }
     return { topics: [], outcome: 'error' };
   }
 

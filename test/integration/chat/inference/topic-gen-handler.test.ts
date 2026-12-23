@@ -681,6 +681,15 @@ describe('a background top-up', () => {
     }
   });
 
+  it('that gets a blank reply is not counted as asked', async () => {
+    const fact = await owned(2);
+    reply('  ');
+
+    expect((await topUp(fact.id)).outcome).toBe('error');
+
+    expect(await asked(fact.id)).toBe(false);
+  });
+
   it('that fails is not counted as asked', async () => {
     const fact = await owned(2);
     server.use(...mockGateway(() => ({ status: 400, body: { error: 'nope' } })));
