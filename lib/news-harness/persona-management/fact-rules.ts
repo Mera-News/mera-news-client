@@ -6,17 +6,12 @@
 // to filterNewFacts.
 
 import { normalizeKey } from '@/lib/algorithms/normalize-key';
+import { ENDS_BEFORE, isEndDate, writtenDates, type WrittenDate } from '@/lib/algorithms/written-dates';
 import { localDay } from '@/lib/news-harness/article-pipeline/scoring';
 
+export { isEndDate };
+
 export const MAX_FACT_LENGTH = 200;
-
-const END_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/** A real calendar day written YYYY-MM-DD (2026-02-30 is not one). */
-export function isEndDate(value: unknown): value is string {
-  const m = typeof value === 'string' ? END_DATE.exec(value) : null;
-  return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === value;
-}
 
 /**
  * The end day to keep, judged against the reader's local today. A day already past moves to next year
@@ -31,44 +26,7 @@ export function upcomingEndDate(value: unknown, now: number): string | null {
   return isEndDate(next) && next >= today ? next : null;
 }
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const MONTH = '(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\b\\.?';
-const DAY = '(\\d{1,2})(?:st|nd|rd|th)?\\b';
-const JOIN = '\\s*(?:to|until|till|through|and|[-\\u2013\\u2014])\\s*(?:the\\s+)?';
-const YEAR = '(?:,?\\s+(\\d{4})\\b)?';
-/** "2027-01-19", "19 to 30 January 2027", "January 19-30, 2027", "in January 2027". */
-const DATE_WORDS = new RegExp(
-  `\\b(\\d{4})-(\\d{2})-(\\d{2})\\b|\\b${DAY}(?:${JOIN}${DAY})?\\s+(?:of\\s+)?${MONTH}${YEAR}`
-    + `|\\b${MONTH}\\s+${DAY}(?:${JOIN}${DAY}(?!\\s+${MONTH}))?${YEAR}|(?<=\\b(?:in|during|from|for|to|until|early|mid|late|next|this)\\s+|,\\s*)${MONTH}${YEAR}`,
-  'g',
-);
-/** What stands before the day something ends, or the way back. */
-const ENDS_BEFORE = /(?:\b(?:until|till|through|by|before|ends?|ending|to|and)\s+(?:(?:on|in|the|early|mid|late)\s+)*|[-\u2013\u2014]\s*)$|\b(?:back|return\w*)\b[^,;()]*$/i;
 const SINCE_BEFORE = /\bsince\s+(?:(?:the|early|mid|late)\s+)*$/i;
-
-interface WrittenDate {
-  index: number;
-  text: string;
-  /** Null when the words give no year. */
-  year: number | null;
-  /** MM-DD, the first and the last day the words cover. */
-  from: string;
-  to: string;
-  /** False for a whole month: nobody said the day it ends. */
-  hasDay: boolean;
-}
-
-/** shortcut: English dates only (statements are written in English), so another wording asks no start. */
-function writtenDates(statement: string): WrittenDate[] {
-  return [...statement.matchAll(DATE_WORDS)].map((m) => {
-    const month = m[1] ? Number(m[2]) : MONTHS.indexOf((m[6] ?? m[8] ?? m[13]).slice(0, 3).toLowerCase()) + 1;
-    const day = m[1] ? m[3] : m[4] ?? m[9];
-    const last = m[1] ? m[3] : m[5] ?? m[10] ?? day;
-    const year = m[1] ?? m[7] ?? m[12] ?? m[14];
-    const md = (d: string): string => `${String(month).padStart(2, '0')}-${d.padStart(2, '0')}`;
-    return { index: m.index, text: m[0], year: year ? Number(year) : null, from: md(day ?? '1'), to: md(last ?? '1'), hasDay: day !== undefined };
-  });
-}
 
 /** The latest `md` (MM-DD) on or before `end`. */
 const onOrBefore = (md: string, end: string): string => `${Number(end.slice(0, 4)) - (md > end.slice(5) ? 1 : 0)}-${md}`;

@@ -63,6 +63,7 @@ import {
   resolveDeleteTargets,
   withExactKey,
 } from './fact-normalise';
+import { withReaderDates } from '../../algorithms/written-dates';
 import { contentJaccard, isSubsetTopic, namesFact } from './topic-similarity';
 import { departureEntry, destinationOf, isDepartureStatement, isTripUnderWayOrPast, isTripEntry, readTripAnswer, travelModeOf, tripOnFile, whenOf, withWhen, type TravelMode } from './trip';
 
@@ -2028,7 +2029,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           const statement = isHomeEntry(entry)
             ? guarded.replace(/^(lives in )([^,(]+)/i, (_m, lead: string, rung: string) =>
                 `${lead}${hyphenatedSpelling(rung.trim(), modelTexts)}`)
-            : guarded;
+            // A trip gets its dates below.
+            : isTripEntry(entry) || isDepartureStatement(guarded) ? guarded : withReaderDates(guarded, entry.ends_at, wording);
           if (!statement) continue;
           // A HOME KEY ON WHAT IS NOT A HOME. "Commutes to Haarlem" and "Rents an
           // apartment" came back under the home key, and the key alone made

@@ -267,6 +267,12 @@ describe('the trip questions: the model\'s first, else the loop\'s', () => {
     expect(h.saved.flat()).toEqual(['Flying from London to Lisbon, from 19 to 30 January']);
   });
 
+  it('a dated event that is no trip keeps the reader\'s date in its statement', async () => {
+    const h = harness({ surface: 'CONFIG', facts: [LONDON] });
+    await h.turn('My sister is getting married in Pune on 14 February', interestTurn([{ statement: 'Has a sister getting married in Pune', ends_at: '2027-02-14' }]));
+    expect(h.saved.flat()).toEqual(['Has a sister getting married in Pune, on 14 February']);
+  });
+
   it('a looked-up destination is never offered back as the home', async () => {
     const h = harness({ surface: 'CONFIG', facts: [LONDON] });
     const amsterdam = { locality: 'Amsterdam', admin1: 'North Holland', countryCode: 'NL', countryName: 'Netherlands', bloc: 'EU' as const };

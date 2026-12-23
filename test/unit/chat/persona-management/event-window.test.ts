@@ -1,4 +1,5 @@
 import { eventWindow, weekBefore, withKeptEndDate } from '@/lib/news-harness/persona-management/fact-rules';
+import { withReaderDates } from '@/lib/algorithms/written-dates';
 
 const at = (day: string) => new Date(`${day}T12:00:00`).getTime();
 const NOW = at('2026-12-23');
@@ -66,4 +67,18 @@ it('starts a week before, across the turn of the year, and now once that day is 
   expect(weekBefore('2027-01-19', NOW)).toBe('2027-01-12');
   expect(weekBefore('2027-01-04', NOW)).toBe('2026-12-28');
   expect(weekBefore('2026-12-30', NOW)).toBeNull();
+});
+
+it.each([
+  ['Has a sister getting married in Pune', '2027-02-14', 'My sister is getting married in Pune on 14 February', 'Has a sister getting married in Pune, on 14 February'],
+  ['Renovating kitchen', '2027-01-15', 'We redo the kitchen from 29 December to 15 January', 'Renovating kitchen, 29 December to 15 January'],
+  ['Has exams', '2026-01-22', 'I have exams 11 to 22 January', 'Has exams, 11 to 22 January'],
+  ['Has an exam', '2027-01-22', 'I moved here on 3 March 2015 and my exam is by 22 January', 'Has an exam, until 22 January'],
+  ['Attends a night course', '2027-01-20', "I'm on a night course until 20 January", 'Attends a night course, until 20 January'],
+  // Dates already there, an end day the reader never said, or none at all: the statement stands.
+  ['Has exams from 11 January', '2027-01-22', 'I have exams 11 to 22 January', 'Has exams from 11 January'],
+  ['Has exams', '2027-02-28', 'I have exams 11 to 22 January', 'Has exams'],
+  ['Likes jazz', undefined, 'I like jazz, saw a gig on 14 February', 'Likes jazz'],
+])('puts back the dates the model left out: %s (%s)', (statement, endsAt, message, expected) => {
+  expect(withReaderDates(statement, endsAt, message)).toBe(expected);
 });
