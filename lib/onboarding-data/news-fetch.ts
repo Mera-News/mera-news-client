@@ -15,7 +15,12 @@ import type { HeadlinePage } from './news-groups';
 
 export const HEADLINES_PER_GROUP = 5;
 
-type Settled = { key: string; status: 'ready' | 'empty' | 'error'; articles: readonly NewsArticle[] };
+type Settled = {
+    key: string;
+    status: 'ready' | 'empty' | 'error';
+    articles: readonly NewsArticle[];
+    publisherCounts?: Readonly<Record<string, number>>;
+};
 
 /** The server keys countries by alpha-3 (as World does); the saved answer is alpha-2. */
 const serverCountry = (code: string | null): string | null =>
@@ -39,12 +44,13 @@ export function useHeadlineGroup(countryCode: string | null, enabled = true): He
     useEffect(() => {
         if (!enabled || !isConnected || doneKey.current === key) return;
         let live = true;
-        ArticleService.getWorldHeadlines(country, { first: HEADLINES_PER_GROUP, language })
+        ArticleService.getWorldHeadlines(country, { first: HEADLINES_PER_GROUP, language, counted: true })
             .then((page) => {
                 if (!live) return;
                 const articles = page.headlines.map((h) => h.article).slice(0, HEADLINES_PER_GROUP);
                 doneKey.current = key;
-                setSettled({ key, status: articles.length ? 'ready' : 'empty', articles });
+                const publisherCounts = Object.fromEntries(page.headlines.map((h) => [h.article._id, h.publisherCount ?? 0]));
+                setSettled({ key, status: articles.length ? 'ready' : 'empty', articles, publisherCounts });
             })
             .catch((error: unknown) => {
                 if (!live) return;
@@ -63,7 +69,7 @@ export function useHeadlineGroup(countryCode: string | null, enabled = true): He
     }, []);
 
     const mine = settled?.key === key ? settled : null;
-    if (mine && mine.status !== 'error') return { status: mine.status, articles: mine.articles, retry };
+    if (mine && mine.status !== 'error') return { status: mine.status, articles: mine.articles, publisherCounts: mine.publisherCounts, retry };
     // Nothing usable for this key: say why. A failure that landed while offline reads as offline.
     if (!isConnected) return { status: 'offline', articles: [], retry };
     return { status: mine ? 'error' : 'loading', articles: [], retry };

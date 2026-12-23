@@ -61,24 +61,48 @@ function hints(value: unknown, max: number): string[] {
   return out.slice(0, max);
 }
 
+/** `headline` counts from 1 through the country's headlines, then the world's; 0 is no headline (a place). */
+export interface HotStory {
+  label: string;
+  headline: number;
+}
+
+function hotStories(value: unknown): HotStory[] {
+  const seen = new Set<string>();
+  const out: HotStory[] = [];
+  for (const r of records(value, 'hints')) {
+    const label = text(r.text);
+    if (!label || seen.has(norm(label))) continue;
+    seen.add(norm(label));
+    const n = Number(r.headline);
+    out.push({ label, headline: Number.isInteger(n) && n > 0 ? n : 0 });
+  }
+  return out.slice(0, MAX_TODAY_TOPICS);
+}
+
+type HotInput = { country: OnboardingCountry; headlines: readonly string[]; world?: readonly string[] };
+
 /** The hottest stories to follow, from today's headlines: the country's, then the world's. */
-export async function suggestFollowHints(
-  input: { country: OnboardingCountry; headlines: readonly string[]; world?: readonly string[] },
-  opts: OnboardingCallOptions,
-): Promise<string[] | null> {
+export async function suggestHotStories(input: HotInput, opts: OnboardingCallOptions): Promise<HotStory[] | null> {
   const ask = () => runTask({ task: 'follow-hints', country: input.country.name, headlines: input.headlines, world: input.world }, opts);
   const value = await ask();
   if (value === null) return null;
-  let out = hints(value, MAX_TODAY_TOPICS);
+  let out = hotStories(value);
   // The same levers as completeFollow: one more ask when nothing came back in the reader's script,
   // then only the hints in that script (an English hint under a Hindi page reads as a mistake).
   if (!isNonLatin(opts.language)) return out;
-  if (out.length > 0 && out.every(allLatin)) {
+  if (out.length > 0 && out.every((s) => allLatin(s.label))) {
     const again = await ask();
-    if (again !== null) out = hints(again, MAX_TODAY_TOPICS);
+    if (again !== null) out = hotStories(again);
   }
-  const inScript = out.filter((h) => !allLatin(h));
+  const inScript = out.filter((s) => !allLatin(s.label));
   return inScript.length > 0 ? inScript : out;
+}
+
+/** `suggestHotStories` as its labels alone. */
+export async function suggestFollowHints(input: HotInput, opts: OnboardingCallOptions): Promise<string[] | null> {
+  const stories = await suggestHotStories(input, opts);
+  return stories && stories.map((s) => s.label);
 }
 
 /** App languages written in a script other than Latin. */

@@ -249,6 +249,17 @@ ${TOP_HEADLINES_SELECTION}      facets {
   }
 `;
 
+// The language document plus each story's publication count; GraphQL merges the two `headlines` selections.
+const GET_WORLD_HEADLINES_COUNTED = gql`
+  query GetWorldHeadlinesCounted($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String) {
+    worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language) {
+${TOP_HEADLINES_SELECTION}      headlines {
+        publisherCount
+      }
+    }
+  }
+`;
+
 const GET_WORLD_HEADLINES_FOR_READER = gql`
   query GetWorldHeadlinesForReader($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String, $countries: [String!]) {
     worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language, countries: $countries) {
@@ -262,6 +273,8 @@ ${TOP_HEADLINES_SELECTION}      facets {
 
 /** True once the server rejected worldHeadlines / canonicalTopics as unknown: the old documents serve the list for the session. */
 let worldTopicsUnsupported = false;
+/** True once a server or pod refused the counted document. */
+let publisherCountUnsupported = false;
 /** True once the server rejected the worldHeadlines language argument: the World document without it serves the session. */
 let worldLanguageUnsupported = false;
 /** True once the server rejected the worldHeadlines countries argument: the language document serves the session. */
@@ -270,6 +283,7 @@ let canonicalTopicsCache: Promise<CanonicalTopic[]> | null = null;
 
 /** Test seam. */
 export function __resetWorldTopicsSupport(): void {
+    publisherCountUnsupported = false;
     worldTopicsUnsupported = false;
     worldCountriesUnsupported = false;
     worldLanguageUnsupported = false;
@@ -1522,6 +1536,8 @@ export class ArticleService {
             windowHours?: number;
             canonicalTopicIds?: string[];
             language?: string | null;
+            /** Also ask for each story's publication count; such a page has no facets. */
+            counted?: boolean;
             /** The reader's countries, alpha-3: a story prefers a well-scored copy from one of them. */
             countries?: readonly string[] | null;
         }
@@ -1535,6 +1551,25 @@ export class ArticleService {
             windowHours: options.windowHours,
             canonicalTopicIds: options.canonicalTopicIds?.length ? options.canonicalTopicIds : undefined,
         };
+        if (options.counted && !publisherCountUnsupported) {
+            try {
+                const { data } = await client.query<{ worldHeadlines: Omit<WorldHeadlinesPage, 'topicsSupported' | 'facets'> }>({
+                    query: GET_WORLD_HEADLINES_COUNTED,
+                    variables: { ...variables, language: language ?? undefined },
+                    fetchPolicy: 'no-cache',
+                    context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'] },
+                });
+                if (data?.worldHeadlines) return { ...data.worldHeadlines, facets: [], topicsSupported: true };
+            } catch (error) {
+                const codes = graphQLErrorCodes(error);
+                if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) {
+                    this.reportQueryError('getWorldHeadlines', error, { countryCode });
+                    throw error;
+                }
+                publisherCountUnsupported = true;
+                logger.info('[ArticleService] no publisher counts here; headlines without them this session');
+            }
+        }
         if (language && countries && !worldCountriesUnsupported && !worldLanguageUnsupported && !worldTopicsUnsupported) {
             try {
                 const { data } = await client.query<{ worldHeadlines: Omit<WorldHeadlinesPage, 'topicsSupported'> }>({

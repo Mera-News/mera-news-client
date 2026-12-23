@@ -433,3 +433,26 @@ describe('getWorldHeadlines: reader countries', () => {
         expect(await opNames(sent)).toEqual(['GetWorldHeadlinesForReader']);
     });
 });
+
+// The count of publications behind each story is its own document, with today's chain behind it.
+describe('getWorldHeadlines: publisher counts', () => {
+    beforeEach(__resetWorldTopicsSupport);
+
+    it('asks the counted document first and returns the count', async () => {
+        const sent = recordOps();
+        const page = await ArticleService.getWorldHeadlines('NLD', { language: 'en', counted: true });
+        expect(await opNames(sent)).toEqual(['GetWorldHeadlinesCounted']);
+        expect(page.headlines[0]).toHaveProperty('publisherCount');
+    });
+
+    it.each(['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'])('a server that refuses it (%s) serves today\'s document from then on', async (code) => {
+        const logs = spyLogger();
+        server.use(mockGqlError('GetWorldHeadlinesCounted', code, { message: 'no' }));
+        const sent = recordOps();
+        const first = await ArticleService.getWorldHeadlines('NLD', { language: 'en', counted: true });
+        await ArticleService.getWorldHeadlines('NLD', { language: 'en', counted: true });
+        expect(await opNames(sent)).toEqual(['GetWorldHeadlinesCounted', 'GetWorldHeadlinesForLanguage', 'GetWorldHeadlinesForLanguage']);
+        expect(first.headlines.length).toBeGreaterThan(0);
+        expectNoServiceCapture(logs.capture);
+    });
+});

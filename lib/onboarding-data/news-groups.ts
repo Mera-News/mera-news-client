@@ -19,7 +19,7 @@ export const NOTHING_YET_MAX_MS = 120_000;
 const FACT_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 export type OnboardingCard =
-    | { kind: 'headline'; key: string; article: NewsArticle }
+    | { kind: 'headline'; key: string; article: NewsArticle; publisherCount?: number }
     | { kind: 'row'; key: string; suggestion: ForYouSuggestion };
 
 export type OnboardingGroupKind = 'world' | 'country' | 'follow' | 'fact';
@@ -38,7 +38,12 @@ export type OnboardingNewsGroup = {
     createdAt: number;
 };
 
-export type HeadlinePage = { status: OnboardingGroupStatus; articles: readonly NewsArticle[] };
+export type HeadlinePage = {
+    status: OnboardingGroupStatus;
+    articles: readonly NewsArticle[];
+    /** Publications on each article's story, by article id. */
+    publisherCounts?: Readonly<Record<string, number>>;
+};
 
 export type NewsGroupInput = {
     world: HeadlinePage;

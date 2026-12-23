@@ -20,12 +20,20 @@ export interface OnboardingCallOptions {
 export const OVERALL_TIMEOUT_MS = 10_000;
 export const REQUEST_TIMEOUT_MS = 6_000;
 const HINT_TOKENS = 160;
+/** Ten hints, each with its headline number. */
+const TODAY_TOKENS = 400;
 const REPLY_TOKENS = 1000;
 
 
 /** The cloud reply is read loosely on the kind, which the caller maps to generic. */
 function cloudSchema(task: OnboardingPromptInput['task']): JsonSchema {
   const schema = ONBOARDING_SCHEMAS[task];
+  if (task === 'follow-hints') {
+    // A hint that lost its headline number is still a hint; on device the schema asks for it.
+    const hints = JSON.parse(JSON.stringify(schema)) as { properties: { hints: { items: { required: string[] } } } };
+    hints.properties.hints.items.required = ['text'];
+    return hints as unknown as JsonSchema;
+  }
   if (task !== 'clean-fact') return schema;
   const loose = JSON.parse(JSON.stringify(schema)) as { properties: { versions: { items: { properties: { kind: { enum?: string[] } } } } } };
   delete loose.properties.versions.items.properties.kind.enum;
@@ -69,7 +77,7 @@ export async function runTask(input: OnboardingPromptInput, opts: OnboardingCall
   const timer = setTimeout(stop, OVERALL_TIMEOUT_MS);
   try {
     const { system, prompt, schema } = buildOnboardingPrompt(input, device ? 'device' : 'cloud', promptLanguageName(opts.language));
-    const maxTokens = input.task === 'follow-hints' || input.task === 'fact-hints' ? HINT_TOKENS : REPLY_TOKENS;
+    const maxTokens = input.task === 'follow-hints' ? TODAY_TOKENS : input.task === 'fact-hints' ? HINT_TOKENS : REPLY_TOKENS;
     let value: unknown;
     if (device) {
       const reply = await until(

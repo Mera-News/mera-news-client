@@ -29,6 +29,7 @@ export const NEWS_OPERATION_NAMES: readonly string[] = [
   'GetTopHeadlinesForCountry',
   'GetTopHeadlinesForCountryWindowed',
   'GetWorldHeadlines',
+  'GetWorldHeadlinesCounted',
   'GetWorldHeadlinesForLanguage',
   'GetWorldHeadlinesForReader',
   'NewsServerStatus',

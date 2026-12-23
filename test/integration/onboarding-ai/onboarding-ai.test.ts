@@ -6,6 +6,7 @@ import {
   completeFollow,
   suggestFactHints,
   suggestFollowHints,
+  suggestHotStories,
   suggestPlaces,
 } from '@/lib/onboarding-ai';
 import { ProcessingMode } from '@/lib/generated/graphql-types';
@@ -18,6 +19,8 @@ import { fakeClock, resetTransport, run } from '@/test/integration/chat/transpor
 
 const NL = { code: 'NL', name: 'Netherlands' };
 const OPTS = { language: 'en' };
+/** A follow-hints reply carries an object per hint; the other tasks' `hints` are strings. */
+const hot = (...labels: string[]) => ({ hints: labels.map((text) => ({ text, headline: 1 })) });
 const reply = (value: unknown) => () => JSON.stringify(value);
 const tokens = (value: unknown) => () => [JSON.stringify(value)];
 const place = (city: string, extra: Record<string, unknown> = {}) => ({
@@ -52,7 +55,7 @@ describe('cleanModelText', () => {
 
 describe('cloud mode', () => {
   it('dedupes hints, cleans them and keeps five', async () => {
-    server.use(...mockGateway(reply({ hints: ['Rail strikes', '"rail strikes"', 'Housing — rents', 'A', 'B'] })));
+    server.use(...mockGateway(reply(hot('Rail strikes', '"rail strikes"', 'Housing — rents', 'A', 'B'))));
     const hints = await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'], world: ['Epstein files released'] }, OPTS));
     expect(hints).toEqual(['Rail strikes', 'Housing, rents', 'A', 'B']);
     const [call] = gatewayCalls('chat');
@@ -62,15 +65,24 @@ describe('cloud mode', () => {
     expect(content.indexOf('World headlines:')).toBeLessThan(content.indexOf('Epstein files released'));
   });
 
+  it('numbers the headlines, the country first, and reads which one each story comes from', async () => {
+    server.use(...mockGateway(reply({ hints: [{ text: 'Rail strikes', headline: 2 }, { text: 'Utrecht news', headline: 0 }, { text: 'No number' }] })));
+    const stories = await run(suggestHotStories({ country: NL, headlines: ['Rents rise', 'Rail strike halts trains'], world: ['Epstein files released'] }, OPTS));
+    expect(stories).toEqual([{ label: 'Rail strikes', headline: 2 }, { label: 'Utrecht news', headline: 0 }, { label: 'No number', headline: 0 }]);
+    const sent = JSON.stringify(gatewayCalls('chat'));
+    expect(sent).toContain('1. Rents rise');
+    expect(sent).toContain('3. Epstein files released');
+  });
+
   it('ends the hints message with the language line', async () => {
-    server.use(...mockGateway(reply({ hints: ['पंजाब चुनाव'] })));
+    server.use(...mockGateway(reply(hot('पंजाब चुनाव'))));
     await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'] }, { language: 'hi' }));
     const content: string = gatewayCalls('chat')[0].messages[1].content;
     expect(content.trim().split('\n').pop()).toMatch(/^Write every hint in Hindi/);
   });
 
   it('drops English hints from a mixed answer for a Hindi reader, with no second ask', async () => {
-    server.use(...mockGateway(reply({ hints: ['IPL 2027 Auction', 'पंजाब चुनाव', 'Russia Ukraine War', 'चीनी जासूस Nvidia'] })));
+    server.use(...mockGateway(reply(hot('IPL 2027 Auction', 'पंजाब चुनाव', 'Russia Ukraine War', 'चीनी जासूस Nvidia'))));
     const hints = await run(suggestFollowHints({ country: NL, headlines: ['IPL auction list out'] }, { language: 'hi' }));
     expect(hints).toEqual(['पंजाब चुनाव', 'चीनी जासूस Nvidia']);
     expect(gatewayCalls('chat')).toHaveLength(1);
@@ -78,7 +90,7 @@ describe('cloud mode', () => {
 
   it('asks once more when no hint is in the reader script, and keeps a Latin-script reader as is', async () => {
     let n = 0;
-    server.use(...mockGateway(() => JSON.stringify(n++ === 0 ? { hints: ['IPL 2027 Auction'] } : { hints: ['आईपीएल 2027 नीलामी'] })));
+    server.use(...mockGateway(() => JSON.stringify(n++ === 0 ? hot('IPL 2027 Auction') : hot('आईपीएल 2027 नीलामी'))));
     expect(await run(suggestFollowHints({ country: NL, headlines: ['IPL auction list out'] }, { language: 'hi' }))).toEqual(['आईपीएल 2027 नीलामी']);
     expect(gatewayCalls('chat')).toHaveLength(2);
     n = 0;
@@ -87,7 +99,7 @@ describe('cloud mode', () => {
   });
 
   it('labels follow suggestions with the follow lane, which stays open without Mera AI access', async () => {
-    server.use(...mockGateway(reply({ hints: ['Rail strikes'], options: [{ label: 'Rent Caps', search: 'rent caps' }] })));
+    server.use(...mockGateway(reply({ ...hot('Rail strikes'), options: [{ label: 'Rent Caps', search: 'rent caps' }] })));
     await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'] }, OPTS));
     await run(completeFollow({ typed: 'housing', country: NL, picked: [] }, OPTS));
     expect(gatewayCalls('chat').map((c) => c.headers['x-mera-lane'])).toEqual(['follow', 'follow']);
@@ -221,8 +233,9 @@ describe('cloud mode', () => {
 
   it('keeps up to ten follow hints, and no more than five fact hints', async () => {
     const many = Array.from({ length: 12 }, (_, i) => `Topic ${i}`);
-    server.use(...mockGateway(reply({ hints: many })));
+    server.use(...mockGateway(reply(hot(...many))));
     expect(await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'] }, OPTS))).toHaveLength(10);
+    server.use(...mockGateway(reply({ hints: many })));
     expect(await run(suggestFactHints({ country: NL }, OPTS))).toHaveLength(5);
   });
 
