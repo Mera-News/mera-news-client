@@ -193,6 +193,16 @@ describe('cloud mode', () => {
     expect(gatewayCalls('chat')[0].messages[0].content).toContain('Dutch');
   });
 
+  it('says which version means what the reader typed, and reads a version that does not say as differing', async () => {
+    server.use(...mockGateway(reply({ versions: [
+      { display: 'a', statement: 'Lives in Utrecht', kind: 'residence', same: true },
+      { display: 'b', statement: 'Lives near Utrecht', kind: 'residence', same: false },
+      { display: 'c', statement: 'Works in Utrecht', kind: 'profession' },
+    ] })));
+    const out = await run(cleanFact({ typed: 'live in utrecht', country: NL }, OPTS));
+    expect(out!.map((v) => v.same)).toEqual([true, undefined, undefined]);
+  });
+
   it('reads a fact and a news ask in one text as separate facts: the first fact leads, each later one carries its part', async () => {
     server.use(...mockGateway(reply({ versions: [
       { display: 'Ik wil weernieuws volgen', statement: 'Wants to follow weather news', kind: 'interest', fact: 2 },

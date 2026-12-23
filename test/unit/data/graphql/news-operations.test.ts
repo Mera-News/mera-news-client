@@ -82,6 +82,7 @@ describe('the operation classes', () => {
       'GetTopHeadlinesForCountry',
       'GetTopHeadlinesForCountryWindowed',
       'GetWorldHeadlines',
+      'GetWorldHeadlinesCounted',
       'GetWorldHeadlinesForLanguage',
       'GetWorldHeadlinesForReader',
       'NewsServerStatus',

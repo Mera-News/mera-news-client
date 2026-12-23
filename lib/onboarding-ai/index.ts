@@ -38,6 +38,9 @@ export interface FactVersion {
   /** On the first version only: one question for a missing detail that changes which news matters,
    *  with 2 or 3 likely answers. Cloud only. */
   ask?: { question: string; options: string[] };
+  /** The model's word that this version says all the reader typed and nothing else, so their own words
+   *  need no row beside it. */
+  same?: true;
 }
 
 const norm = comparableStatement;
@@ -232,7 +235,8 @@ export async function cleanFact(
     const said = String(r.kind ?? '').trim().toLowerCase();
     const named = HOME_KIND_WORDS.has(said) ? 'residence' : said;
     const kind = (FACT_KINDS as readonly string[]).includes(named) ? (named as FactKind) : 'generic';
-    versions.push({ display: text(r.display) || statement, statement, skillId: `topics/${kind}`, ...(part > 0 ? { part } : {}) });
+    const same = String(r.same) === 'true';
+    versions.push({ display: text(r.display) || statement, statement, skillId: `topics/${kind}`, ...(part > 0 ? { part } : {}), ...(same ? { same } : {}) });
     parts.set(part, versions);
   }
   // Renumbered in order, so a reply that skipped a number still leads with its first fact.

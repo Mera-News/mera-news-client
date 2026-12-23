@@ -79,8 +79,9 @@ export const ONBOARDING_SCHEMAS: Record<OnboardingTask, JsonSchema> = {
       display: str('The fact as the user would say it'),
       statement: str('The same fact in English'),
       kind: { type: 'string', enum: [...FACT_KINDS] },
+      same: { type: 'boolean', description: 'It says all the user typed and nothing else' },
     },
-    required: ['display', 'statement', 'kind'],
+    required: ['display', 'statement', 'kind', 'same'],
   }, MAX_FACT_VERSIONS, 'One unless the text reads more than one way')),
 };
 
