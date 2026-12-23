@@ -411,6 +411,8 @@ ops.push({
     }),
 });
 query<'allCountries'>('AllCountries', () => ({ allCountries: countries }));
+// No published list: what every country answers until its list is checked.
+query<'trendingThisYear'>('TrendingThisYear', () => ({ trendingThisYear: [] }));
 
 // ---- fact check ---------------------------------------------------------------------
 

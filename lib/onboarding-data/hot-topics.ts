@@ -1,5 +1,6 @@
 // The headlines the hottest-stories ask is built from: a news page's own headline cards, in English
 // where the article has an English title.
+import { followSearchText } from '../tracking/follow-search-text';
 import { pageGroup, titleOf, type OnboardingNewsGroup } from './news-groups';
 
 /** Headlines sent per list, the client's cap. */
@@ -63,4 +64,24 @@ export function trendingStories(
     return Array.from({ length: Math.max(here.length, there.length) }, (_, i) => [here[i], there[i]])
         .flat()
         .flatMap((s) => (s ? [s.label] : []));
+}
+
+const storyWords = (text: string): string[] => followSearchText(text).toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+
+// The same words, or all the longer words of one (two at least) inside the other.
+// shortcut: wording only, so a paraphrase shows twice and text without spaces matches only whole.
+const sameStory = (a: string, b: string): boolean => {
+    const [x, y] = [storyWords(a), storyWords(b)];
+    if (x.join(' ') === y.join(' ')) return true;
+    const long = (w: string[]) => w.filter((word) => word.length > 2);
+    const [few, many] = [long(x), long(y)].sort((p, q) => p.length - q.length);
+    return few.length > 1 && few.every((word) => many.includes(word));
+};
+
+/** The year's stories that no Trending now row already shows, by the name on screen or the English one. */
+export function storiesNotTrending<S extends { name: string; searchText: string }>(
+    year: readonly S[],
+    trending: readonly string[],
+): S[] {
+    return year.filter((s) => !trending.some((label) => sameStory(label, s.name) || sameStory(label, s.searchText)));
 }

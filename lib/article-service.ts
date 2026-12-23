@@ -22,6 +22,16 @@ import {
 import logger from './logger';
 import { baseLang } from '@/lib/algorithms/geo-language-priority';
 
+// The big ongoing stories of the past year in a country. Mera's server only; any other refuses it.
+const TRENDING_THIS_YEAR = gql`
+  query TrendingThisYear($countryCode: String!, $language: String) {
+    trendingThisYear(countryCode: $countryCode, language: $language) {
+      name
+      searchText
+    }
+  }
+`;
+
 // GraphQL Query for fetching a single article by ID.
 const GET_ARTICLE_BY_ID = gql`
   query GetArticleById($id: ID!) {
@@ -1019,6 +1029,17 @@ export class ArticleService {
             { method, ...extra },
             'warning',
         );
+    }
+
+    /** `countryCode` is alpha-3. Throws on a server without the field, like any failure. */
+    static async getTrendingThisYear(countryCode: string, language: string): Promise<{ name: string; searchText: string }[]> {
+        const { data } = await client.query<{ trendingThisYear: { name: string; searchText: string }[] }>({
+            query: TRENDING_THIS_YEAR,
+            variables: { countryCode, language },
+            fetchPolicy: 'no-cache',
+            context: { noSyncStatus: true, expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'] },
+        });
+        return (data?.trendingThisYear ?? []).map(({ name, searchText }) => ({ name, searchText }));
     }
 
     /** The server's 24h article count, or null when the query failed (a real 0 stays 0). */

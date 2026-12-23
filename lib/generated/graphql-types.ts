@@ -759,6 +759,8 @@ export type Query = {
   searchPublishers: SearchPublishersResponse;
   /** A country's precomputed, cluster-deduplicated top headlines (each big story appears once), paged over the materialized edition. A null or "GLOBAL" countryCode spans all countries. windowHours ranks the stories most covered in the last 6, 12, 24 (default) or 48 hours. Falls back to the live path (editionBuiltAt: null) when no edition exists yet. */
   topHeadlinesForCountry: TopHeadlinesForCountryResponse;
+  /** The big ongoing stories of the past year in a country, most followed first. Empty for a country without a published list. */
+  trendingThisYear: Array<TrendingYearItem>;
   unblockRequestStatus?: Maybe<UnblockRequest>;
   userBilling: UserBillingInfo;
   userPersonaByUserId?: Maybe<UserPersona>;
@@ -983,6 +985,12 @@ export type QueryTopHeadlinesForCountryArgs = {
 };
 
 
+export type QueryTrendingThisYearArgs = {
+  countryCode: Scalars['String']['input'];
+  language?: InputMaybe<Scalars['String']['input']>;
+};
+
+
 export type QueryUnblockRequestStatusArgs = {
   userId: Scalars['ID']['input'];
 };
@@ -1127,6 +1135,14 @@ export type TopicPaginationInput = {
   /** articleId of the last item on the previous page; omit for first page */
   afterCursor?: InputMaybe<Scalars['String']['input']>;
   topicText: Scalars['String']['input'];
+};
+
+export type TrendingYearItem = {
+  __typename?: 'TrendingYearItem';
+  /** The story's name in the reader's language, else in English. */
+  name: Scalars['String']['output'];
+  /** The English name, which is the text to follow the story by. */
+  searchText: Scalars['String']['output'];
 };
 
 /** The one 30-day free trial of Individual an account can start. Present only while Free is enforced. */

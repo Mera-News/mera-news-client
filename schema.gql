@@ -981,6 +981,11 @@ type Query {
     """
     windowHours: Int = 24
   ): TopHeadlinesForCountryResponse!
+
+  """
+  The big ongoing stories of the past year in a country, most followed first. Empty for a country without a published list.
+  """
+  trendingThisYear(countryCode: String!, language: String): [TrendingYearItem!]!
   unblockRequestStatus(userId: ID!): UnblockRequest
   userBilling: UserBillingInfo!
   userPersonaByUserId(userId: ID!): UserPersona
@@ -1167,6 +1172,14 @@ input TopicPaginationInput {
   """articleId of the last item on the previous page; omit for first page"""
   afterCursor: String
   topicText: String!
+}
+
+type TrendingYearItem {
+  """The story's name in the reader's language, else in English."""
+  name: String!
+
+  """The English name, which is the text to follow the story by."""
+  searchText: String!
 }
 
 """

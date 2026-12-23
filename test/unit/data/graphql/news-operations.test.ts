@@ -90,6 +90,7 @@ describe('the operation classes', () => {
       'PublicationDisplayNames',
       'PublicationSourcesForNewsPublisher',
       'SearchNews',
+      'TrendingThisYear',
     ]);
   });
 

@@ -1,4 +1,4 @@
-import { trendingStories } from '@/lib/onboarding-data/hot-topics';
+import { storiesNotTrending, trendingStories } from '@/lib/onboarding-data/hot-topics';
 
 const story = (label: string, headline: number) => ({ label, headline });
 
@@ -29,4 +29,15 @@ it('keeps stories that share a word when no place does', () => {
 it('shows one row per headline, the first: a bare place numbered after its story is dropped', () => {
   const rows = [story('Waffenstillstandsgespräche', 1), story('Zinsentscheidung', 2), story('Kairo', 1)];
   expect(trendingStories(rows, [], [5, 2])).toEqual(['Waffenstillstandsgespräche', 'Zinsentscheidung']);
+});
+
+it('leaves out a year story that Trending now already shows, in either language or wording', () => {
+  const year = [
+    { name: 'Russia–Ukraine war', searchText: 'Russia Ukraine war' },
+    { name: 'Oorlog in Gaza', searchText: 'Gaza war' },
+    { name: 'Woningcrisis', searchText: 'Dutch housing shortage' },
+    { name: 'Iran war', searchText: 'Iran war' },
+  ];
+  expect(storiesNotTrending(year, ['Ukraine war news', 'gaza war', 'Trump tariffs', 'War'])).toEqual([year[2], year[3]]);
+  expect(storiesNotTrending(year, ['Woningcrisis'])).not.toContain(year[2]);
 });

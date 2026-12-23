@@ -37,6 +37,7 @@ export const NEWS_OPERATION_NAMES: readonly string[] = [
   'PublicationDisplayNames',
   'PublicationSourcesForNewsPublisher',
   'SearchNews',
+  'TrendingThisYear',
 ];
 
 /**
@@ -47,6 +48,7 @@ export const NEWS_OPERATION_NAMES: readonly string[] = [
 export const NEWS_OPERATIONS_NOT_PUBLIC: Readonly<Record<string, string>> = {
   PublicationDisplayNames: 'private to Mera',
   PublicationReadingCriteria: 'private to Mera',
+  TrendingThisYear: 'private to Mera',
 };
 
 /** News operations whose documents live in the app, not here. The app's own test checks them; a
