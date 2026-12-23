@@ -72,20 +72,23 @@ export interface FactCommitOptions {
 }
 
 /**
- * The days to store. A replace with no dates of its own is a rewording, so it keeps the old fact's. Not for a
- * home: the new one is another place. The start is never after the end, and a day already here is no start.
+ * The days a save stores, which are also the days its card shows. A replace with no dates of its own is a
+ * rewording, so it keeps the old fact's. Not for a home: the new one is another place. The start is never after
+ * the end, and a day already here is no start.
  */
-function daysToKeep(choice: FactChoiceCommit, endsAt: string | null, old: Fact | undefined): Record<string, string[]> {
+export function factDays(
+  choice: Pick<FactChoiceCommit, 'endsAt' | 'startsAt' | 'questionnaire'>,
+  old?: Fact,
+): { startsAt: string | null; endsAt: string | null } {
   const from = old && !isLocationKey(old.questionnaireAttribute) && !isLocationKey(choice.questionnaire?.attribute) ? old : null;
-  const today = localDay(Date.now());
+  const now = Date.now();
+  const today = localDay(now);
+  const own = upcomingEndDate(choice.endsAt, now);
   const oldEnd = from ? factEndsAt(from) : null;
-  const end = endsAt ?? (oldEnd && oldEnd >= today ? oldEnd : null);
-  const wanted = choice.startsAt !== undefined ? choice.startsAt : from && (!endsAt || endsAt === oldEnd) ? factStartsAt(from) : null;
-  const start = isEndDate(wanted) && end && wanted > end ? end : wanted;
-  return {
-    ...(end ? { [FACT_ENDS_AT]: [end] } : {}),
-    ...(isEndDate(start) && start > today ? { [FACT_STARTS_AT]: [start] } : {}),
-  };
+  const endsAt = own ?? (oldEnd && oldEnd >= today ? oldEnd : null);
+  const wanted = choice.startsAt !== undefined ? choice.startsAt : from && (!own || own === oldEnd) ? factStartsAt(from) : null;
+  const start = isEndDate(wanted) && endsAt && wanted > endsAt ? endsAt : wanted;
+  return { startsAt: isEndDate(start) && start > today ? start : null, endsAt };
 }
 
 /**
@@ -121,8 +124,7 @@ async function commitFactChoicesLocal(
   const freshEntries: { id: string; statement: string }[] = [];
 
   for (const choice of wanted) {
-    const endsAt = upcomingEndDate(choice.endsAt, Date.now());
-    const statement = withKeptEndDate(choice.statement.trim(), choice.endsAt, endsAt);
+    const statement = withKeptEndDate(choice.statement.trim(), choice.endsAt, upcomingEndDate(choice.endsAt, Date.now()));
     const already = existingByStatement.get(normalizeStatement(statement));
     if (already) {
       // Already saved — a double tap, or the same reading arrived twice. Report
@@ -140,9 +142,11 @@ async function commitFactChoicesLocal(
     // saved fact would flash done while its generation run is still ahead of
     // it. This path always enqueues, so it always owns that status.
     // The skill is stored on the fact so a later regenerate run uses it, not the attribute's guess.
+    const { startsAt, endsAt } = factDays(choice, existingFacts.find((f) => f.id === choice.replaces));
     const skill: Record<string, string[]> = {
       ...(choice.skillId ? { [FACT_TOPIC_SKILL]: [choice.skillId] } : {}),
-      ...daysToKeep(choice, endsAt, existingFacts.find((f) => f.id === choice.replaces)),
+      ...(endsAt ? { [FACT_ENDS_AT]: [endsAt] } : {}),
+      ...(startsAt ? { [FACT_STARTS_AT]: [startsAt] } : {}),
     };
     const saved = choice.replaces
       ? await replaceFact(choice.replaces, {
