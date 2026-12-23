@@ -193,6 +193,14 @@ describe('stale_topic', () => {
       .filter((p) => p.kind === 'stale_topic')).toHaveLength(0);
   });
 
+  it('never counts idle time from before the fact starts', () => {
+    const topics = [factTopic('t1', { lastSignalAtMs: null }), factTopic('t2', { lastSignalAtMs: NOW })];
+    const starting = (startsAtMs: number) => stale(topics, { facts: [{ ...f, startsAtMs }] });
+    expect(starting(NOW + 20 * DAY)).toHaveLength(0);
+    expect(starting(NOW - 10 * DAY)).toHaveLength(0);
+    expect(starting(NOW - 100 * DAY)).toHaveLength(1);
+  });
+
   it('never proposes a followed, reader-added or chat topic', () => {
     for (const provenance of ['tracked', 'user', 'feedback', 'exploration', undefined]) {
       expect(stale([factTopic('t1', { provenance }), factTopic('t2', { lastSignalAtMs: NOW })])).toHaveLength(0);

@@ -220,6 +220,7 @@ export async function handleSaveExtractedFacts(
       ...(g.replaces ? { replaces: g.replaces } : {}),
       ...(g.topicSkillId ? { topicSkillId: g.topicSkillId } : {}),
       ...(g.endsAt ? { endsAt: g.endsAt } : {}),
+      ...(g.firstDay ? { firstDay: g.firstDay } : {}),
     })),
   };
 }

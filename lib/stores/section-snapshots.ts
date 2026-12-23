@@ -14,6 +14,7 @@ import type {
 } from '@/lib/news-harness/feed-select/ownership';
 import { getActiveTopicSnapshots, countAllTopics } from '@/lib/database/services/topic-service';
 import { getFactSectionSnapshots } from '@/lib/database/services/fact-service';
+import { waitingFactIds } from '@/lib/database/services/fact-expiry';
 import { getAll as getAllLocations, readOwnCountry } from '@/lib/database/services/location-service';
 import { ownCountryFirst } from '@/lib/news-harness/persona-management/fact-places';
 
@@ -35,12 +36,13 @@ export interface SectionSnapshots {
  * consume. Small tables (topics/facts/locations) — one shot per rebuild.
  */
 export async function loadSectionSnapshots(): Promise<SectionSnapshots> {
-  const [topicRows, factRows, locationRows, topicCount, own] = await Promise.all([
+  const [topicRows, factRows, locationRows, topicCount, own, waiting] = await Promise.all([
     getActiveTopicSnapshots(),
     getFactSectionSnapshots(),
     getAllLocations(),
     countAllTopics(),
     readOwnCountry(),
+    waitingFactIds(),
   ]);
 
   const topics = new Map<string, TopicSnapshot>();
@@ -61,6 +63,7 @@ export async function loadSectionSnapshots(): Promise<SectionSnapshots> {
       createdAtMs: f.createdAtMs,
       // Display title = generated section_title when present, else the statement.
       statement: f.sectionTitle ?? f.statement,
+      ...(waiting.has(f.id) ? { waiting: true } : {}),
     });
     factStatements.set(f.id, f.statement);
   }

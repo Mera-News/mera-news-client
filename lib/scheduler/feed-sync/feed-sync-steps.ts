@@ -20,6 +20,7 @@ import {
 import { type MatchedTopicMeta } from '@/lib/database/services/article-suggestion-mappers';
 import { listActiveMemberLedgers } from '@/lib/database/services/tracked-story-service';
 import { getFacts, hasAnyFacts } from '@/lib/database/services/fact-service';
+import { waitingFactIds } from '@/lib/database/services/fact-expiry';
 import { deleteSetting, getSetting, setSetting } from '@/lib/database/services/setting-service';
 import {
   getActive as getActiveTopics,
@@ -295,7 +296,9 @@ export async function stepFetchTopicIds(
   // Only the reader's topics are fetched: fact topics and followed stories, never top headlines.
   // No fact and no place at all is terminal; otherwise a reader with no topic yet (a fact whose
   // topics are not made, a place with no fact, every topic staged for deletion) fetches nothing.
-  const allTopics = await getActiveTopics();
+  // A fact whose start day is still ahead has its topics made and shown, and fetches nothing yet.
+  const waiting = await waitingFactIds();
+  const allTopics = (await getActiveTopics()).filter((t) => !t.factId || !waiting.has(t.factId));
   // Without Mera AI access only followed stories are fetched. A reader who follows nothing has
   // nothing to fetch.
   const aiAllowed = meraAiAllowed();

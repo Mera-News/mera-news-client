@@ -19,6 +19,7 @@ import type { StageCandidateRow } from '@/lib/news-harness/core/types';
 import { isCulledHeadlineRelevance } from '@/lib/feed-ordering/importance-filter';
 import { normalizeKeyOrEmpty } from '@/lib/algorithms/normalize-key';
 import { FEED_LEVEL_FLOOR, factFeedLevel, getFacts } from './fact-service';
+import { isFactWaiting, waitingFactIds } from './fact-expiry';
 import { describeFactPlaces } from '@/lib/news-harness/persona-management/fact-places';
 import logger from '../../logger';
 import { parseJsonArray, toForYouSuggestion, toStageRow, toGroupingRow, hasReadableReason, parseTopicIds, geoTextFromTags, placeValueFromTags } from './article-suggestion-mappers';
@@ -61,7 +62,8 @@ export async function resolveFactsByTopicIds(
 /**
  * normalized topic text → distinct fact ids owning an active, live, positive-weight topic with
  * that text. Retrieval merges same-text topics and keeps the heaviest, so a row can be matched
- * under a topic that owns no fact while a fact topic with the same words exists.
+ * under a topic that owns no fact while a fact topic with the same words exists. A fact whose start
+ * day is still ahead owns nothing yet.
  */
 export async function resolveFactsByNormalizedTopicTexts(
   texts: string[],
@@ -77,8 +79,9 @@ export async function resolveFactsByNormalizedTopicTexts(
       Q.where('weight', Q.gt(0)),
     )
     .fetch();
+  const waiting = await waitingFactIds();
   for (const t of rows) {
-    if (!t.factId) continue;
+    if (!t.factId || waiting.has(t.factId)) continue;
     const ids = result.get(t.normalizedText) ?? [];
     if (!ids.includes(t.factId)) ids.push(t.factId);
     result.set(t.normalizedText, ids);
@@ -203,7 +206,7 @@ export async function getUnscoredSuggestionsWithFacts(
   const factsBySuggestionId = new Map<string, ScoringCandidate['relatedFacts']>();
   for (const link of links) {
     const fact = factById.get(link.factId);
-    if (!fact) continue;
+    if (!fact || isFactWaiting(fact)) continue;
     const bucket = factsBySuggestionId.get(link.articleSuggestionId) ?? [];
     bucket.push(relatedFactOf(fact));
     factsBySuggestionId.set(link.articleSuggestionId, bucket);
@@ -278,7 +281,7 @@ export async function getScoredSuggestionsWithoutReasons(
   const factsBySuggestionId = new Map<string, ScoringCandidate['relatedFacts']>();
   for (const link of links) {
     const fact = factById.get(link.factId);
-    if (!fact) continue;
+    if (!fact || isFactWaiting(fact)) continue;
     const bucket = factsBySuggestionId.get(link.articleSuggestionId) ?? [];
     bucket.push(relatedFactOf(fact));
     factsBySuggestionId.set(link.articleSuggestionId, bucket);

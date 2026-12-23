@@ -12,6 +12,7 @@ import logger from '../../logger';
 import { toClusterMemberships, parseClusterMemberships, canonicalClusterMembershipsJson, parseDate, buildMatchedTopicsJson, isMatchedTopicsJsonEmpty, pickStableClusterId } from './article-suggestion-mappers';
 import type { MatchedTopicMeta } from './article-suggestion-mappers';
 import { resolveFactsByTopicIds, resolveFactsByNormalizedTopicTexts } from './article-suggestion-reads';
+import { isFactWaiting } from './fact-expiry';
 
 const articleSuggestionsCol = database.get<ArticleSuggestionModel>('article_suggestions');
 const articleSuggestionFactsCol = database.get<ArticleSuggestionFactModel>('article_suggestion_facts');
@@ -389,6 +390,7 @@ async function resolveFactsByTopicTexts(
   const topicSet = new Set(topicTexts);
   const facts = await getFacts();
   for (const fact of facts) {
+    if (isFactWaiting(fact)) continue;
     for (const topic of fact.metadata?.topics ?? []) {
       if (topicSet.has(topic)) {
         const bucket = result.get(topic) ?? [];

@@ -25,6 +25,7 @@ import {
   type HygieneAnalyzeInput,
 } from '../../news-harness/persona-management/fact-hygiene';
 import { getFacts, getFactSectionSnapshots, deleteFact } from './fact-service';
+import { factStartsAtMs } from './fact-expiry';
 import { getAllTopicSnapshots } from './topic-service';
 import { readTopicSignalSince, stampTopicSignalsFromFeed } from './topic-signal-service';
 import { getSetting, setSetting } from './setting-service';
@@ -332,6 +333,7 @@ export async function runHygieneSweep(opts?: {
     createdAtMs: createdById.get(f.id) ?? 0,
     // Tells location_conflict which facts state where the user lives.
     questionnaireAttribute: f.questionnaireAttribute,
+    startsAtMs: factStartsAtMs(f),
   }));
 
   const rejected = await readRejected();

@@ -56,6 +56,8 @@ export interface PendingFactGroup {
   replaces?: string;
   /** The day the fact ends (YYYY-MM-DD), committed as `metadata.ends_at`. Absent: kept. */
   endsAt?: string;
+  /** The first day of the event it names (YYYY-MM-DD): the card asks when its stories start. */
+  firstDay?: string;
 }
 
 /**
@@ -212,6 +214,7 @@ function parseSpine(value: unknown): PendingFactGroup[] {
         ? { topicSkillId: rec.topicSkillId }
         : {}),
       ...(typeof rec.endsAt === 'string' ? { endsAt: rec.endsAt } : {}),
+      ...(typeof rec.firstDay === 'string' ? { firstDay: rec.firstDay } : {}),
     });
   });
   return out;

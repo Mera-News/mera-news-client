@@ -1,6 +1,8 @@
 // A fact that holds only for a while carries the day it ends (`metadata.ends_at`, YYYY-MM-DD). The day
 // after, the fact and its topics go, and one inbox row says so with Undo for 7 days. Saved and followed
 // articles are never pruned for it; Feed rows its topics alone brought go, as on any delete. No date means the fact is kept.
+// `metadata.starts_at` is the day its stories start. Until then the fact waits: its topics are made and shown,
+// but fetch nothing, and no relevance or note prompt sees it. No date means it started when it was saved.
 
 import { platform } from '../../platform';
 import logger from '../../logger';
@@ -10,23 +12,63 @@ import { isEndDate } from '../../news-harness/persona-management/fact-rules';
 import { localDay } from '../../news-harness/article-pipeline/scoring';
 
 export const FACT_ENDS_AT = 'ends_at';
+export const FACT_STARTS_AT = 'starts_at';
 export const FACTS_ENDED = 'facts_ended';
 export const RESTORE_ENDED_FACTS = 'restore-ended-facts';
 export const ENDED_UNDO_MS = 7 * 24 * 60 * 60 * 1000;
 
 export { isEndDate };
 
-/** The fact's end day, or null when it is kept. */
-export function factEndsAt(fact: Pick<Fact, 'metadata'>): string | null {
-  const raw = (fact.metadata as Record<string, unknown> | null)?.[FACT_ENDS_AT];
+function dayIn(fact: Pick<Fact, 'metadata'>, key: string): string | null {
+  const raw = (fact.metadata as Record<string, unknown> | null)?.[key];
   const value = Array.isArray(raw) ? raw[0] : null;
   return isEndDate(value) ? value : null;
 }
 
-/** Sets or clears (null) the end day. */
+/** The fact's end day, or null when it is kept. */
+export const factEndsAt = (fact: Pick<Fact, 'metadata'>): string | null => dayIn(fact, FACT_ENDS_AT);
+
+/** The day the fact's stories start, or null when they started with the fact. */
+export const factStartsAt = (fact: Pick<Fact, 'metadata'>): string | null => dayIn(fact, FACT_STARTS_AT);
+
+/** The local midnight the fact's stories start at, or undefined with no start day. */
+export function factStartsAtMs(fact: Pick<Fact, 'metadata'>): number | undefined {
+  const start = factStartsAt(fact);
+  return start ? new Date(`${start}T00:00:00`).getTime() : undefined;
+}
+
+/** True until the reader's local day reaches the fact's start day. */
+export function isFactWaiting(fact: Pick<Fact, 'metadata'>, now = Date.now()): boolean {
+  const start = factStartsAt(fact);
+  return start !== null && start > localDay(now);
+}
+
+/** The facts whose stories have not started yet. */
+export async function waitingFactIds(now = Date.now()): Promise<Set<string>> {
+  return new Set((await getFacts()).filter((f) => isFactWaiting(f, now)).map((f) => f.id));
+}
+
+/** Sets or clears (null) the end day. A start day after it moves to it. */
 export async function setFactEndsAt(factId: string, endsAt: string | null): Promise<void> {
   if (endsAt !== null && !isEndDate(endsAt)) throw new Error('ends_at must be YYYY-MM-DD');
-  await patchMetadata(factId, { [FACT_ENDS_AT]: endsAt === null ? null : [endsAt] } as never);
+  const start = endsAt === null ? null : await dayOf(factId, factStartsAt);
+  await patchMetadata(factId, {
+    [FACT_ENDS_AT]: endsAt === null ? null : [endsAt],
+    ...(endsAt && start && start > endsAt ? { [FACT_STARTS_AT]: [endsAt] } : {}),
+  } as never);
+}
+
+/** Sets the day the fact's stories start, never after its end day; null starts them now. */
+export async function setFactStartsAt(factId: string, startsAt: string | null): Promise<void> {
+  if (startsAt !== null && !isEndDate(startsAt)) throw new Error('starts_at must be YYYY-MM-DD');
+  const end = startsAt === null ? null : await dayOf(factId, factEndsAt);
+  const day = startsAt && end && startsAt > end ? end : startsAt;
+  await patchMetadata(factId, { [FACT_STARTS_AT]: day === null ? null : [day] } as never);
+}
+
+async function dayOf(factId: string, read: (fact: Fact) => string | null): Promise<string | null> {
+  const fact = (await getFacts()).find((f) => f.id === factId);
+  return fact ? read(fact) : null;
 }
 
 export interface EndedFact {

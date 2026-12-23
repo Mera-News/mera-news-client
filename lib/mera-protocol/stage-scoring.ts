@@ -68,6 +68,7 @@ import {
 } from '@/lib/database/services/article-suggestion-mappers';
 import { getFactWeightById } from '@/lib/database/services/article-suggestion-reads';
 import { getFacts } from '@/lib/database/services/fact-service';
+import { isFactWaiting } from '@/lib/database/services/fact-expiry';
 import { getActive as getActiveTopics } from '@/lib/database/services/topic-service';
 import { getAll as getAllLocations } from '@/lib/database/services/location-service';
 // source-pref v47: this reads ALL active rows, including the live SCOPE
@@ -316,11 +317,12 @@ export function buildStageCandidates(
 }
 
 /** The fact bank: plain statements for Kev; for the cloud prompts, place-named lines that end with
- *  the day each fact was saved, so a trip can end. Every scoring path reads it from here. */
+ *  the day each fact was saved, so a trip can end. Every scoring path reads it from here. A fact
+ *  whose start day is still ahead is left out. */
 export async function loadAllFactStatements(withPlaces = true): Promise<string[]> {
   const facts = await getFacts();
   return facts
-    .filter((f) => typeof f.statement === 'string' && f.statement.trim().length > 0)
+    .filter((f) => typeof f.statement === 'string' && f.statement.trim().length > 0 && !isFactWaiting(f))
     .map((f) =>
       withPlaces ? withAddedDate(factLineWithPlaces(f), f.createdAt ? Date.parse(f.createdAt) : null) : f.statement,
     );

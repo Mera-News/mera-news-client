@@ -31,10 +31,122 @@ export function upcomingEndDate(value: unknown, now: number): string | null {
   return isEndDate(next) && next >= today ? next : null;
 }
 
-/** The statement with a written end day replaced by the day kept, so a moved year never leaves the old
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONTH = '(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\b\\.?';
+const DAY = '(\\d{1,2})(?:st|nd|rd|th)?\\b';
+const JOIN = '\\s*(?:to|until|till|through|and|[-\\u2013\\u2014])\\s*(?:the\\s+)?';
+const YEAR = '(?:,?\\s+(\\d{4})\\b)?';
+/** "2027-01-19", "19 to 30 January 2027", "January 19-30, 2027", "in January 2027". */
+const DATE_WORDS = new RegExp(
+  `\\b(\\d{4})-(\\d{2})-(\\d{2})\\b|\\b${DAY}(?:${JOIN}${DAY})?\\s+(?:of\\s+)?${MONTH}${YEAR}`
+    + `|\\b${MONTH}\\s+${DAY}(?:${JOIN}${DAY}(?!\\s+${MONTH}))?${YEAR}|(?<=\\b(?:in|during|from|for|to|until|early|mid|late|next|this)\\s+|,\\s*)${MONTH}${YEAR}`,
+  'g',
+);
+/** What stands before the day something ends, or the way back. */
+const ENDS_BEFORE = /(?:\b(?:until|till|through|by|before|ends?|ending|to|and)\s+(?:(?:on|in|the|early|mid|late)\s+)*|[-\u2013\u2014]\s*)$|\b(?:back|return\w*)\b[^,;()]*$/i;
+const SINCE_BEFORE = /\bsince\s+(?:(?:the|early|mid|late)\s+)*$/i;
+
+interface WrittenDate {
+  index: number;
+  text: string;
+  /** Null when the words give no year. */
+  year: number | null;
+  /** MM-DD, the first and the last day the words cover. */
+  from: string;
+  to: string;
+  /** False for a whole month: nobody said the day it ends. */
+  hasDay: boolean;
+}
+
+/** shortcut: English dates only (statements are written in English), so another wording asks no start. */
+function writtenDates(statement: string): WrittenDate[] {
+  return [...statement.matchAll(DATE_WORDS)].map((m) => {
+    const month = m[1] ? Number(m[2]) : MONTHS.indexOf((m[6] ?? m[8] ?? m[13]).slice(0, 3).toLowerCase()) + 1;
+    const day = m[1] ? m[3] : m[4] ?? m[9];
+    const last = m[1] ? m[3] : m[5] ?? m[10] ?? day;
+    const year = m[1] ?? m[7] ?? m[12] ?? m[14];
+    const md = (d: string): string => `${String(month).padStart(2, '0')}-${d.padStart(2, '0')}`;
+    return { index: m.index, text: m[0], year: year ? Number(year) : null, from: md(day ?? '1'), to: md(last ?? '1'), hasDay: day !== undefined };
+  });
+}
+
+/** The latest `md` (MM-DD) on or before `end`. */
+const onOrBefore = (md: string, end: string): string => `${Number(end.slice(0, 4)) - (md > end.slice(5) ? 1 : 0)}-${md}`;
+
+/** The year the statement writes its end day in when that is not the year kept. */
+function wrongYear(dates: WrittenDate[], written: unknown, kept: string): number | null {
+  if (isEndDate(written) && written !== kept) return Number(written.slice(0, 4));
+  const ends = dates.filter((d) => d.to === kept.slice(5) && d.year !== null);
+  return ends.length > 0 && !ends.some((d) => d.year === Number(kept.slice(0, 4))) ? ends[0].year : null;
+}
+
+/** The statement with its dates in the year of the end day kept, so a moved year never leaves a past
  *  date in the fact's own words. */
 export function withKeptEndDate(statement: string, written: unknown, kept: string | null): string {
-  return kept && isEndDate(written) && written !== kept ? statement.split(written).join(kept) : statement;
+  if (!kept) return statement;
+  const dates = writtenDates(statement);
+  const wrong = wrongYear(dates, written, kept);
+  if (wrong === null) return statement;
+  let out = statement;
+  for (const d of dates.reverse()) {
+    if (d.year !== wrong) continue;
+    const text = d.text.replace(String(wrong), onOrBefore(d.to, kept).slice(0, 4));
+    out = out.slice(0, d.index) + text + out.slice(d.index + d.text.length);
+  }
+  return out;
+}
+
+/** An event that began longer ago than this is next year's. */
+const UNDER_WAY_DAYS = 60;
+
+/** `days` from a calendar day, as YYYY-MM-DD. */
+export function shiftDay(day: string, days: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return localDay(new Date(y, m - 1, d + days, 12).getTime());
+}
+
+/** A date with no end day to hold it: its own year or this one, or next year once it is well past. */
+function comingDay(md: string, year: number | null, now: number): string | null {
+  const today = localDay(now);
+  const day = `${year ?? today.slice(0, 4)}-${md}`;
+  if (!isEndDate(day)) return null;
+  return day >= shiftDay(today, -UNDER_WAY_DAYS) ? day : upcomingEndDate(day, now);
+}
+
+/** Travel is an event by itself; any other fact is one only when it carries an end day. */
+export const isTravelAttribute = (attribute: string | null | undefined): boolean => /^planned_travel\b/.test(attribute ?? '');
+
+/**
+ * The first day of the dated event a fact names, only while it is still ahead, and the end day (`endsAt`, or
+ * for travel the one the words give). The year comes from here, never from the model: with an end day, the
+ * latest one that keeps the first day before it.
+ */
+export function eventWindow(
+  statement: string,
+  fact: { endsAt: string | null; travel: boolean },
+  now: number,
+): { firstDay: string | null; endsAt: string | null } {
+  if (!fact.endsAt && !fact.travel) return { firstDay: null, endsAt: null };
+  const dates = writtenDates(statement);
+  const before = (d: WrittenDate): string => statement.slice(0, d.index);
+  if (dates.some((d) => SINCE_BEFORE.test(before(d)))) return { firstDay: null, endsAt: fact.endsAt };
+  const today = localDay(now);
+  const first = dates.find((d) => !ENDS_BEFORE.test(before(d)));
+  const last = dates.find((d) => d.hasDay && (d === first ? d.to !== d.from : ENDS_BEFORE.test(before(d))));
+  const said = !fact.endsAt && last ? comingDay(last.to, last.year, now) : null;
+  const endsAt = fact.endsAt ?? (said && said >= today ? said : null);
+  if (!first) return { firstDay: null, endsAt };
+  const wrong = endsAt ? wrongYear(dates, endsAt, endsAt) : null;
+  const written = first.year !== null && first.year !== wrong ? `${first.year}-${first.from}` : null;
+  const day = !endsAt ? comingDay(first.from, first.year, now)
+    : written && written <= endsAt ? written : onOrBefore(first.from, endsAt);
+  return { firstDay: isEndDate(day) && day > today ? day : null, endsAt };
+}
+
+/** Stories start a week before the first day. Null once that day is here: they start now. */
+export function weekBefore(firstDay: string, now: number): string | null {
+  const day = shiftDay(firstDay, -7);
+  return day > localDay(now) ? day : null;
 }
 
 /** A fact entry from the LLM — either a plain string (legacy) or an object with
@@ -222,6 +334,8 @@ export interface FactChoiceGroup {
   topicSkillId?: string;
   /** The day a fact that holds only for a while ends, YYYY-MM-DD, as the model gave it. */
   endsAt?: string;
+  /** The first day of the event it names, while still ahead: the card asks when its stories start. */
+  firstDay?: string;
 }
 
 /**
@@ -264,9 +378,12 @@ export function filterFactChoiceGroups(
     if (accepted.length === 0) continue;
 
     const written = typeof entry === 'string' ? undefined : entry.ends_at;
-    const endsAt = upcomingEndDate(written, Date.now());
+    const now = Date.now();
+    const kept = upcomingEndDate(written, now);
+    const options = accepted.slice(0, MAX_FACT_CHOICE_OPTIONS).map((a) => withKeptEndDate(a.statement, written, kept));
+    const { firstDay, endsAt } = eventWindow(options[0], { endsAt: kept, travel: isTravelAttribute(questionnaire?.attribute) }, now);
     groups.push({
-      options: accepted.slice(0, MAX_FACT_CHOICE_OPTIONS).map((a) => withKeptEndDate(a.statement, written, endsAt)),
+      options,
       // The attribute belongs to the FACT, not to a reading of it, so it is
       // taken from the entry rather than from whichever option survived.
       // It must reach `addFact`: resolveUserLocationFact keys on it, and a
@@ -275,6 +392,7 @@ export function filterFactChoiceGroups(
       ...(replaces ? { replaces } : {}),
       ...(topicSkillId ? { topicSkillId } : {}),
       ...(endsAt ? { endsAt } : {}),
+      ...(firstDay ? { firstDay } : {}),
     });
   }
 

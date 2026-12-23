@@ -1,0 +1,53 @@
+import { eventWindow, weekBefore, withKeptEndDate } from '@/lib/news-harness/persona-management/fact-rules';
+
+const at = (day: string) => new Date(`${day}T12:00:00`).getTime();
+const NOW = at('2026-12-23');
+const travel = (statement: string, endsAt: string | null = null, now = NOW) => {
+  const w = eventWindow(statement, { endsAt, travel: true }, now);
+  return [w.firstDay, w.endsAt];
+};
+
+it.each([
+  ['Trip to Rio, 19 to 30 January', '2027-01-19', '2027-01-30'],
+  ['Trip to Rio from 19 January to 30 January 2027', '2027-01-19', '2027-01-30'],
+  ['Trip to Rio, January 19-30, 2027', '2027-01-19', '2027-01-30'],
+  ['Trip to Rio, January 19 to February 2', '2027-01-19', '2027-02-02'],
+  ['Trip to Rio from 2027-01-19 to 2027-01-30', '2027-01-19', '2027-01-30'],
+  ['Trip to Rio, 28 December to 4 January', '2026-12-28', '2027-01-04'],
+  ['Travelling from Utrecht to Rio, on 19th January', '2027-01-19', null],
+  ['Trip to Rio on 19 January, back on 30 January', '2027-01-19', '2027-01-30'],
+  ['Trip to Lisbon in March', '2027-03-01', null],
+  ['Trip to Rome, 3 to 9 May 2028', '2028-05-03', '2028-05-09'],
+  // Under way, over, or no day at all: nothing to ask.
+  ['Trip to Rio, 15 December to 5 January', null, '2027-01-05'],
+  ['Trip to Rio, 1 to 10 December', null, null],
+  ['Trip to Lyon next weekend', null, null],
+  ['Trip to Oslo until 20 January', null, '2027-01-20'],
+])('%s', (statement, firstDay, endsAt) => {
+  expect(travel(statement)).toEqual([firstDay, endsAt]);
+});
+
+it('takes the year from the end day, whatever year the words carry', () => {
+  expect(travel('Trip to Rio, 19 to 30 January 2026', '2027-01-30')).toEqual(['2027-01-19', '2027-01-30']);
+  expect(travel('Trip to Rio, 28 December to 4 January', '2027-01-04')).toEqual(['2026-12-28', '2027-01-04']);
+  expect(travel('Contract from 19 January 2026 to 30 January 2027', '2027-01-30')).toEqual([null, '2027-01-30']);
+  expect(travel('At sea since 3 January until 20 January', '2027-01-20')).toEqual([null, '2027-01-20']);
+});
+
+it('a fact that is no travel and has no end day asks nothing', () => {
+  expect(eventWindow('Birthday is on 19 January', { endsAt: null, travel: false }, NOW)).toEqual({ firstDay: null, endsAt: null });
+});
+
+it('moves every date the words put in the wrong year, and no other year', () => {
+  expect(withKeptEndDate('Trip to Rio, 19 to 30 January 2026', '2026-01-30', '2027-01-30')).toBe('Trip to Rio, 19 to 30 January 2027');
+  expect(withKeptEndDate('Trip from 2026-01-19 to 2026-01-30', '2026-01-30', '2027-01-30')).toBe('Trip from 2027-01-19 to 2027-01-30');
+  expect(withKeptEndDate('Trip, 28 December 2026 to 4 January 2026', '2026-01-04', '2027-01-04')).toBe('Trip, 28 December 2026 to 4 January 2027');
+  expect(withKeptEndDate('In Berlin since 3 March 2020, until 30 January 2026', '2026-01-30', '2027-01-30')).toBe('In Berlin since 3 March 2020, until 30 January 2027');
+  expect(withKeptEndDate('Contract from 30 January 2026 to 30 January 2027', '2027-01-30', '2027-01-30')).toBe('Contract from 30 January 2026 to 30 January 2027');
+});
+
+it('starts a week before, across the turn of the year, and now once that day is here', () => {
+  expect(weekBefore('2027-01-19', NOW)).toBe('2027-01-12');
+  expect(weekBefore('2027-01-04', NOW)).toBe('2026-12-28');
+  expect(weekBefore('2026-12-30', NOW)).toBeNull();
+});

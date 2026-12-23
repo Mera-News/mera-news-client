@@ -14,15 +14,18 @@
 // one batch per card.
 
 import { FACT_TOPIC_SKILL, addFact, getFacts, replaceFact } from '../database/services/fact-service';
-import { FACT_ENDS_AT } from '../database/services/fact-expiry';
+import { FACT_ENDS_AT, FACT_STARTS_AT, factEndsAt, factStartsAt } from '../database/services/fact-expiry';
+import { isLocationKey } from '@/lib/mera-harness/core/fact-subject';
 import { TOPICS_FROM_CHAT } from '../database/services/topic-generation-status-service';
 import { detectFactConflicts } from '@/lib/news-harness/persona-management/fact-conflict';
-import { normalizeStatement, upcomingEndDate, withKeptEndDate } from '@/lib/news-harness/persona-management/fact-rules';
+import { isEndDate, normalizeStatement, upcomingEndDate, withKeptEndDate } from '@/lib/news-harness/persona-management/fact-rules';
 import { runGeoDerivationSweep } from '../database/services/geo-derivation-service';
 import { useFloatingChatStore } from '../stores/floating-chat-store';
 import logger from '../logger';
+import { localDay } from '@/lib/news-harness/article-pipeline/scoring';
 import { triggerTopicGeneration } from './tool-handlers';
 import { command } from '../sync/command';
+import type { Fact } from '../mera-protocol-toolkit/types';
 
 export interface FactChoiceCommit {
   /** The reading the user tapped. */
@@ -45,6 +48,9 @@ export interface FactChoiceCommit {
   replaces?: string;
   /** The day a fact that holds only for a while ends (YYYY-MM-DD): stored as `metadata.ends_at`. */
   endsAt?: string;
+  /** The day its stories start (YYYY-MM-DD): stored as `metadata.starts_at`. Null: the reader chose now.
+   *  Absent: nobody was asked. */
+  startsAt?: string | null;
 }
 
 export interface FactCommitResult {
@@ -63,6 +69,23 @@ export interface FactCommitOptions {
    * message. Excluding them preserves the shipped behaviour.
    */
   excludeFactIds?: string[];
+}
+
+/**
+ * The days to store. A replace with no dates of its own is a rewording, so it keeps the old fact's. Not for a
+ * home: the new one is another place. The start is never after the end, and a day already here is no start.
+ */
+function daysToKeep(choice: FactChoiceCommit, endsAt: string | null, old: Fact | undefined): Record<string, string[]> {
+  const from = old && !isLocationKey(old.questionnaireAttribute) && !isLocationKey(choice.questionnaire?.attribute) ? old : null;
+  const today = localDay(Date.now());
+  const oldEnd = from ? factEndsAt(from) : null;
+  const end = endsAt ?? (oldEnd && oldEnd >= today ? oldEnd : null);
+  const wanted = choice.startsAt !== undefined ? choice.startsAt : from && (!endsAt || endsAt === oldEnd) ? factStartsAt(from) : null;
+  const start = isEndDate(wanted) && end && wanted > end ? end : wanted;
+  return {
+    ...(end ? { [FACT_ENDS_AT]: [end] } : {}),
+    ...(isEndDate(start) && start > today ? { [FACT_STARTS_AT]: [start] } : {}),
+  };
 }
 
 /**
@@ -119,7 +142,7 @@ async function commitFactChoicesLocal(
     // The skill is stored on the fact so a later regenerate run uses it, not the attribute's guess.
     const skill: Record<string, string[]> = {
       ...(choice.skillId ? { [FACT_TOPIC_SKILL]: [choice.skillId] } : {}),
-      ...(endsAt ? { [FACT_ENDS_AT]: [endsAt] } : {}),
+      ...daysToKeep(choice, endsAt, existingFacts.find((f) => f.id === choice.replaces)),
     };
     const saved = choice.replaces
       ? await replaceFact(choice.replaces, {

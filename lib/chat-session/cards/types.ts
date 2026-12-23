@@ -240,6 +240,8 @@ export type ChatThreadItem =
       topicSkillId: string | null;
       /** The day the fact ends (YYYY-MM-DD), saved with it. Absent: kept. */
       endsAt?: string | null;
+      /** The first day of the event it names, still ahead: the card asks when its stories start. */
+      firstDay?: string | null;
       /** Set once the user skipped this group: renders the "Not saved" line
        *  with Undo, in place, instead of the readings. */
       dismissed: boolean;
@@ -270,6 +272,7 @@ export type ChatThreadItem =
         /** The fact this group would replace, or null for a plain add. */
         replaces: string | null;
         endsAt?: string | null;
+        firstDay?: string | null;
       }[];
     }
   /**

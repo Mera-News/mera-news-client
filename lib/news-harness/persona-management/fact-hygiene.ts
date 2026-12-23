@@ -67,6 +67,8 @@ export interface HygieneFactInput {
   /** The fact's questionnaire key. Decides which facts state where the user
    *  lives (location_conflict). Optional: absent keys simply never conflict. */
   questionnaireAttribute?: string;
+  /** When its stories start (epoch ms): its topics cannot be quiet before then. */
+  startsAtMs?: number;
 }
 
 export interface HygieneTopicInput {
@@ -327,13 +329,14 @@ export function analyzeHygiene(input: HygieneAnalyzeInput): HygieneProposal[] {
   // 4. stale_topic (a fact-made topic with nothing on the Feed) ------------
   const signalSince = input.signalSinceMs;
   const statementById = new Map(input.facts.map((f) => [f.id, f.statement]));
+  const startById = new Map(input.facts.map((f) => [f.id, f.startsAtMs ?? 0]));
   for (const t of signalSince == null ? [] : input.topics) {
     if (t.status !== 'active' || !t.factId || t.weight <= 0) continue;
     if (!t.provenance || !FACT_MADE_PROVENANCES.has(t.provenance)) continue;
     if (factsBeingDeleted.has(t.factId)) continue;
     // Never the fact's last active topic: the fact would stop bringing news.
     if ((activeTopicsByFact.get(t.factId)?.length ?? 0) < 2) continue;
-    const idleMs = input.now - Math.max(t.lastSignalAtMs ?? 0, t.createdAtMs ?? 0, signalSince ?? 0);
+    const idleMs = input.now - Math.max(t.lastSignalAtMs ?? 0, t.createdAtMs ?? 0, signalSince ?? 0, startById.get(t.factId) ?? 0);
     if (idleMs <= th.staleTopicIdleMs) continue;
     const id = `stale_topic:${t.id}`;
     if (rejected.has(id)) continue;

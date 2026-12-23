@@ -312,6 +312,8 @@ export interface FactSnapshot {
   createdAtMs: number;
   /** Human fact statement — the fact row title. */
   statement?: string | null;
+  /** Its stories have not started: it gets no empty section. */
+  waiting?: boolean;
 }
 
 /** Location snapshot entry (id → this), for headline-section titles and order.
