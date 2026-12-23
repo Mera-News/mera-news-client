@@ -134,6 +134,8 @@ export const BACKUP_SETTING_KEYS: readonly string[] = [
   'saved_group_by',
   // Says which topic-generation version made the restored topics; travels with them.
   'topic_generation_version',
+  // How often, so a restore can turn backup back on as it was. Without a provider, which never travels, it runs nothing.
+  'backup_cadence',
 ];
 
 /**
@@ -174,9 +176,8 @@ export const FORBIDDEN_SETTING_KEYS: Readonly<Record<string, string>> = {
     'Dead row from the removed email capture page, still on older devices. Never restore it.',
   onboarding_state: 'Device flow state; onboarding gates on local facts anyway.',
   push_token_fail_streak: 'Counts failures of a push token this device does not have.',
-  backup_cadence:
-    'Device schedule state. Restoring "daily to iCloud" onto a device with no key, or no iCloud, enables a schedule that can only fail.',
-  backup_provider: 'Device schedule state, same reason.',
+  backup_provider:
+    'Device schedule state. Restoring "to iCloud" onto a device with no iCloud enables a schedule that can only fail.',
   backup_wifi_only: 'Device schedule state, same reason.',
   nav_hint_cursor:
     'Mera button hint rotation for THIS device. Local by design (invariant 9): it operates the rotation and is never carried anywhere.',

@@ -119,6 +119,7 @@ const NOT_KEPT_DEVICE_KEYS = ['onboarding_done', 'onboarding_state', 'email_capt
  */
 export const PAIRING_KEEP_SETTING_KEYS: readonly string[] = [
   ...Object.keys(FORBIDDEN_SETTING_KEYS).filter((k) => !NOT_KEPT_DEVICE_KEYS.includes(k)),
+  'backup_cadence',
   'has_launched',
   'js_restart_marker',
   'session_resume_at',

@@ -62,6 +62,13 @@ describe('sync tables', () => {
     expect(BACKUP_SETTING_KEYS).toContain('topic_generation_version');
   });
 
+  it('backs up how often to back up, keeps it through pairing, and never syncs it or the place', () => {
+    expect(BACKUP_SETTING_KEYS).toContain('backup_cadence');
+    expect(PAIRING_KEEP_SETTING_KEYS).toEqual(expect.arrayContaining(['backup_cadence', 'backup_provider']));
+    expect(isSyncSettingKey('backup_cadence')).toBe(false);
+    expect(BACKUP_SETTING_KEYS).not.toContain('backup_provider');
+  });
+
   it('does not count a card state mark as a change to any table', () => {
     expect(Object.keys(MARK_TABLES)).not.toContain('cardState');
   });
