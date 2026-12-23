@@ -193,14 +193,22 @@ describe('cloud mode', () => {
     expect(gatewayCalls('chat')[0].messages[0].content).toContain('Dutch');
   });
 
-  it('says which version means what the reader typed, and reads a version that does not say as differing', async () => {
-    server.use(...mockGateway(reply({ versions: [
-      { display: 'a', statement: 'Lives in Utrecht', kind: 'residence', same: true },
-      { display: 'b', statement: 'Lives near Utrecht', kind: 'residence', same: false },
-      { display: 'c', statement: 'Works in Utrecht', kind: 'profession' },
-    ] })));
-    const out = await run(cleanFact({ typed: 'live in utrecht', country: NL }, OPTS));
-    expect(out!.map((v) => v.same)).toEqual([true, undefined, undefined]);
+  it('says a reading is the same only when it is the one reading of a text holding one thing, names kept', async () => {
+    const version = (statement: string, same: unknown = true) => ({ display: statement, statement, kind: 'residence', same });
+    const read = async (typed: string, things: unknown, ...versions: object[]) => {
+      server.use(...mockGateway(reply({ things, versions })));
+      return (await run(cleanFact({ typed, country: NL }, OPTS)))!.map((v) => v.same);
+    };
+    expect(await read('live in niew west', ['lives in Nieuw-West'], version('Lives in Nieuw-West'))).toEqual([true]);
+    expect(await read('أسكن في الزمالق', ['lives in Zamalek'], version('Lives in Zamalek'))).toEqual([true]);
+    // The model's own word is not enough.
+    expect(await read('live in utrecht, want weather', ['lives in Utrecht', 'wants weather'], version('Lives in Utrecht'))).toEqual([undefined]);
+    expect(await read('live in utrecht', undefined, version('Lives in Utrecht'))).toEqual([undefined]);
+    expect(await read('live in utrecht', ['x'], version('Lives in Utrecht', false))).toEqual([undefined]);
+    expect(await read('live in utrecht', ['x'], version('Lives in Utrecht'), version('Lives near Utrecht'))).toEqual([undefined, undefined]);
+    // A mistyped town "corrected" into another one.
+    expect(await read('live in jablpur', ['x'], version('Lives in Jalpur'))).toEqual([undefined]);
+    expect(await read('live in jablpur', ['x'], version('Lives in Jabalpur'))).toEqual([true]);
   });
 
   it('reads a fact and a news ask in one text as separate facts: the first fact leads, each later one carries its part', async () => {

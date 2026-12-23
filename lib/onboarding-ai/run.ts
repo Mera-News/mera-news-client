@@ -37,10 +37,6 @@ function cloudSchema(task: OnboardingPromptInput['task']): JsonSchema {
   if (task !== 'clean-fact') return schema;
   const loose = JSON.parse(JSON.stringify(schema)) as { properties: { versions: { items: { properties: { kind: { enum?: string[] } } } } } };
   delete loose.properties.versions.items.properties.kind.enum;
-  // A missing or oddly written `same` reads as differing; it never costs the reply.
-  const item = loose.properties.versions.items as unknown as { properties: Record<string, unknown>; required: string[] };
-  delete item.properties.same;
-  item.required = item.required.filter((k) => k !== 'same');
   // The cloud prompt alone may ask for one missing detail (the device prompt has no room for it).
   (loose.properties as Record<string, unknown>).ask = {
     type: 'object',

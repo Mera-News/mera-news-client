@@ -28,3 +28,17 @@ export function cleanModelText(text: string): string {
     .replace(/[—–]/g, '-');
   return stripWrapping(dashed.replace(/\s+/g, ' '));
 }
+
+const bare = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * False when a name in the English statement may not be the one typed: each capitalised word past the
+ * verb must still hold every letter of a typed word of about its length, so a mistyped town "corrected"
+ * into another town is caught. Words typed in another script cannot be compared and pass.
+ */
+export function namesKept(typed: string, statement: string): boolean {
+  if (/(?!\p{Script=Latin})\p{L}/u.test(typed)) return true;
+  const words = bare(typed).split(/[^\p{L}]+/u);
+  const names = statement.split(/[^\p{L}\p{M}]+/u).slice(1).filter((w) => /^\p{Lu}/u.test(w)).map(bare);
+  return names.every((n) => words.some((w) => w && Math.abs(w.length - n.length) <= 2 && [...w].every((c) => n.includes(c))));
+}

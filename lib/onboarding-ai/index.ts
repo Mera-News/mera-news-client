@@ -3,7 +3,7 @@
 import { comparableStatement } from '../mera-harness/core/prose';
 import type { Place } from '../mera-harness';
 import { lookupPlace } from '../place-service';
-import { cleanModelText } from './clean';
+import { cleanModelText, namesKept } from './clean';
 import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_OPTIONS, MAX_HINTS, MAX_PLACES, MAX_TODAY_TOPICS, type FactKind } from './prompts';
 import { runTask, type OnboardingCallOptions } from './run';
 
@@ -38,8 +38,9 @@ export interface FactVersion {
   /** On the first version only: one question for a missing detail that changes which news matters,
    *  with 2 or 3 likely answers. Cloud only. */
   ask?: { question: string; options: string[] };
-  /** The model's word that this version says all the reader typed and nothing else, so their own words
-   *  need no row beside it. */
+  /** This version says all the reader typed and nothing else, so their own words need no row beside it.
+   *  Set only when it is the one reading of a text holding one thing, with its names unchanged but for a
+   *  typing slip. */
   same?: true;
 }
 
@@ -246,6 +247,11 @@ export async function cleanFact(
       return i > 0 ? { ...rest, part: i } : rest;
     }),
   );
+  // The model calls a reading the same even when it dropped something, so its word alone is not enough:
+  // it also lists what the text holds, and anything short of one thing keeps the reader's words.
+  const things = (value as { things?: unknown } | null)?.things;
+  const whole = out.length === 1 && Array.isArray(things) && things.length === 1 && namesKept(typed, out[0].statement);
+  if (!whole) for (const v of out) delete v.same;
   const ask = readAsk((value as { ask?: unknown } | null)?.ask);
   if (ask && out.length > 0) out[0] = { ...out[0], ask };
   return out;
