@@ -3,12 +3,13 @@
 import { comparableStatement } from '../mera-harness/core/prose';
 import type { Place } from '../mera-harness';
 import { lookupPlace } from '../place-service';
-import { cleanModelText, namesKept } from './clean';
+import { allLatin, cleanModelText, isNonLatin, namesKept, records, text } from './clean';
 import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_OPTIONS, MAX_HINTS, MAX_PLACES, MAX_TODAY_TOPICS, type FactKind } from './prompts';
 import { runTask, type OnboardingCallOptions } from './run';
 
 export { cleanModelText } from './clean';
 export type { OnboardingCallOptions } from './run';
+export { suggestFollowIdeas, warmWorldStories, type FollowIdea } from './follow-ideas';
 
 /** `name` is English, for prompts; `code` is ISO alpha-2, for place lookups. */
 export interface OnboardingCountry {
@@ -45,11 +46,6 @@ export interface FactVersion {
 }
 
 const norm = comparableStatement;
-const records = (value: unknown, key: string): Record<string, unknown>[] => {
-  const list = (value as Record<string, unknown> | null)?.[key];
-  return Array.isArray(list) ? list.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object') : [];
-};
-const text = (v: unknown): string => (typeof v === 'string' ? cleanModelText(v) : '');
 
 function hints(value: unknown, max: number): string[] {
   const list = (value as { hints?: unknown } | null)?.hints;
@@ -108,11 +104,6 @@ export async function suggestFollowHints(input: HotInput, opts: OnboardingCallOp
   const stories = await suggestHotStories(input, opts);
   return stories && stories.map((s) => s.label);
 }
-
-/** App languages written in a script other than Latin. */
-const NON_LATIN = new Set(['ar', 'zh', 'hi', 'ja', 'ko', 'ru', 'th', 'uk']);
-const isNonLatin = (language: string): boolean => NON_LATIN.has(language.split('-')[0]);
-const allLatin = (s: string): boolean => [...s].every((ch) => !/\p{L}/u.test(ch) || /\p{Script=Latin}/u.test(ch));
 
 // The typed text is not taken: a model row equal to it replaces the reader's own row.
 function followRows(value: unknown, picked: readonly string[]): FollowSuggestion[] {

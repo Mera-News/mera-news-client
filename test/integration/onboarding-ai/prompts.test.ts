@@ -2,6 +2,7 @@ import { buildOnboardingPrompt, type OnboardingPromptInput } from '@/lib/onboard
 
 const INPUTS: OnboardingPromptInput[] = [
   { task: 'follow-hints', country: 'Netherlands', headlines: ['Rail strike halts trains', 'Housing bill passes'] },
+  { task: 'follow-today', country: 'Netherlands', headlines: ['Rail strike halts trains'], world: ['Talks resume'], today: '2026-12-24' },
   { task: 'follow-complete', country: 'Netherlands', typed: 'housing cr', picked: ['Rail Strikes'], today: '2026-11-30' },
   { task: 'fact-hints', country: 'Netherlands', place: 'Nieuw-West, Amsterdam' },
   { task: 'places', country: 'Netherlands', typed: 'niew west' },
@@ -37,6 +38,21 @@ describe('onboarding prompts', () => {
     expect(p.system).toMatch(/one city/i);
     expect(p.system).toMatch(/region or state/i);
     expect(p.system).toMatch(/Amsterdam Zuid/);
+  });
+
+  it("asks for today's stories with the English name first, and leaves the second name out for an English reader", () => {
+    const [hi, en] = ['Hindi', 'English'].map((l) => buildOnboardingPrompt(INPUTS[1], 'cloud', l));
+    expect(hi.system).toContain('"text"');
+    expect(hi.prompt.split('\n').slice(-3)).toEqual(['World headlines:', '2. Talks resume', 'Write every text in Hindi, even for a story best known by an English name.']);
+    expect(en.system).not.toContain('"text"');
+  });
+
+  it.each(['cloud', 'device'] as const)("asks for the world's stories on %s with no country or headline, each war by its places", (base) => {
+    const p = buildOnboardingPrompt({ task: 'follow-world', today: '2026-12-24' }, base, 'Hindi');
+    expect(p.prompt).toBe('Today: 2026-12-24');
+    expect(p.system).toContain('each named by its places');
+    expect(p.system).not.toMatch(/[–—]|\{\{/);
+    if (base === 'device') expect(p.system.split(/\s+/).length).toBeLessThan(150);
   });
 
   it('names the place slots for the country just before the language line', () => {

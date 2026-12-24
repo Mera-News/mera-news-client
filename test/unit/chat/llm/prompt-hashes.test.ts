@@ -283,6 +283,8 @@ function cloudProducers(): Record<string, Producer> {
 /** One input per onboarding task, every optional line present and absent. */
 const ONBOARDING_INPUTS: [string, OnboardingPromptInput][] = [
   ['follow-hints', { task: 'follow-hints', country: 'Netherlands', headlines: [ARTICLE.title, 'Housing bill passes'] }],
+  ['follow-world', { task: 'follow-world', today: '2026-11-10' }],
+  ['follow-today', { task: 'follow-today', country: 'Netherlands', headlines: [ARTICLE.title], world: ['Housing bill passes'], today: '2026-11-10' }],
   ['follow-complete', { task: 'follow-complete', country: 'Netherlands', typed: 'rail str', picked: ['Housing Crisis'], today: '2026-11-10' }],
   ['follow-complete/none-picked', { task: 'follow-complete', country: 'Netherlands', typed: 'rail str', picked: [], today: '2026-11-10' }],
   ['fact-hints', { task: 'fact-hints', country: 'Netherlands', place: 'Utrecht' }],

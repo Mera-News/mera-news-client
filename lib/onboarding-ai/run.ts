@@ -23,6 +23,8 @@ const HINT_TOKENS = 160;
 /** Ten hints, each with its headline number. */
 const TODAY_TOKENS = 400;
 const REPLY_TOKENS = 1000;
+/** Tasks that stay open to readers without Mera AI access. */
+const FOLLOW_TASKS: ReadonlySet<OnboardingPromptInput['task']> = new Set(['follow-hints', 'follow-world', 'follow-today', 'follow-complete']);
 
 
 /** The cloud reply is read loosely on the kind, which the caller maps to generic. */
@@ -33,6 +35,16 @@ function cloudSchema(task: OnboardingPromptInput['task']): JsonSchema {
     const hints = JSON.parse(JSON.stringify(schema)) as { properties: { hints: { items: { required: string[] } } } };
     hints.properties.hints.items.required = ['text'];
     return hints as unknown as JsonSchema;
+  }
+  if (task === 'follow-world' || task === 'follow-today') {
+    // An English reader's reply has no text, and a story that lost its number or kind fails in the caller, alone.
+    const loose = JSON.parse(JSON.stringify(schema)) as { properties: Record<string, { items: { required: string[]; properties: Record<string, unknown> } }>; required: string[] };
+    loose.required = [];
+    for (const { items } of Object.values(loose.properties)) {
+      items.required = ['search'];
+      for (const key of ['headline', 'kind', 'news']) delete items.properties[key];
+    }
+    return loose as unknown as JsonSchema;
   }
   if (task !== 'clean-fact') return schema;
   const loose = JSON.parse(JSON.stringify(schema)) as { properties: { versions: { items: { properties: { kind: { enum?: string[] } } } } } };
@@ -78,22 +90,23 @@ export async function runTask(input: OnboardingPromptInput, opts: OnboardingCall
   try {
     const { system, prompt, schema } = buildOnboardingPrompt(input, device ? 'device' : 'cloud', promptLanguageName(opts.language));
     const maxTokens = input.task === 'follow-hints' ? TODAY_TOKENS : input.task === 'fact-hints' ? HINT_TOKENS : REPLY_TOKENS;
+    // The same names every time, so the news check's searches are ones the server already knows.
+    const temperature = input.task === 'follow-world' ? 0 : 0.3;
     let value: unknown;
     if (device) {
       const reply = await until(
-        completeLocalStructured<unknown>({ systemPrompt: system, prompt, schema, maxTokens, temperature: 0.3 }),
+        completeLocalStructured<unknown>({ systemPrompt: system, prompt, schema, maxTokens, temperature }),
         controller.signal,
       );
       value = reply !== undefined && fitsSchema(reply, schema) ? reply : undefined;
     } else {
       const text = await cloudComplete(
-        { systemPrompt: system, prompt, route: 'chat-single', maxTokens, temperature: 0.3 },
+        { systemPrompt: system, prompt, route: 'chat-single', maxTokens, temperature },
         {
           lane: 'interactive',
           requestTimeoutMs: REQUEST_TIMEOUT_MS,
           signal: controller.signal,
-          // Follow suggestions stay open to readers without Mera AI access.
-          ...(input.task === 'follow-hints' || input.task === 'follow-complete' ? { meraLane: 'follow' as const } : {}),
+          ...(FOLLOW_TASKS.has(input.task) ? { meraLane: 'follow' as const } : {}),
         },
       );
       value = controller.signal.aborted ? undefined : readStructured(text, cloudSchema(input.task));

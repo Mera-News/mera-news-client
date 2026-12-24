@@ -1,0 +1,141 @@
+// The first rows of "I want to follow": what the world follows, kept only while Mera's news has it, mixed
+// with today's stories. The gateway answers each ask by its message; the news search is the mocked server.
+import { resetWorldStories, suggestFollowIdeas, warmWorldStories, WORLD_WAIT_MS } from '@/lib/onboarding-ai/follow-ideas';
+import { useChatReadiness } from '@/lib/llm/prewarm';
+import { ProcessingMode } from '@/lib/generated/graphql-types';
+import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
+import { useNetworkStore } from '@/lib/stores/network-store';
+import { authState, gatewayCalls, mockGateway, mockGql, server } from '@/test/helpers';
+import { fakeClock, resetTransport, run } from '@/test/integration/chat/transport/transport-kit';
+
+const name = (search: string, text?: string) => ({ search, ...(text ? { text } : {}) });
+const pick = (headline: number, search: string, over: object = {}) => ({ headline, kind: 'politics', news: 'weeks', search, ...over });
+
+const WORLD = {
+  wars: [name('Russia Ukraine war'), name('Israel Gaza war'), name('Sudan civil war')],
+  affairs: [name('Trump hush money trial'), name('Epstein files')],
+  disputes: [name('US China trade war')],
+};
+const TODAY = {
+  national: [pick(1, 'ASML export rules'), pick(2, 'Bruna bookshops funding')],
+  small: [pick(3, 'Meta glasses ban', { kind: 'product' }), pick(4, 'Feyenoord coach search', { kind: 'sport' })],
+};
+/** Articles the news search finds for each name; a name not listed is over. */
+const LIVE: Record<string, number> = { 'Russia Ukraine war': 20, 'Israel Gaza war': 20, 'Sudan civil war': 20, 'Epstein files': 11, 'US China trade war': 20, 'Trump hush money trial': 1 };
+
+const HEADLINES = Array.from({ length: 6 }, (_, i) => `Headline ${i + 1}`);
+const searched: { text: string; strictMatch?: boolean }[][] = [];
+
+/** `today` and `world` are the two replies; `found` null leaves the news search failing. */
+function serve({ today = TODAY as unknown, world = WORLD as unknown, found = LIVE as Record<string, number> | null, searchMs = 0 } = {}) {
+  const search = (variables: Record<string, unknown>) => {
+    const topics = (variables.query as { topics: { text: string }[] }).topics;
+    searched.push(topics);
+    if (!found) throw new Error('down');
+    return {
+      articleIdsForPersona: {
+        topicResults: topics.map((t) => ({ topicText: t.text, articleIds: Array.from({ length: found[t.text] ?? 0 }, (_, i) => `${t.text}-${i}`), matchMeta: [], scopedCounts: [] })),
+        headlineResults: [],
+      },
+    };
+  };
+  const slow = async (variables: Record<string, unknown>) => {
+    if (searchMs) await new Promise((r) => setTimeout(r, searchMs));
+    return search(variables);
+  };
+  server.use(
+    ...mockGateway((call) => JSON.stringify(String(call.messages[1].content).startsWith('Country:') ? today : world)),
+    mockGql('GetArticleIdsForPersonaForLanguage', slow),
+    mockGql('GetArticleIdsForPersona', slow),
+  );
+}
+const ask = async (language = 'en', country = 'Netherlands') =>
+  (await run(suggestFollowIdeas({ country: { name: country }, headlines: HEADLINES }, { language })))?.map((r) => r.label) ?? null;
+
+beforeEach(async () => {
+  await resetTransport({ signIn: false });
+  authState.jwt = 'test-jwt';
+  fakeClock();
+  useMeraProtocolStore.setState({ processingMode: ProcessingMode.Cloud });
+  useNetworkStore.setState({ isConnected: true });
+  useChatReadiness.setState({ status: 'idle' });
+  resetWorldStories();
+  searched.length = 0;
+});
+
+it('opens on a story everyone knows, then a surprise, big and small in turn, and drops a famous one that is over', async () => {
+  serve();
+  expect(await ask()).toEqual([
+    'Russia Ukraine war', 'Meta glasses ban', 'Epstein files', 'Feyenoord coach search',
+    'Israel Gaza war', 'ASML export rules', 'Bruna bookshops funding', 'US China trade war',
+  ]);
+  // The search a follow makes, for the world's names only.
+  expect(searched).toHaveLength(1);
+  expect(searched[0].map((t) => t.text)).toEqual([...WORLD.wars, ...WORLD.affairs, ...WORLD.disputes].map((s) => s.search));
+  expect(searched[0].every((t) => t.strictMatch)).toBe(true);
+  // Open to readers without Mera AI access.
+  expect(gatewayCalls('chat').map((c) => c.headers['x-mera-lane'])).toEqual(['follow', 'follow']);
+});
+
+it.each([
+  ['a one-day story', pick(5, 'Christmas supermoon', { news: 'days' })],
+  ['a crime', pick(5, 'Rotterdam double murder', { kind: 'crime' })],
+  ['an accident', pick(5, 'Huissen factory fire', { kind: 'accident' })],
+  ['a place', pick(5, 'Utrecht news')],
+  ['a bare word', pick(5, 'Zelensky')],
+  ['a headline that was not sent', pick(40, 'Moon base plan')],
+  ['a second name for a story already there', pick(5, 'Ukraine peace talks')],
+])('never offers %s', async (_what, row) => {
+  serve({ today: { national: [], small: [row, ...TODAY.small] } });
+  const rows = await ask();
+  expect(rows).toContain('Meta glasses ban');
+  expect(rows).not.toContain(row.search);
+});
+
+it("keeps two stories that share only the reader's own country", async () => {
+  serve({ today: { national: [pick(1, 'India online harms draft'), pick(2, 'India railway plan')], small: [] } });
+  expect(await ask('en', 'India')).toEqual(expect.arrayContaining(['India online harms draft', 'India railway plan']));
+});
+
+it("shows the reader's language, searches in English without a year, and leaves out a name not in their script", async () => {
+  serve({
+    world: { wars: [name('Russia Ukraine war', 'रूस यूक्रेन युद्ध'), name('Israel Gaza war', 'Israel Gaza war')], affairs: [], disputes: [] },
+    today: { national: [pick(1, 'minimum wage rise 2027', { text: 'न्यूनतम वेतन 2027' })], small: [] },
+  });
+  const rows = await run(suggestFollowIdeas({ country: { name: 'India' }, headlines: HEADLINES }, { language: 'hi' }));
+  expect(rows).toEqual([
+    { label: 'रूस यूक्रेन युद्ध', search: 'Russia Ukraine war' },
+    { label: 'न्यूनतम वेतन 2027', search: 'minimum wage rise' },
+  ]);
+});
+
+const UNCHECKED = ['Russia Ukraine war', 'Meta glasses ban', 'Israel Gaza war', 'Feyenoord coach search', 'ASML export rules', 'Bruna bookshops funding'];
+it.each([
+  ['fails', { found: null }],
+  ['finds nothing at all', { found: {} }],
+  ['is too slow', { searchMs: WORLD_WAIT_MS * 5 }],
+])("when the news search %s, shows today's rows with the two best known wars and no unchecked affair", async (_what, over) => {
+  serve(over);
+  const { live } = warmWorldStories('en');
+  expect(await ask()).toEqual(UNCHECKED);
+  // A search still open would answer the next test's identical one.
+  await run(live);
+});
+
+it("shows today's rows when the world's stories were not named, and nothing when today's were not", async () => {
+  serve({ world: 'no' });
+  expect(await ask()).toEqual(['ASML export rules', 'Meta glasses ban', 'Bruna bookshops funding', 'Feyenoord coach search']);
+  serve({ today: 'no' });
+  expect(await ask()).toBeNull();
+});
+
+it('names the world once a day per language, ahead of the rows, and again after a failed check', async () => {
+  serve({ found: null });
+  await run(warmWorldStories('en').live);
+  serve();
+  await run(warmWorldStories('en').live);
+  expect(await ask()).toContain('Epstein files');
+  expect(await ask('en', 'India')).toContain('Epstein files');
+  expect(searched).toHaveLength(2);
+  expect(gatewayCalls('chat').filter((c) => String(c.messages[1].content).startsWith('Today:'))).toHaveLength(2);
+});

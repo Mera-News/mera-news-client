@@ -7,7 +7,7 @@ import type { JsonSchema } from '../mera-protocol-toolkit/core/structured-json';
 import { IDENTITY_LINE } from '../mera-harness/core/identity';
 import { asUntrusted } from '../news-harness/prompts/untrusted-text';
 
-export type OnboardingTask = 'follow-hints' | 'follow-complete' | 'fact-hints' | 'places' | 'clean-fact';
+export type OnboardingTask = 'follow-hints' | 'follow-world' | 'follow-today' | 'follow-complete' | 'fact-hints' | 'places' | 'clean-fact';
 export type PromptBase = 'cloud' | 'device';
 
 /** Word caps on a follow suggestion, the same figures the follow card uses. */
@@ -22,6 +22,12 @@ export const MAX_FACT_VERSIONS = 3;
 /** Headlines given to the follow hints call, per list (the country's, then the world's). */
 export const MAX_HINT_HEADLINES = 12;
 
+/** Headlines given to the follow-today call: the country's, then the world's. */
+export const MAX_TODAY_HEADLINES = 20;
+
+/** What a story in today's headlines is about; the last three are never offered as a follow. */
+export const STORY_KINDS = ['politics', 'money', 'plan', 'court', 'product', 'sport', 'nature', 'culture', 'other', 'crime', 'accident', 'weather'] as const;
+
 export const FACT_KINDS = ['residence', 'origin', 'profession', 'family', 'interest', 'generic'] as const;
 export type FactKind = (typeof FACT_KINDS)[number];
 
@@ -33,6 +39,8 @@ export interface OnboardingPrompt {
 
 export type OnboardingPromptInput =
   | { task: 'follow-hints'; country: string; headlines: readonly string[]; world?: readonly string[] }
+  | { task: 'follow-world'; today: string }
+  | { task: 'follow-today'; country: string; headlines: readonly string[]; world?: readonly string[]; today: string }
   | { task: 'follow-complete'; country: string; typed: string; picked: readonly string[]; today: string }
   | { task: 'fact-hints'; country: string; place?: string | null }
   | { task: 'places'; country: string; typed: string }
@@ -52,9 +60,34 @@ const TODAY_TOPICS = wrap('hints', list({
 }, MAX_TODAY_TOPICS, `Up to ${MAX_TODAY_TOPICS} hints`));
 const HINTS = wrap('hints', list(str('One hint'), MAX_HINTS, `Up to ${MAX_HINTS} hints`));
 
+const NAME = { search: str('The story in English, 2 to 5 words'), text: str("The same name in the user's language") };
+const stories = (maxItems: number, description: string) =>
+  list({ type: 'object', properties: NAME, required: ['search', 'text'] }, maxItems, description);
+const picks = (maxItems: number, description: string) =>
+  list({
+    type: 'object',
+    properties: {
+      headline: { type: 'integer', description: 'The number of the headline it comes from' },
+      kind: { type: 'string', enum: [...STORY_KINDS] },
+      news: { type: 'string', enum: ['days', 'weeks', 'months'], description: 'How long it will bring news' },
+      ...NAME,
+    },
+    required: ['headline', 'kind', 'news', 'search', 'text'],
+  }, maxItems, description);
+
 /** The reply shape per task. The device model is held to it; the cloud reply is checked against it in code. */
 export const ONBOARDING_SCHEMAS: Record<OnboardingTask, JsonSchema> = {
   'follow-hints': TODAY_TOPICS,
+  'follow-world': {
+    type: 'object',
+    properties: { wars: stories(3, 'Wars'), affairs: stories(3, 'Affairs'), disputes: stories(2, 'Disputes') },
+    required: ['wars', 'affairs', 'disputes'],
+  },
+  'follow-today': {
+    type: 'object',
+    properties: { national: picks(3, 'Stories the whole country talks about'), small: picks(5, 'Smaller, surprising stories') },
+    required: ['national', 'small'],
+  },
   'follow-complete': wrap('options', list({
     type: 'object',
     properties: {
@@ -85,7 +118,7 @@ export const ONBOARDING_SCHEMAS: Record<OnboardingTask, JsonSchema> = {
 };
 
 function system(task: OnboardingTask, base: PromptBase, languageName: string): string {
-  const vars = { languageName, MAX_LABEL_WORDS, MAX_SEARCH_WORDS, IDENTITY_LINE };
+  const vars = { languageName, english: languageName === 'English', MAX_LABEL_WORDS, MAX_SEARCH_WORDS, IDENTITY_LINE };
   const id = `onboarding/${task}` as const;
   return render(base === 'cloud' ? CLOUD_BASE_SLOTS[id] : DEVICE_SLOTS[id], vars);
 }
@@ -93,18 +126,28 @@ function system(task: OnboardingTask, base: PromptBase, languageName: string): s
 const line = (label: string, value: string, max = 120) => `${label}: ${asUntrusted(value, max)}`;
 
 function message(input: OnboardingPromptInput, languageName: string): string {
+  // The world's stories are the same for every country, so no country or headline goes in: near one, the
+  // model named only what the headlines held.
+  if (input.task === 'follow-world') return `Today: ${input.today}`;
   const lines = [line('Country', input.country, 80)];
+  // Numbered through both lists, so a story's number says which headline and which list it came from.
+  const numbered = (list: readonly string[], from: number) => list.map((h, i) => `${from + i + 1}. ${asUntrusted(h, 160)}`);
   switch (input.task) {
     case 'follow-hints': {
       const country = input.headlines.slice(0, MAX_HINT_HEADLINES);
-      // Numbered through both lists, so a story's number says which headline and which list it came from.
-      const numbered = (list: readonly string[], from: number) => list.map((h, i) => `${from + i + 1}. ${asUntrusted(h, 160)}`);
       lines.push('Headlines:', ...numbered(country, 0));
       if (input.world?.length) lines.push('World headlines:', ...numbered(input.world.slice(0, MAX_HINT_HEADLINES), country.length));
       // The system rule alone put the places last, side by side, and copied its example; a line near the end holds them.
       lines.push(line('Place hints, wherever the headlines are from, for', input.country, 80) + `: hint 3 a neighbourhood of one of its big cities, hint 6 a city, hint 9 a region or state, each followed by the word for news written in ${languageName}.`);
       // English headlines pulled their hints into English for a Hindi reader; the last line holds the language.
       lines.push(`Write every hint in ${languageName}, even for a story best known by an English name.`);
+      break;
+    }
+    case 'follow-today': {
+      const country = input.headlines.slice(0, MAX_TODAY_HEADLINES);
+      lines.push(`Today: ${input.today}`, line('Headlines from', input.country, 80) + ':', ...numbered(country, 0));
+      if (input.world?.length) lines.push('World headlines:', ...numbered(input.world.slice(0, MAX_HINT_HEADLINES), country.length));
+      if (languageName !== 'English') lines.push(`Write every text in ${languageName}, even for a story best known by an English name.`);
       break;
     }
     case 'follow-complete':

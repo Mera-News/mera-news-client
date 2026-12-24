@@ -14,6 +14,7 @@ import type { Fact } from '@/lib/mera-protocol-toolkit/types';
 import { useSchedulerStore } from '@/lib/scheduler/scheduler-store';
 import { useForYouStore } from '@/lib/stores/for-you-store';
 
+import { MAX_HINT_HEADLINES, MAX_TODAY_HEADLINES } from '../onboarding-ai/prompts';
 import { useHeadlineGroup } from './news-fetch';
 import { buildOnboardingNewsGroups, titleOf, type NewsGroupInput, type OnboardingNewsGroup } from './news-groups';
 import { isCountryRow, isCountryStepFact } from './progress';
@@ -98,8 +99,8 @@ export function useOnboardingNews(): {
     const answers = useAnswers();
     const suggestions = useForYouStore((s) => s.suggestions);
     // shortcut: the preview list and hot topics fetch the same first page twice; share it if onboarding load time matters
-    const world = useHeadlineGroup(null);
-    const country = useHeadlineGroup(answers.country?.code ?? null, answers.country !== null);
+    const world = useHeadlineGroup(null, true, MAX_HINT_HEADLINES);
+    const country = useHeadlineGroup(answers.country?.code ?? null, answers.country !== null, MAX_TODAY_HEADLINES);
     const [clock, setClock] = useState(() => Date.now());
     const syncedFrom = useSyncedFrom();
     // An answer saved since the last tick must not read as being in the future.

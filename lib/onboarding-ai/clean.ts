@@ -42,3 +42,15 @@ export function namesKept(typed: string, statement: string): boolean {
   const names = statement.split(/[^\p{L}\p{M}]+/u).slice(1).filter((w) => /^\p{Lu}/u.test(w)).map(bare);
   return names.every((n) => words.some((w) => w[0] === n[0] && Math.abs(w.length - n.length) <= 2 && [...w].every((c) => n.includes(c))));
 }
+
+/** App languages written in a script other than Latin. */
+const NON_LATIN = new Set(['ar', 'zh', 'hi', 'ja', 'ko', 'ru', 'th', 'uk']);
+export const isNonLatin = (language: string): boolean => NON_LATIN.has(language.split('-')[0]);
+export const allLatin = (s: string): boolean => [...s].every((ch) => !/\p{L}/u.test(ch) || /\p{Script=Latin}/u.test(ch));
+
+/** The objects a reply holds under `key`, and one text field of them. */
+export const records = (value: unknown, key: string): Record<string, unknown>[] => {
+  const list = (value as Record<string, unknown> | null)?.[key];
+  return Array.isArray(list) ? list.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object') : [];
+};
+export const text = (v: unknown): string => (typeof v === 'string' ? cleanModelText(v) : '');

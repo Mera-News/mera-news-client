@@ -7,14 +7,14 @@ import { pageGroup, titleOf, type OnboardingNewsGroup } from './news-groups';
 export const HOT_HEADLINES = 12;
 
 /** The headlines sent, each with the number of publications on its story (0 when the server gave none). */
-export function hotHeadlines(groups: readonly OnboardingNewsGroup[], kind: 'world' | 'country'): { title: string; publisherCount: number }[] {
+export function hotHeadlines(groups: readonly OnboardingNewsGroup[], kind: 'world' | 'country', max = HOT_HEADLINES): { title: string; publisherCount: number }[] {
     const cards = pageGroup(groups, kind)?.cards ?? [];
     return cards
         .flatMap((c) => {
             const title = c.kind === 'headline' ? titleOf(c.article) : null;
             return c.kind === 'headline' && title ? [{ title, publisherCount: c.publisherCount ?? 0 }] : [];
         })
-        .slice(0, HOT_HEADLINES);
+        .slice(0, max);
 }
 
 export function hotTopicHeadlines(groups: readonly OnboardingNewsGroup[], kind: 'world' | 'country'): string[] {
