@@ -170,15 +170,21 @@ async function loadFactIdsBySuggestion(
   return map;
 }
 
+/** The facts and which of them are still waiting, as of one look. */
+async function readFactDays() {
+  const facts = await getFacts();
+  return { facts, waiting: new Set(facts.filter((f) => isFactWaiting(f)).map((f) => f.id)) };
+}
+type FactDays = Awaited<ReturnType<typeof readFactDays>>;
+
 /**
  * The rows minus those not read yet, or still owed a note, that only a fact ahead of its start day
  * asks for: no scorer, note writer, count or list sees them until the fact starts. A row a live
  * fact or a headline also brought is kept.
  */
-async function withoutWaiting(rows: ArticleSuggestionModel[]): Promise<ArticleSuggestionModel[]> {
+async function withoutWaiting(rows: ArticleSuggestionModel[], days?: FactDays): Promise<ArticleSuggestionModel[]> {
   if (rows.length === 0) return rows;
-  const facts = await getFacts();
-  const waiting = new Set(facts.filter((f) => isFactWaiting(f)).map((f) => f.id));
+  const { facts, waiting } = days ?? (await readFactDays());
   if (waiting.size === 0) return rows;
   const live = new Set(facts.filter((f) => !waiting.has(f.id)).map((f) => f.id));
   const unfinished: string[] = [ArticleSuggestionStatus.Unscored, ArticleSuggestionStatus.ReasonPending];
@@ -215,7 +221,9 @@ export async function getUnscoredSuggestionsWithFacts(
   const all = await articleSuggestionsCol
     .query(Q.where('status', ArticleSuggestionStatus.Unscored), Q.sortBy('first_pub_date', Q.desc))
     .fetch();
-  const rows = (await withoutWaiting(all)).slice(0, limit);
+  // One look for both steps: a fact set to wait after its row passed must stay on that row.
+  const days = await readFactDays();
+  const rows = (await withoutWaiting(all, days)).slice(0, limit);
   if (rows.length === 0) return [];
 
   const ids = rows.map((r) => r.id);
@@ -232,7 +240,7 @@ export async function getUnscoredSuggestionsWithFacts(
   const factsBySuggestionId = new Map<string, ScoringCandidate['relatedFacts']>();
   for (const link of links) {
     const fact = factById.get(link.factId);
-    if (!fact || isFactWaiting(fact)) continue;
+    if (!fact || days.waiting.has(fact.id)) continue;
     const bucket = factsBySuggestionId.get(link.articleSuggestionId) ?? [];
     bucket.push(relatedFactOf(fact));
     factsBySuggestionId.set(link.articleSuggestionId, bucket);
@@ -285,7 +293,9 @@ export async function getScoredSuggestionsWithoutReasons(
   const all = await articleSuggestionsCol
     .query(Q.where('status', ArticleSuggestionStatus.ReasonPending))
     .fetch();
-  const rows = (await withoutWaiting(all)).slice(0, limit);
+  // One look for both steps: a fact set to wait after its row passed must stay on that row.
+  const days = await readFactDays();
+  const rows = (await withoutWaiting(all, days)).slice(0, limit);
   if (rows.length === 0) return [];
 
   const ids = rows.map((r) => r.id);
@@ -302,7 +312,7 @@ export async function getScoredSuggestionsWithoutReasons(
   const factsBySuggestionId = new Map<string, ScoringCandidate['relatedFacts']>();
   for (const link of links) {
     const fact = factById.get(link.factId);
-    if (!fact || isFactWaiting(fact)) continue;
+    if (!fact || days.waiting.has(fact.id)) continue;
     const bucket = factsBySuggestionId.get(link.articleSuggestionId) ?? [];
     bucket.push(relatedFactOf(fact));
     factsBySuggestionId.set(link.articleSuggestionId, bucket);

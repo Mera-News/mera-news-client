@@ -2,6 +2,7 @@
 // shows it, and the first sync on its start day fetches. Stories already here stay.
 import database from '@/lib/database';
 import { setFactStartsAt } from '@/lib/database/services/fact-expiry';
+import * as factService from '@/lib/database/services/fact-service';
 import { getFacts } from '@/lib/database/services/fact-service';
 import {
   countUnscoredSuggestions,
@@ -156,5 +157,45 @@ it('the same when a followed story asks for the same words', async () => {
 
   await hydrate((await fetchAndDiff(t)).diff, t);
 
+  expect(await statusOf('r1')).toBe('unscored');
+});
+
+it('a start day set while a read is under way does not take the fact off the story it read', async () => {
+  await seedInterest('Trip to Rio', ['rio weather']);
+  server.use(servePersona({ topics: { 'rio weather': ['r1', 'owed'] } }), ...serveHydrate().handlers);
+  const t = makeCtx();
+  await hydrate((await fetchAndDiff(t)).diff, t);
+  await saveScoringResult('owed', { relevance: 0.7, reason: '', reasonSkipped: false });
+  const rio = await idNamed('Trip to Rio');
+  const real = factService.getFacts;
+  const facts = async (read: () => Promise<{ id: string; relatedFacts: unknown[] }[]>) => {
+    await setFactStartsAt(rio, null);
+    // The reader picks a later day just after the read has looked at the facts.
+    jest.spyOn(factService, 'getFacts').mockImplementationOnce(async () => {
+      const before = await real();
+      await setFactStartsAt(rio, '2999-01-12');
+      return before;
+    });
+    return (await read()).map((c) => [c.id, c.relatedFacts.length]);
+  };
+
+  expect(await facts(() => getUnscoredSuggestionsWithFacts())).toEqual([['r1', 1]]);
+  expect(await facts(() => getScoredSuggestionsWithoutReasons())).toEqual([['owed', 1]]);
+});
+
+it('a start day reached while a sync is downloading leaves what it brings ready to score', async () => {
+  await seedInterest('Trip to Rio', ['rio weather']);
+  server.use(
+    servePersona({ topics: { 'rio weather': ['r1'] } }),
+    ...serveHydrate({ gate: async () => void jest.spyOn(Date, 'now').mockReturnValue(new Date('2999-01-12T08:00:00').getTime()) }).handlers,
+  );
+  const t = makeCtx();
+  const { diff } = await fetchAndDiff(t);
+  // The words go out while another fact still asks for them; Rio's own day arrives during the download.
+  await setFactStartsAt(await idNamed('Trip to Rio'), '2999-01-12');
+
+  const synced = await hydrate(diff, t);
+
+  expect(synced.result.eligibleIds).toEqual(['r1']);
   expect(await statusOf('r1')).toBe('unscored');
 });
