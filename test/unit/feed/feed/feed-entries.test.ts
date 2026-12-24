@@ -400,6 +400,11 @@ describe('freshness × priority (tier 0 only)', () => {
     expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW))).toEqual(['high', 'med']);
   });
 
+  it('a fresh Low never sits above an older High or Medium', () => {
+    const data = [aged('low-2h', 0.5, 2), aged('low-3h', 0.5, 3), aged('med-11h', 0.65, 11), aged('high-6d', 0.85, 144)];
+    expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW))).toEqual(['med-11h', 'high-6d', 'low-2h', 'low-3h']);
+  });
+
   it('an aged EMERGENCY still outranks a fresh medium', () => {
     const data = [aged('med-fresh', 0.6, 1), aged('emergency-old', 1.2, 40)];
     expect(ids(sortFeedEntries(data, noStates, new Set(), [], NOW))).toEqual(['emergency-old', 'med-fresh']);
@@ -462,10 +467,10 @@ describe('pending-note sink (tier 0 only)', () => {
     expect(isAwaitingNote({ status: undefined, reason: '' } as never)).toBe(false);
   });
 
-  it('an unseen High card with no note sorts below unseen Low and above the seen tier', () => {
+  it('an unseen High card with no note sorts below noted Medium, above unseen Low and the seen tier', () => {
     const data = [pending('p-high', 0.9), item('low', 0.45), item('med', 0.7), item('seen', 0.9)];
     const out = sortFeedEntries(data, { seen: skipped() }, new Set());
-    expect(ids(out)).toEqual(['med', 'low', 'p-high', 'seen']);
+    expect(ids(out)).toEqual(['med', 'p-high', 'low', 'seen']);
   });
 
   it('once its note lands the same card sorts into its own band', () => {
@@ -476,6 +481,8 @@ describe('pending-note sink (tier 0 only)', () => {
   it('pending cards keep relevance order among themselves', () => {
     const data = [pending('p-low', 0.45), pending('p-high', 0.9), item('med', 0.7)];
     expect(ids(sortFeedEntries(data, noStates, new Set()))).toEqual(['med', 'p-high', 'p-low']);
+    const withLow = [...data, item('low', 0.45)];
+    expect(ids(sortFeedEntries(withLow, noStates, new Set()))).toEqual(['med', 'p-high', 'low', 'p-low']);
   });
 
   it('a pinned pending card keeps its pinned position', () => {
@@ -495,14 +502,14 @@ describe('pending-note sink (tier 0 only)', () => {
     // The store fronts a story with a member that has its note, while the card
     // keeps showing its first (still pending) article.
     const story = withNote(item('story', 0.9));
-    const data = [story, item('low', 0.45)];
+    const data = [story, item('med', 0.7)];
     const displayedPending = (it: FeedListItem) => it.id === 'story';
     expect(ids(sortFeedEntries(data, noStates, new Set(), [], Date.now(), displayedPending))).toEqual([
-      'low',
+      'med',
       'story',
     ]);
     // Default predicate reads the representative, which has its note.
-    expect(ids(sortFeedEntries(data, noStates, new Set()))).toEqual(['story', 'low']);
+    expect(ids(sortFeedEntries(data, noStates, new Set()))).toEqual(['story', 'med']);
   });
 });
 
@@ -522,21 +529,22 @@ describe('publication tags in the sort', () => {
     ]),
   };
 
-  it('Subscribed lifts, Fewer sinks, Mute removes', () => {
+  it('Subscribed lifts, Fewer sinks, Mute removes; a Low chip stays below High and Medium', () => {
     const data = [
       tagged('plain-high', 0.85, 'Plain'),
       tagged('paid-low', 0.45, 'Paid'),
       tagged('less-high', 0.85, 'Less'),
       tagged('muted-high', 0.9, 'Muted'),
       tagged('plain-mid', 0.65, 'Plain'),
+      tagged('plain-low', 0.5, 'Plain'),
     ];
     const untagged = sortFeedEntries(data, noStates, new Set(), [], 0, () => false);
     // Undated rows do not decay, so unseen order is the relevance itself.
-    expect(ids(untagged)).toEqual(['muted-high', 'plain-high', 'less-high', 'plain-mid', 'paid-low']);
+    expect(ids(untagged)).toEqual(['muted-high', 'plain-high', 'less-high', 'plain-mid', 'plain-low', 'paid-low']);
 
     const out = sortFeedEntries(data, noStates, new Set(), [], 0, () => false, ctx);
-    // paid-low 0.45 x2 = 0.9, less-high 0.85 x0.5 = 0.425, muted gone.
-    expect(ids(out)).toEqual(['paid-low', 'plain-high', 'plain-mid', 'less-high']);
+    // paid-low 0.45 x2 = 0.9 leads the Lows only, less-high 0.85 x0.5 = 0.425, muted gone.
+    expect(ids(out)).toEqual(['plain-high', 'plain-mid', 'less-high', 'paid-low', 'plain-low']);
   });
 
   it('a preferred country lifts its publications in the sort', () => {

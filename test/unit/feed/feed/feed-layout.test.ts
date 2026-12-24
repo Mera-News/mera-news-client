@@ -66,9 +66,9 @@ function layout(o: Partial<FeedLayoutInput> & { data: FeedListItem[] }) {
 }
 
 describe('layoutFeed: priority × freshness', () => {
-  it('a fresh Medium and a fresh Low sort above a 14h High, and that above a 30h High', () => {
+  it('a fresh Medium sorts above a 14h High and a 30h High, and a fresh Low below them all', () => {
     const out = layout({ data: [high('h30', { ageH: 30 }), high('h14', { ageH: 14 }), low('l1'), med('m1')] });
-    expect(ids(out.rows)).toEqual(['m1', 'l1', 'h14', 'h30']);
+    expect(ids(out.rows)).toEqual(['m1', 'h14', 'h30', 'l1']);
   });
 
   it('an Emergency leads at any age', () => {
@@ -76,12 +76,12 @@ describe('layoutFeed: priority × freshness', () => {
     expect(ids(out.rows)[0]).toBe('e');
   });
 
-  it('an unseen High kept for days sorts last among the unseen, above the seen ones', () => {
+  it('an unseen High kept for days sorts above an unseen Low and the seen ones', () => {
     const out = layout({
       data: [high('old', { ageH: 96 }), low('l1', { ageH: 20 }), high('seen', { ageH: 2 })],
       cardStates: { seen: dwelt() },
     });
-    expect(ids(out.rows)).toEqual(['l1', 'old', 'seen']);
+    expect(ids(out.rows)).toEqual(['old', 'l1', 'seen']);
   });
 
   it('equal scores keep the incoming (store) order', () => {
@@ -95,12 +95,12 @@ describe('layoutFeed: priority × freshness', () => {
     expect(ids(layout({ data: [high('h', { ageH: 24 }), undated] }).rows)).toEqual(['u', 'h']);
   });
 
-  it('a card waiting for its note sinks below every unseen card with one, above the seen', () => {
+  it('a High waiting for its note sinks below noted Medium, above unseen Low and the seen', () => {
     const out = layout({
-      data: [pending('p', 0.9, 0), low('l1', { ageH: 30 }), med('seen')],
+      data: [pending('p', 0.9, 0), low('l1'), med('m1', { ageH: 30 }), med('seen')],
       cardStates: { seen: dwelt() },
     });
-    expect(ids(out.rows)).toEqual(['l1', 'p', 'seen']);
+    expect(ids(out.rows)).toEqual(['m1', 'p', 'l1', 'seen']);
   });
 });
 
@@ -141,7 +141,7 @@ describe('layoutFeed: dwell and open', () => {
       openedArticleIds: new Set(['museum']),
     });
     expect(ids(out.rows)).toEqual([
-      'appeal', 'strikeOff', 'heat', 'rentVote', 'centralBank', 'layoffs', 'poll',
+      'appeal', 'strikeOff', 'rentVote', 'centralBank', 'layoffs', 'poll', 'heat',
       'storm', 'taxDeadline', 'railTalks', 'bikeLanes',
       'museum',
     ]);

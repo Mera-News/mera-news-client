@@ -24,8 +24,9 @@
 // article would be pre-sunk merely because the user read a DIFFERENT article in
 // the same story up to 30 days ago.
 //
-// Within tier 0 a story sorts by priority × freshness, and a story whose card
-// is still waiting for its note sinks below the rest; see the freshness and
+// Within tier 0 Low stories come after High and Medium, each group sorts by
+// priority × freshness, and a story whose card is still waiting for its note
+// sinks to the end of its group; see the freshness and
 // pending-note blocks below, the two places this module knowingly departs from
 // the shared banding rule.
 //
@@ -46,6 +47,7 @@ import {
   type SeenTier,
 } from '@/lib/feed-ordering/priority-order';
 import { notePendingMode } from './note-pending-mode';
+import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
 import { ArticleSuggestionStatus } from '@/lib/database/article-suggestion-status';
 import { isMutedPublication, rankedRelevance, type RankingContext } from '@/lib/feed-ordering/publication-tags';
 import { isReadableArticle } from '@/lib/supported-languages';
@@ -214,11 +216,11 @@ export function seenTierOfEntry(
 // Inside the UNSEEN tier a row sorts by its priority times its freshness:
 // `rankedRelevance × 2^(−ageHours / FEED_FRESHNESS_HALF_LIFE_HOURS)`. A fresh
 // Medium outranks a day-old High, and a story kept past 48h (an unread High,
-// up to IMPORTANT_KEEP_MS) sinks to the bottom of the unseen stories instead
-// of leading them. An Emergency leads at any age. Seen and opened rows keep
+// up to IMPORTANT_KEEP_MS) sinks to the bottom of the unseen High and Medium
+// stories instead of leading them. Every Low sorts after every High and Medium. An Emergency leads at any age. Seen and opened rows keep
 // the band-then-incoming order: they are the reader's own history.
 //
-// The band no longer decides unseen order, so a "High" chip can render below
+// Above Low the band no longer decides unseen order, so a "High" chip can render below
 // a "Medium" one; every card prints its age (`formatTimeAgo`, off the same
 // `firstPubDate` used here), so "High · 1d ago" under "Med · 2h ago" reads as
 // intended. This lives in the Feed's projection only: the Dashboard's
@@ -260,16 +262,17 @@ export function freshnessScore(item: FeedListItem, nowMs: number, ctx: RankingCo
 // ── Pending-note sink (Feed only) ──────────────────────────────────────────
 //
 // The Feed shows scored rows whose note is still being written. An UNSEEN card
-// with no note sorts below every unseen card that has one (owner): it lands
-// after them but above the seen tiers, and pending cards keep freshness order
-// among themselves. Once the note lands the list re-sorts and the card rises,
+// with no note sorts below the noted cards of its own group (High and Medium,
+// or Low), so it stays above the seen tiers and never drops a High under a Low. Once the note lands the list re-sorts and the card rises,
 // below the pinned prefix like any other move. Tier 0 only.
 
-/** Unseen sort groups: an Emergency first, then every other row with a note,
- *  then the rows still waiting for one. */
+/** Unseen sort groups: an Emergency first, then High and Medium (noted, then
+ *  waiting), then Low (noted, then waiting). */
 const EMERGENCY_GROUP = 0;
 const SCORED_GROUP = 1;
-const PENDING_GROUP = 5;
+const PENDING_GROUP = 2;
+const LOW_GROUP = 3;
+const PENDING_LOW_GROUP = 4;
 
 /**
  * True when a row's note is pending (`reason_pending` with no note), whether
@@ -294,9 +297,13 @@ function feedPriorityFacts(
   const band = baseBand(item, ctx);
   const facts = { relevance: item.suggestion.relevance ?? 0, viewed: tier > 0, tier };
   if (tier !== 0) return { ...facts, band };
-  if (awaitingNote(item)) return { ...facts, band: PENDING_GROUP, score: freshnessScore(item, nowMs, ctx) };
+  // Low by the card's chip, so publication tags never lift a Low over a Medium.
+  const low = relevanceBandRank(facts.relevance) > relevanceBandRank(DEFAULT_HARNESS_CONFIG.articlePipeline.mediumPriorityCutoff);
+  const score = freshnessScore(item, nowMs, ctx);
+  if (awaitingNote(item)) return { ...facts, band: low ? PENDING_LOW_GROUP : PENDING_GROUP, score };
+  if (low) return { ...facts, band: LOW_GROUP, score };
   if (band === 0) return { ...facts, band: EMERGENCY_GROUP };
-  return { ...facts, band: SCORED_GROUP, score: freshnessScore(item, nowMs, ctx) };
+  return { ...facts, band: SCORED_GROUP, score };
 }
 
 /** Whether the row's own representative is awaiting its note. The screen
