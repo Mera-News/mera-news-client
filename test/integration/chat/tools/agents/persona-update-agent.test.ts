@@ -534,6 +534,15 @@ describe('executeTool', () => {
     expect(await filterPatterns()).toEqual(['celebrity gossip']);
   });
 
+  it('a typed yes that applied nothing leaves the card waiting, not applied', async () => {
+    setProposal(pending({ id: 'p1', actions: [{ type: 'retire_topic', topicText: 'no such topic' }] }));
+
+    const result = await make('CONFIG').executeTool('applyProposal', {});
+
+    expect(result.result).toMatchObject({ applied: 0 });
+    expect(result.sideEffects?.proposalResolved).toBeUndefined();
+  });
+
   it('applyProposal errors when nothing is pending', async () => {
     setProposal(null);
     const result = await make('CONFIG').executeTool('applyProposal', {});

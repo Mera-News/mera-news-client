@@ -3160,13 +3160,15 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     reply = proposedSomething ? '' : processFallback;
     replyProcessUnfixed = true;
   } else if (
-    ['leg-cap', 'no-proposal', 'unknown-tool', 'malformed-choice'].includes(terminalReason)
+    (['leg-cap', 'no-proposal', 'unknown-tool', 'malformed-choice', 'awaiting-user'].includes(terminalReason)
+      || heldTrip !== null || tripToAskHow !== null)
     && !appliedCleanly && skillLoaded !== 'conversation/about-mera'
     && (claimsSaveHappened(cleanProse(reply)) || claimsFactChange(cleanProse(reply)))
   ) {
     // These exits skip the reply gate, and the thread renders their own
     // sentence: "I'll update your residence" on a turn that offered nothing
-    // is dropped, and the closing leg below may still answer.
+    // is dropped, and the closing leg below may still answer. An open question
+    // (a held trip's too) has stored nothing yet either.
     reply = '';
     replyClaimUnfixed = true;
   }

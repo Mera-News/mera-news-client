@@ -436,7 +436,8 @@ export class PersonaUpdateAgent implements IAgent {
           },
           // Only resolve when nothing is still waiting on a tap — otherwise the
           // card would vanish before the user could confirm it.
-          ...(uiOnly.length === 0
+          // With nothing applied it stays too: "applied" would be false.
+          ...(uiOnly.length === 0 && applied > 0
             ? { sideEffects: { proposalResolved: 'applied' as const } }
             : {}),
         };

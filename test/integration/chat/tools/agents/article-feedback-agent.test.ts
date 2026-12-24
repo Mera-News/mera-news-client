@@ -505,6 +505,15 @@ describe('executeTool: applyProposal / cancelProposal', () => {
     expect(await factStatements()).toEqual(['Likes AI']);
   });
 
+  it('a typed yes that applied nothing leaves the card waiting, not applied', async () => {
+    setProposal(pending({ id: 'p1', actions: [{ type: 'retire_topic', topicText: 'no such topic' }] }));
+
+    const result = await makeAgent().executeTool('applyProposal', {});
+
+    expect(result.result).toMatchObject({ applied: 0 });
+    expect(result.sideEffects?.proposalResolved).toBeUndefined();
+  });
+
   describe('a feed-verdict handoff', () => {
     // A verdict with no tree path is born processed, so the row is seeded WITH one: it starts
     // unprocessed and the stamp has something to do.
