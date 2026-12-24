@@ -92,6 +92,11 @@ it.each([
   expect(rows).not.toContain(row.search);
 });
 
+it('keeps a product story the model says is over in days', async () => {
+  serve({ today: { national: [], small: [pick(3, 'Meta glasses ban', { kind: 'product', news: 'days' })] } });
+  expect((await ask())?.[1]).toBe('Meta glasses ban');
+});
+
 it("keeps two stories that share only the reader's own country", async () => {
   serve({ today: { national: [pick(1, 'India online harms draft'), pick(2, 'India railway plan')], small: [] } });
   expect(await ask('en', 'India')).toEqual(expect.arrayContaining(['India online harms draft', 'India railway plan']));

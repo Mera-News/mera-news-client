@@ -137,7 +137,8 @@ function todayStories(value: unknown, headlines: number, language: string): Toda
       const n = Number(r.headline);
       if (!Number.isInteger(n) || n < 1 || n > headlines || seen.has(n)) return false;
       seen.add(n);
-      return String(r.news) !== 'days' && !DROPPED_KINDS.has(String(r.kind));
+      // The model calls a ban on a product a one-day story more often than not, and it goes on for months.
+      return (String(r.news) !== 'days' || r.kind === 'product') && !DROPPED_KINDS.has(String(r.kind));
     }), language);
   return { national: open('national'), small: open('small') };
 }
