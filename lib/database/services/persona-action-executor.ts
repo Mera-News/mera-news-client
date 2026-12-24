@@ -73,6 +73,8 @@ export interface ApplyActionResult {
   applied: boolean;
   changeLogId?: string;
   summary: string;
+  /** Not applied because there was nothing to write, not because it failed. */
+  unchanged?: true;
 }
 
 /** Short 2-dp weight label for summaries (English only). */
@@ -177,6 +179,7 @@ async function dispatch(
             : r.retired
               ? 'Topic is retired; weight unchanged'
               : 'Nudge budget exhausted; topic weight unchanged',
+          ...(r.applied || r.retired ? {} : { unchanged: true as const }),
         };
       }
       if (typeof action.weight === 'number') {
@@ -357,7 +360,7 @@ async function dispatch(
       // the getAll + find other services use.
       const all = await suppressionService.getAll();
       const existing = all.find((s) => s.id === suppressionId);
-      if (!existing) return { applied: false, summary: 'suppression not found' };
+      if (!existing) return { applied: false, summary: 'suppression not found', unchanged: true };
       const wasHard = existing.strength >= suppressionService.HARD_SUPPRESSION_STRENGTH;
       const kind = suppressionService.kindOf(existing);
       const pattern = existing.pattern;

@@ -13,7 +13,7 @@ import { handleSearchNews } from '../../chat-tools/news-search-handler';
 import { handleWebSearch } from '../../chat-tools/web-search-handler';
 import { getFacts } from '../../database/services/fact-service';
 import { getActive as getActiveSuppressions } from '../../database/services/suppression-service';
-import { executeProposalActions } from '../../chat-tools/proposal-handlers';
+import { executeProposalActions, proposalOutcome } from '../../chat-tools/proposal-handlers';
 import { useFloatingChatStore } from '../../stores/floating-chat-store';
 import logger from '../../logger';
 import { buildPersonaUpdateStaticPrompt, buildPersonaUpdateContext, buildToolDefinitions } from '@/lib/news-harness/prompts/prompts';
@@ -424,8 +424,9 @@ export class PersonaUpdateAgent implements IAgent {
         if (applicable.length === 0) return { result: userTapOnlyRefusal() };
 
         // Same executor as the article surface — one seam, one audit trail.
-        const { applied, errors, summaries, changeLogIds } =
-          await executeProposalActions(applicable);
+        const done = await executeProposalActions(applicable);
+        const { applied, errors, summaries, changeLogIds } = done;
+        const outcome = proposalOutcome(done);
         return {
           result: {
             applied,
@@ -436,9 +437,9 @@ export class PersonaUpdateAgent implements IAgent {
           },
           // Only resolve when nothing is still waiting on a tap — otherwise the
           // card would vanish before the user could confirm it.
-          // With nothing applied it stays too: "applied" would be false.
-          ...(uiOnly.length === 0 && applied > 0
-            ? { sideEffects: { proposalResolved: 'applied' as const } }
+          // It stays after a failure too, for another try.
+          ...(uiOnly.length === 0 && outcome !== 'failed' && outcome !== 'blocked'
+            ? { sideEffects: { proposalResolved: outcome } }
             : {}),
         };
       }

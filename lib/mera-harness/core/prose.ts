@@ -296,6 +296,53 @@ export function claimsFactChange(text: string): boolean {
 }
 
 /**
+ * The detectors above only trigger a rewrite, so they read a whole reply and may
+ * be generous. This one DELETES text, so it is strict: it takes out only a clause
+ * where Mera says this turn's change is stored, or will be, and leaves
+ * everything else ("From what I have saved, you live in...", "The visa rules
+ * have been changed"). Losing an answer is worse than a stray claim.
+ */
+const OPENER = String.raw`^(?:(?:yes|ok(?:ay)?|done|great|got it|perfect|nice|sure|alright|all set|understood)\b[\s,.!:;]*)*`;
+const I_HAVE = String.raw`i(?:['\u2019]ve| have)\s+(?:(?:just|now|also)\s+)*`;
+const OWN = String.raw`(?:your|it|this|that|these|them|both|the (?:trip|fact|facts|change|update))\b`;
+const TURN_CLAIM = new RegExp(
+  `${OPENER}(?:` +
+    // "I've saved ...", but not "I have saved facts about ..." (what is on file).
+    `${I_HAVE}(?:saved|stored|recorded|noted)\\b(?!\\s+(?:facts|in your))` +
+    `|${I_HAVE}(?:added|captured|logged|updated|changed|removed|deleted)\\s+(?:${OWN}|["\u201c])` +
+    // "I'll update your profile", but not "I'll add that Amsterdam is busy".
+    `|i(?:['\u2019]ll| will)\\s+(?:update|add|save|note|record|remove|delete|change)\\s+(?!that\\s+(?!down\\b|to\\b))${OWN}` +
+    // "Noted.", "Saved: ...", "Added to your profile."
+    `|(?:${SAVE_VERB})\\b(?=\\s*(?:[.,:;!]|$)|\\s+(?:to your|${OWN}))` +
+    // "Your trip is saved.", "It has been added to your profile."
+    `|${OWN}[^.,;]{0,40}?(?:['\u2019]s|\\s(?:is|are|has been|have been))\\s+(?:now\\s+)?(?:${SAVE_VERB})(?=\\s*(?:[.!]|$))` +
+    `|[^.,;]{1,60}\\s(?:has|have) been\\s+(?:${SAVE_VERB}|${FACT_CHANGE_VERB})\\s+(?:from|to|in|on)\\s+your (?:profile|persona)\\b` +
+    // "Amsterdam, noted."
+    `|[^.,;]{1,40},\\s*(?:${SAVE_VERB})\\s*[.!]?$` +
+  ')',
+  'i',
+);
+/** Said of the past, or of a tap still to come: true. */
+const TURN_CLAIM_SAFE = /\b(?:already|earlier|previously|last time|tap|once you|when you|if you|after you|card)\b/i;
+/** Ends of sentences and lines. "St. Petersburg" and "U.S. trip" are not ends. */
+const SENTENCE_BREAK = /(?<=[.!?])(?<!\b(?:St|Mt|Ft|Dr|Mrs?|Ms|[A-Z])\.)(?=\s+[^\sa-z])|(?<=\n)/;
+/** Where an answer starts in the same sentence: "Noted, you need ...", "..., and you need ...". */
+const ANSWER_AFTER = /(?:^\w+[,:;]|;|,\s+(?:and|but|so))\s+(?=(?:you|the|there|for|if)\b)/i;
+
+/** The reply without the words that call this turn's change stored. Pass CLEANED text. */
+export function withoutTurnClaims(text: string): string {
+  const claims = (s: string): boolean => TURN_CLAIM.test(s) && !TURN_CLAIM_SAFE.test(s);
+  return (text ?? '').split(SENTENCE_BREAK).map((piece) => {
+    const s = piece.trim();
+    if (!claims(s)) return piece;
+    const at = ANSWER_AFTER.exec(s);
+    const rest = at ? s.slice(at.index + at[0].length) : '';
+    if (!rest || claims(rest)) return '';
+    return piece.replace(s, () => rest[0].toUpperCase() + rest.slice(1));
+  }).join('').trim();
+}
+
+/**
  * Scaffolding that belongs to the loop and must never appear in a bubble.
  *
  * The state block, the tool names, the skill ids, a thinking marker, and third

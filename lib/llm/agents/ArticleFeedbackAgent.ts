@@ -18,7 +18,7 @@ import { getSuggestionFeedbackContext } from '../../database/services/article-su
 import { getRecentSystemMistakes, markFeedbackProcessedFor } from '../../database/services/article-feedback-service';
 import { getActive as getActiveSuppressions } from '../../database/services/suppression-service';
 import { ArticleService } from '../../article-service';
-import { executeProposalActions } from '../../chat-tools/proposal-handlers';
+import { executeProposalActions, proposalOutcome } from '../../chat-tools/proposal-handlers';
 import { ArticleSuggestionStatus } from '../../database/article-suggestion-status';
 import logger from '../../logger';
 import { useAppLanguageStore } from '../../stores/app-language-store';
@@ -493,8 +493,9 @@ export class ArticleFeedbackAgent implements IAgent {
         const applicable = proposal.actions.filter((a) => a.type !== 'run_calibration');
         if (applicable.length === 0) return { result: userTapOnlyRefusal() };
 
-        const { applied, errors, summaries, changeLogIds } =
-          await executeProposalActions(applicable);
+        const done = await executeProposalActions(applicable);
+        const { applied, errors, summaries, changeLogIds } = done;
+        const outcome = proposalOutcome(done);
         // A Feed-verdict handoff whose proposals just APPLIED has folded that
         // verdict into the persona — stamp its feedback row processed so the
         // deferred daily plan won't double-count it. Best-effort; gated on
@@ -519,9 +520,9 @@ export class ArticleFeedbackAgent implements IAgent {
           },
           // Only resolve when nothing is still waiting on a tap — otherwise the
           // card would vanish before the user could confirm the rest.
-          // With nothing applied it stays too: "applied" would be false.
-          ...(uiOnly.length === 0 && applied > 0
-            ? { sideEffects: { proposalResolved: 'applied' as const } }
+          // It stays after a failure too, for another try.
+          ...(uiOnly.length === 0 && outcome !== 'failed' && outcome !== 'blocked'
+            ? { sideEffects: { proposalResolved: outcome } }
             : {}),
         };
       }

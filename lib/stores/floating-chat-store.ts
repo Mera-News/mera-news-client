@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { blockMeraAi, meraAiAllowed } from '../subscription/ai-access-gate';
 import type { StagedProposal } from '../llm/types';
 import type { QuickFactCheckAnswer } from '../chat-tools/quick-fact-check-handler';
-import type { ArticleSnapshot, FeedbackAnswersHandoff, TrackFeedbackSubject } from '../news-harness/core/types';
+import type { ArticleSnapshot, FeedbackAnswersHandoff, ProposalStatus, TrackFeedbackSubject } from '../news-harness/core/types';
 import {
     MAX_TOPIC_PLAN_NOTES,
     type TopicPlanNote,
@@ -133,7 +133,7 @@ interface FloatingChatState {
     // status of proposals by id so their cards render applied/cancelled.
     pendingInitialMessage: string | null;
     proposal: StagedProposal | null;
-    resolvedProposals: Record<string, 'applied' | 'cancelled'>;
+    resolvedProposals: Record<string, ProposalStatus>;
     // In-chat card settlement (mirrors resolvedProposals — in-memory
     // only, so a settled card re-opens "fresh" on app restart, which is
     // harmless: topic rows are already active and conflicts re-derive from the
@@ -220,7 +220,7 @@ interface FloatingChatState {
     openOptimisationPlan: () => void;
     consumePendingInitialMessage: () => string | null;
     setProposal: (p: StagedProposal | null) => void;
-    resolveProposal: (status: 'applied' | 'cancelled') => void;
+    resolveProposal: (status: ProposalStatus) => void;
     setTopicPlanSettled: (factId: string) => void;
     setTopicPlanDiscarded: (factId: string) => void;
     setUnresolvedTopicPlanCount: (count: number) => void;
@@ -281,7 +281,7 @@ const initialState = {
     factMutationVersion: 0,
     pendingInitialMessage: null as string | null,
     proposal: null as StagedProposal | null,
-    resolvedProposals: {} as Record<string, 'applied' | 'cancelled'>,
+    resolvedProposals: {} as Record<string, ProposalStatus>,
     settledTopicPlans: {} as Record<string, boolean>,
     discardedTopicPlans: {} as Record<string, boolean>,
     resolvedConflicts: {} as Record<string, ConflictResolution>,

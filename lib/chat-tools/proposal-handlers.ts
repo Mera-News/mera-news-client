@@ -40,10 +40,25 @@ export interface ExecuteProposalResult {
   /** Of `applied`, the follows that already existed. */
   alreadyFollowed: number;
   errors: string[];
+  /** Of `errors`, the lines saying only that there was nothing to change. Absent when none. */
+  unchanged?: number;
   /** Human-readable summaries of every APPLIED rails-backed mutation. */
   summaries: string[];
   /** Change-log row ids of applied rails-backed mutations (undo handles). */
   changeLogIds: string[];
+}
+
+/**
+ * What a confirmed card may claim. `unchanged`: it was so already, or the topic
+ * had its day's nudges; `blocked`: nothing ran and the reader was told why.
+ */
+export function proposalOutcome(
+  r: Pick<ExecuteProposalResult, 'applied' | 'errors' | 'unchanged'>,
+): 'applied' | 'partial' | 'unchanged' | 'failed' | 'blocked' {
+  const failed = r.errors.length > (r.unchanged ?? 0);
+  if (r.applied > 0) return failed ? 'partial' : 'applied';
+  if (failed) return 'failed';
+  return r.unchanged ? 'unchanged' : 'blocked';
 }
 
 /**
@@ -115,6 +130,12 @@ export async function executeProposalActions(
   let applied = 0;
   let alreadyFollowed = 0;
   let followedNew = false;
+  let unchanged = 0;
+  /** Nothing to write: the model reads the line, the card does not call it a failure. */
+  const nothingToDo = (line: string): void => {
+    errors.push(line);
+    unchanged++;
+  };
 
   const actions = options.confirmedByUser
     ? allActions
@@ -136,7 +157,7 @@ export async function executeProposalActions(
     } else {
       // The executor never throws — a non-applied result is a skip/no-op we
       // surface as an error line (e.g. "Nudge budget exhausted").
-      errors.push(`${label}: ${r.summary}`);
+      (r.unchanged ? nothingToDo : (line: string) => errors.push(line))(`${label}: ${r.summary}`);
     }
     return r.applied;
   };
@@ -181,7 +202,7 @@ export async function executeProposalActions(
         case 'delete_fact': {
           const fact = factsById.get(action.fact_id);
           if (!fact) {
-            errors.push(`delete_fact: fact ${action.fact_id} not found`);
+            nothingToDo(`delete_fact: fact ${action.fact_id} not found`);
             break;
           }
           await deleteFact(action.fact_id);
@@ -194,11 +215,17 @@ export async function executeProposalActions(
             errors.push(`add_topics: fact ${action.fact_id} not found`);
             break;
           }
+          const active = new Set(
+            (await getByFact(action.fact_id)).filter((t) => t.status === 'active').map((t) => t.normalizedText),
+          );
+          const wanted = action.topics.filter((text) => text.trim() && !active.has(normalizeTopicText(text)));
+          if (wanted.length === 0) {
+            nothingToDo('add_topics: no new topics');
+            break;
+          }
           // createTopics also pairs fact.metadata.topics and dedupes on (normalized text, fact).
           await createTopics(
-            action.topics
-              .filter((text) => text.trim())
-              .map((text) => ({
+            wanted.map((text) => ({
                 factId: action.fact_id,
                 text,
                 weight: DEFAULT_HARNESS_CONFIG.topicGen.llmTopicWeight,
@@ -212,7 +239,7 @@ export async function executeProposalActions(
         case 'remove_topics': {
           const fact = factsById.get(action.fact_id);
           if (!fact) {
-            errors.push(`remove_topics: fact ${action.fact_id} not found`);
+            nothingToDo(`remove_topics: fact ${action.fact_id} not found`);
             break;
           }
           const remove = new Set(action.topics.map(normalizeTopicText));
@@ -221,14 +248,20 @@ export async function executeProposalActions(
             (t) => t.status === 'active' && t.factId === action.fact_id && remove.has(t.normalizedText),
           );
           const before = applied;
+          const failedBefore = errors.length;
           // A text whose retire the rails refused stays listed: its row still fetches.
           for (const row of rows) {
             if (!(await runRails({ action_type: ACTION_NAMES.RETIRE_TOPIC, topicId: row.id }, 'remove_topics'))) {
               remove.delete(row.normalizedText);
             }
           }
+          const listed = fact.metadata?.topics ?? [];
+          const next = listed.filter((t) => !remove.has(normalizeTopicText(t)));
+          if (applied === before && next.length === listed.length) {
+            if (errors.length === failedBefore) nothingToDo('remove_topics: none of these topics are on the fact');
+            break;
+          }
           applied = before + 1; // once per action, however many rows retired
-          const next = (fact.metadata?.topics ?? []).filter((t) => !remove.has(normalizeTopicText(t)));
           await patchMetadata(action.fact_id, { topics: next });
           break;
         }
@@ -349,7 +382,7 @@ export async function executeProposalActions(
           // (stronger than a weight nudge — the topic stops matching entirely).
           const topicId = await resolveActiveTopicId(action.topicText);
           if (!topicId) {
-            errors.push(`retire_topic: no active topic matching "${action.topicText}"`);
+            nothingToDo(`retire_topic: no active topic matching "${action.topicText}"`);
             break;
           }
           await runRails(
@@ -371,7 +404,7 @@ export async function executeProposalActions(
             summaries.push(`News for this fact now comes from ${action.label}`);
             if (r.changeLogId) changeLogIds.push(r.changeLogId);
           } else {
-            errors.push('set_fact_places: nothing changed');
+            nothingToDo('set_fact_places: nothing changed');
           }
           break;
         }
@@ -490,5 +523,5 @@ export async function executeProposalActions(
 
   if (followedNew && options.syncFeed !== false) void syncFollowedStoryNow();
 
-  return { applied, alreadyFollowed, errors, summaries, changeLogIds };
+  return { applied, alreadyFollowed, errors, ...(unchanged > 0 ? { unchanged } : {}), summaries, changeLogIds };
 }

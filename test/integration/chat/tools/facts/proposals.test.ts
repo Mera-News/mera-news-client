@@ -9,7 +9,7 @@ import { getPreferenceKind } from '@/lib/database/services/publication-preferenc
 import { getScoringOverrides } from '@/lib/database/services/calibration-service';
 import { findActiveTrackedId } from '@/lib/database/services/tracked-story-service';
 import * as trackActions from '@/lib/tracking/track-actions';
-import { executeProposalActions } from '@/lib/chat-tools/proposal-handlers';
+import { executeProposalActions, proposalOutcome } from '@/lib/chat-tools/proposal-handlers';
 import { stopAskedFactCheckPollerForTest } from '@/lib/fact-check/fact-check-graphql-client';
 import { useFloatingChatStore } from '@/lib/stores/floating-chat-store';
 import { gatewayCalls, mockGateway, server, testHost } from '@/test/helpers';
@@ -339,6 +339,65 @@ describe('rails-backed actions (real executor, source "user")', () => {
     expect(result.applied).toBeLessThan(6);
     expect(result.errors.length).toBe(6 - result.applied);
     expect(result.errors[0]).toContain('budget exhausted');
+  });
+});
+
+// A card asks three things of the result: was something written, was it so already, did it fail.
+describe('proposalOutcome: what a confirmed card may say', () => {
+  const outcome = async (...actions: Parameters<typeof executeProposalActions>[0]) =>
+    proposalOutcome(await executeProposalActions(actions));
+  const topic = (weight: number, status: 'active' | 'retired' = 'active') =>
+    createTopics([{ text: 'cricket', weight, status }]);
+  const boost = { type: 'set_topic_weight' as const, topicText: 'cricket', delta: 0.3 };
+
+  it('unchanged: the topic is at full weight already', async () => {
+    await topic(1);
+    expect(await outcome(boost)).toBe('unchanged');
+  });
+
+  it("unchanged: the day's nudges for the topic are used up", async () => {
+    await topic(-1);
+    await executeProposalActions(Array.from({ length: 6 }, () => boost));
+    expect(await outcome(boost)).toBe('unchanged');
+  });
+
+  it('unchanged: the topic is retired, the fact or the filter is gone', async () => {
+    await topic(0.5, 'retired');
+    expect(await outcome({ type: 'retire_topic', topicText: 'cricket' })).toBe('unchanged');
+    expect(await outcome({ type: 'delete_fact', fact_id: 'gone' })).toBe('unchanged');
+    expect(await outcome({ type: 'retire_suppression', suppressionId: 'gone', pattern: 'x' } as never)).toBe('unchanged');
+  });
+
+  it('unchanged: topics that are not on the fact, blank ones, or ones already there', async () => {
+    const fact = await factService.addFact('s');
+    const w = { factId: fact.id, weight: 0.5, status: 'active' as const };
+    await createTopics([{ ...w, text: 'Alpha' }]);
+    expect(await outcome({ type: 'remove_topics', fact_id: fact.id, topics: ['zzz'] })).toBe('unchanged');
+    expect(await outcome({ type: 'add_topics', fact_id: fact.id, topics: [' '] })).toBe('unchanged');
+    expect(await outcome({ type: 'add_topics', fact_id: fact.id, topics: ['alpha'] })).toBe('unchanged');
+    expect(await outcome({ type: 'remove_topics', fact_id: fact.id, topics: ['alpha'] })).toBe('applied');
+  });
+
+  it('unchanged: the places are the ones the fact has', async () => {
+    const fact = await factService.addFact('s');
+    const places = { type: 'set_fact_places' as const, fact_id: fact.id, places: ['NL'], label: 'Netherlands' } as never;
+    expect(await outcome(places)).toBe('applied');
+    expect(await outcome(places)).toBe('unchanged');
+  });
+
+  it('failed: nothing written and not so already; partial: only some of it', async () => {
+    expect(await outcome(boost)).toBe('failed');
+    expect(await outcome({ type: 'add_fact', statement: 'Likes chess' }, boost)).toBe('partial');
+  });
+
+  it('applied: written, beside something that was so already', async () => {
+    await topic(1);
+    expect(await outcome({ type: 'add_fact', statement: 'Likes chess' }, boost)).toBe('applied');
+  });
+
+  it('blocked: the on-device notice already explained it', async () => {
+    await setProcessingMode('on-device');
+    expect(proposalOutcome(await executeProposalActions([{ type: 'run_calibration' }], { confirmedByUser: true }))).toBe('blocked');
   });
 });
 

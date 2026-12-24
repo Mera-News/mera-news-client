@@ -94,6 +94,17 @@ it("the model's own words beside the open travel question do not claim a save ei
   expect(assistantTexts().map(([, text]) => text).join(' ')).not.toContain('saved');
 });
 
+it('an answer beside the open travel question stays; only its claim and its own question go', async () => {
+  await addFact('Lives in Amsterdam', undefined, { attribute: HOME_KEY } as never);
+  tripModel("I've saved your trip. The visa rules have been changed this year. Are you flying?");
+  const { engine } = await attachCloud();
+  engine.send("I'm traveling to new york in march 27");
+  await turnDone();
+  engine.send('Two weeks');
+  await turnDone();
+  expect(assistantTexts().at(-1)?.[1]).toBe('The visa rules have been changed this year.');
+});
+
 describe('a save call that stored nothing draws no Saved card', () => {
   const input = { extracted_user_information: [{ statement: TRIP }] };
   it.each([

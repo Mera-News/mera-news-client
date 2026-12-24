@@ -418,6 +418,9 @@ export interface StagedProposal {
   chooseOne?: boolean;
 }
 
+/** How a card ended. `unchanged`: nothing needed writing; `partial`: some of its changes failed. */
+export type ProposalStatus = 'applied' | 'cancelled' | 'unchanged' | 'partial';
+
 /** Result of an agent tool execution — a plain result map plus optional
  *  side effects the chat hook interprets (block, stage a proposal, resolve one). */
 export interface ToolExecutionResult {
@@ -427,8 +430,8 @@ export interface ToolExecutionResult {
     blocked?: { reason: string };
     /** If set, a proposal was staged and should render as a confirm card. */
     proposal?: StagedProposal;
-    /** If set, the pending proposal was applied or cancelled. */
-    proposalResolved?: 'applied' | 'cancelled';
+    /** If set, how the pending proposal ended. */
+    proposalResolved?: ProposalStatus;
   };
 }
 

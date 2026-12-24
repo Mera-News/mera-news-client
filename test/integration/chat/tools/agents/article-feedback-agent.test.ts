@@ -505,13 +505,16 @@ describe('executeTool: applyProposal / cancelProposal', () => {
     expect(await factStatements()).toEqual(['Likes AI']);
   });
 
-  it('a typed yes that applied nothing leaves the card waiting, not applied', async () => {
-    setProposal(pending({ id: 'p1', actions: [{ type: 'retire_topic', topicText: 'no such topic' }] }));
+  it.each([
+    ['failed leaves the card waiting', { type: 'set_topic_weight' as const, topicText: 'no such topic', delta: 0.1 }, undefined],
+    ['had nothing to change settles it as unchanged', { type: 'retire_topic' as const, topicText: 'no such topic' }, 'unchanged'],
+  ])('a typed yes that %s, never as applied', async (_name, action, status) => {
+    setProposal(pending({ id: 'p1', actions: [action] }));
 
     const result = await makeAgent().executeTool('applyProposal', {});
 
-    expect(result.result).toMatchObject({ applied: 0 });
-    expect(result.sideEffects?.proposalResolved).toBeUndefined();
+    expect(result.result.applied).toBe(0);
+    expect(result.sideEffects?.proposalResolved).toBe(status);
   });
 
   describe('a feed-verdict handoff', () => {

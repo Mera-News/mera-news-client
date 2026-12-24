@@ -216,6 +216,7 @@ describe('set_topic_weight', () => {
       applied: false,
       changeLogId: undefined,
       summary: 'Nudge budget exhausted; topic weight unchanged',
+      unchanged: true,
     });
     expect((await rowById('topics', topics[0].id)).weight).toBeCloseTo(0.2);
     expect(await logsOf('set_topic_weight')).toHaveLength(1);
@@ -585,7 +586,7 @@ describe('retire_suppression', () => {
 
     const res = await applyPersonaAction({ action_type: A.RETIRE_SUPPRESSION, suppressionId: 'ghost' }, 'user');
 
-    expect(res).toEqual({ applied: false, summary: 'suppression not found' });
+    expect(res).toEqual({ applied: false, summary: 'suppression not found', unchanged: true });
     expect((await supRows())[0]).toMatchObject({ id: s.id, status: 'active' });
     expect(await logRows()).toEqual([]);
   });

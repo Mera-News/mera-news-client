@@ -25,6 +25,7 @@ import {
   namesNoStory,
   narratesProcess,
   trailingQuestion,
+  withoutTurnClaims,
 } from './prose';
 import { interestSubject, isInterestKey, isLocationKey, isNegativeInterest, isNotInterested, isRelationalStatement, isSeeLessOffer, mayReplace, mayReplaceKey, sameAttributeKey } from './fact-subject';
 import {
@@ -3163,14 +3164,18 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     (['leg-cap', 'no-proposal', 'unknown-tool', 'malformed-choice', 'awaiting-user'].includes(terminalReason)
       || heldTrip !== null || tripToAskHow !== null)
     && !appliedCleanly && skillLoaded !== 'conversation/about-mera'
-    && (claimsSaveHappened(cleanProse(reply)) || claimsFactChange(cleanProse(reply)))
   ) {
     // These exits skip the reply gate, and the thread renders their own
     // sentence: "I'll update your residence" on a turn that offered nothing
     // is dropped, and the closing leg below may still answer. An open question
-    // (a held trip's too) has stored nothing yet either.
-    reply = '';
-    replyClaimUnfixed = true;
+    // (a held trip's too) has stored nothing yet either. Only the claim goes:
+    // an answer beside it stays.
+    const said = cleanProse(reply).trim();
+    const kept = withoutTurnClaims(said);
+    if (kept !== said) {
+      reply = kept;
+      replyClaimUnfixed = true;
+    }
   }
   // The acknowledgement is rendered too, so it gets the same two checks. It is
   // dropped rather than replaced: the reply below it carries the turn.
@@ -3250,7 +3255,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       proposedSomething = true;
       terminalReason = 'awaiting-user';
       // The chips ask; a question in the bubble above them would ask twice.
-      if (/\?\s*$/.test(cleanProse(reply))) reply = '';
+      const said = cleanProse(reply).trim();
+      const asked = trailingQuestion(said);
+      if (asked) reply = said.slice(0, -asked.length).trim();
     }
     if ((entries.length > 0 || askWhen) && (terminalReason === 'no-proposal' || terminalReason === 'leg-cap')) terminalReason = 'settled';
   }
@@ -3361,11 +3368,11 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
 
   // The acknowledgement may not say the card's change is made ("Amsterdam,
   // noted.", "I'll update your profile"): beside a card nobody has tapped, that
-  // is false. With no card and no reply it is the turn's only words, so it
-  // stays. Here, after the fact card handed back from a follow turn.
+  // is false. With no card, no reply and no box saying why the turn ended it is
+  // the turn's only words, so it stays. Here, after the fact card handed back from a follow turn.
   const ackText = cleanProse(acknowledgement);
   if (
-    !appliedCleanly && (proposedSomething || cleanProse(reply).trim())
+    !appliedCleanly && (proposedSomething || renderableTerminal !== null || cleanProse(reply).trim())
     && (claimsSaveHappened(ackText) || claimsChangeHappened(ackText) || claimsFactChange(ackText))
   ) {
     acknowledgement = '';

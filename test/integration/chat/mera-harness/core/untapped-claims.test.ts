@@ -3,7 +3,7 @@
 // offered it.
 
 import { createAgentState, runAgentTurn, type AgentPersona } from '@/lib/mera-harness/core/core';
-import { claimsChangeHappened, claimsFactChange, claimsSaveHappened } from '@/lib/mera-harness/core/prose';
+import { claimsChangeHappened, claimsFactChange, claimsSaveHappened, withoutTurnClaims } from '@/lib/mera-harness/core/prose';
 import type { AgentDeps, AgentModelResult } from '@/lib/mera-harness/core/types';
 
 const PERSONA: AgentPersona = {
@@ -50,6 +50,69 @@ describe('the claim detectors read removals, updates and promises', () => {
     'Would you like me to remove it?',
     'Your partner is a teacher. The card will add it.',
   ])('%s is not a claim', (text) => expect(claimsChangeHappened(text) || claimsFactChange(text) || claimsSaveHappened(text)).toBe(false));
+});
+
+describe('only the words that call this turn stored are taken out', () => {
+  it.each([
+    'From what I have saved, you live in Amsterdam and work as a teacher.',
+    'The visa rules have been changed this year.',
+    "Here is what I've saved about you: you live in Amsterdam.",
+    'Amsterdam is saved in your profile as your home.',
+    "I've already saved your home.",
+    'Entry fees were added in 2026, and the ESTA has been updated twice.',
+    'Stored luggage costs about 10 dollars a day.',
+    "I'll add that Amsterdam is busy in March.",
+    "I'll save it once you tap Add.",
+    'You need an ESTA.\n\n- Apply early\n- Bring your passport',
+  ])('%s stays whole', (text) => expect(withoutTurnClaims(text)).toBe(text));
+
+  it.each([
+    ["I've saved your trip to New York.", ''],
+    ["Got it, I've just added your trip to your profile.", ''],
+    ['Your trip has been saved.', ''],
+    ['Yes, it is saved.', ''],
+    ['I have added these details to your profile.', ''],
+    ['Noted, saved.', ''],
+    ['Noted.', ''],
+    ['Amsterdam, noted.', ''],
+    ["I've saved your trip to St. Petersburg.", ''],
+    ['Feyenoord has been removed from your profile.', ''],
+    ["I've saved your trip. The visa rules have been changed this year.", 'The visa rules have been changed this year.'],
+    ["You need an ESTA. I'll update your profile.", 'You need an ESTA.'],
+    ['Noted, you need an ESTA for that.', 'You need an ESTA for that.'],
+    ["I've saved your trip, and you need an ESTA for it.", 'You need an ESTA for it.'],
+  ])('%s', (text, left) => expect(withoutTurnClaims(text)).toBe(left));
+});
+
+describe('beside a chip question', () => {
+  const ask = (ack: string, beside: string) => run('What do I need for a trip?', [
+    res({ content: ack, toolCalls: [tc('load_skill', { id: 'facts/interest' })] }),
+    res({ content: beside, toolCalls: [tc('ask_choice', { question: 'How long is the trip?', options: ['One week', 'Two weeks'] })] }),
+  ]);
+
+  it.each([
+    'From what I have saved, you live in Amsterdam, so you need an ESTA.',
+    'The visa rules have been changed this year.',
+  ])('the answer stays: %s', async (text) => {
+    const out = await ask('A trip.', text);
+    expect(out.terminalReason).toBe('awaiting-user');
+    expect(out.reply).toBe(text);
+  });
+
+  it('a first-leg "Noted, saved." does not fill the bubble a dropped claim left empty', async () => {
+    const out = await ask('Noted, saved.', "I've saved your trip.");
+    expect(out.reply).toBe('');
+    expect(out.acknowledgement).toBe('');
+  });
+});
+
+it('a turn that offered nothing does not fall back to a first-leg "Noted, saved."', async () => {
+  const claim = res({ content: "I've saved your trip." });
+  const out = await run('A trip to Rome', [
+    res({ content: 'Noted, saved.', toolCalls: [tc('load_skill', { id: 'facts/interest' })] }), claim,
+  ]);
+  expect(out.reply).toBe('');
+  expect(out.acknowledgement).toBe('');
 });
 
 it('an acknowledgement claiming a save is dropped beside a fact card', async () => {
