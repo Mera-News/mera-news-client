@@ -11,6 +11,7 @@ import { useForYouStore } from '../../stores/for-you-store';
 import { getByFact, normalizeTopicText } from '../../database/services/topic-service';
 import {
   afterFactRegenerated,
+  hasWaitingTopicRun,
   markToppedUp,
   maybeFinishTopicRegeneration,
   noteRegenerateFailure,
@@ -284,19 +285,24 @@ async function finishRegenerate(
   declined: Set<string>,
   skillId: string | undefined,
   home: string | null | undefined,
+  /** The fact was reworded, so its old topics are about other words: any new one replaces them. */
+  reworded: boolean,
 ): Promise<TopicGenResult> {
   const wanted = freshTopics(generated, [], declined);
   // A thin answer must not thin the feed: below the kind's floor the old topics stay.
-  if (wanted.length < Math.ceil(topicCountRange(skillId).min / 2)) {
+  if (wanted.length < (reworded ? 1 : Math.ceil(topicCountRange(skillId).min / 2))) {
     await noteRegenerateFailure(factId);
+    if (reworded) await markTopicGenerationSettled([factId]);
     return { topics: [], outcome: 'nothing-new' };
   }
   if (home !== undefined) await stampTopicHome(factId, home);
   const fresh = freshTopics(wanted, ownTopics, declined);
   if (fresh.length > 0) await completeTopicGeneration(factId, fresh);
+  else if (reworded) await markTopicGenerationSettled([factId]);
   const retired = await retireReplacedFactTopics(factId, new Set(wanted.map(normalizeTopicText)));
   logger.info('[topic-gen] regenerated', { factId, minted: fresh.length, retired });
   useFloatingChatStore.getState().notifyFactMutation();
+  if (reworded && fresh.length > 0) reopenFirstRun();
   if (fresh.length > 0) followWithFeedSync();
   await afterFactRegenerated();
   return { topics: fresh, outcome: fresh.length > 0 ? 'added' : 'nothing-new' };
@@ -384,7 +390,7 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
   if (statement !== fact.statement) {
     // The answer is about words the fact no longer says. A first run owes the
     // new wording its own run; the job that asked for it was deduped behind this one.
-    if (statement !== null && !append && !background) {
+    if (statement !== null && !append && !background && !(await hasWaitingTopicRun(payload.factId))) {
       await enqueueJob('topic_gen', { ...payload, factStatement: statement });
     }
     return { topics: [], outcome: 'nothing-new' };
@@ -397,6 +403,7 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
       declined,
       topicSkillFor(fact, payload.skillId),
       home,
+      !background,
     );
   // The home this answer was made with, so a later home change knows to regenerate it. Never on
   // Suggest more: it adds to topics made with the old home, and a new stamp would hide that.

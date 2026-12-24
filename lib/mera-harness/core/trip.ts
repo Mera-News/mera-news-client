@@ -6,6 +6,7 @@
 // ONE fact naming both ends, so the topics cover getting there and the place.
 
 import type { AgentPersonaFact } from './core';
+import { ENDS_BEFORE, writtenDates } from '../../algorithms/written-dates';
 import { isHomeFact } from './fact-normalise';
 
 export const TRAVEL_KEY = 'planned_travel: upcoming trips';
@@ -65,6 +66,121 @@ export function travelModeOf(text: string): TravelMode | null {
 /** The trip is over or under way, so there is no "when" to ask. */
 export function isTripUnderWayOrPast(text: string): boolean {
   return PAST.test(text ?? '') || NOW.test(text ?? '');
+}
+
+/** A sentence that says the reader themselves travels: "I'm flying to Rome", "Our trip to Oslo", "Off to Oslo". */
+const OWN_TRAVEL = new RegExp(
+  "\\b(?:i|we)(?:['\u2019]?(?:m|re|ll|ve))?\\s+(?:\\w+\\s+){0,3}?(?:travel|travell?ing|go|going|fly|flying|drive|driving|head|heading|visit|visiting|booked|off|trip|flight|holiday|vacation|taking\\s+the\\s+train)\\b"
+    + '|\\b(?:my|our)\\s+(?:\\w+\\s+)?(?:trip|flight|holiday|vacation|journey)\\b'
+    + '|^(?:(?:a|an|and|also)\\s+)*(?:(?:\\w+\\s+)?trip\\s+to|(?:travell?ing|going|flying|driving|heading|off)\\s+to)\\b',
+  'i',
+);
+/** A wish, a maybe, a condition or a habit: not a plan. */
+const NOT_A_PLAN = /\b(?:maybe|perhaps|might|could|if|would|some\s?day|one\s+day|hop(?:e|ing)|want|wish|dream\w*|thinking|considering|usually|often|every|love[ds]?|enjoy\w*|miss\w*|not|never|cancel\w*|(?:i|we)\s+may)\b|\b(?:i|we)['\u2019]d\b|n['\u2019]t\b/i;
+
+/**
+ * The words that state a trip of the reader's own, still ahead, or null. Such a trip is stored with no tap.
+ * shortcut: English words only, so a trip told in another language is offered as a card; upgrade with words per language.
+ */
+export function ownTripIn(message: string): string | null {
+  for (const raw of (message ?? '').split(/(?<=[.!?])\s+|\n+/)) {
+    const sentence = raw.trim();
+    const at = OWN_TRAVEL.exec(sentence)?.index;
+    if (at === undefined || sentence.endsWith('?') || NOT_A_PLAN.test(sentence) || isTripUnderWayOrPast(sentence)) continue;
+    return sentence.slice(at);
+  }
+  return null;
+}
+
+/** "in March 27" may name the year or the day. Gives the month alone ("in March"), or null when it is clear. */
+export function monthOfUnclearYear(message: string, now: number): string | null {
+  const m = new RegExp(`\\bin\\s+(${MONTH})\\s+(\\d{2})(?!\\d|\\s*(?:st|nd|rd|th|to|until|till|through|and)\\b|\\s*[-\u2013]|,?\\s*\\d{4})`, 'i').exec(message ?? '');
+  const ahead = m ? Number(m[2]) - (new Date(now).getFullYear() % 100) : -1;
+  return m && ahead >= 0 && ahead <= 5 ? `in ${m[1]}` : null;
+}
+
+const NOT_A_PLACE = /\b(?:my|our|the|a|an|see|visit|meet|work|home|bed|school|it|there|you)\b/i;
+
+/** The trip as `ownTripIn`'s words give it, for a turn that asked about it before offering it. */
+export function tripFromWords(words: string): Record<string, unknown> | null {
+  const place = destinationOf(words);
+  if (!place || (!/^\p{Lu}/u.test(place) && (NOT_A_PLACE.test(place) || place.split(/\s+/).length > 3))) return null;
+  const name = /\p{Lu}/u.test(place) ? place : place.replace(/(^|\s)(\p{Ll})/gu, (_, gap: string, c: string) => gap + c.toUpperCase());
+  const when = whenOf(words);
+  return { statement: `Trip to ${name}${when ? `, ${when}` : ''}`, questionnaire_attribute: TRAVEL_KEY };
+}
+
+/** A stored or model-written departure as the trip it stands for, for the loop's own questions. */
+export function tripOfDeparture(entry: Record<string, unknown>): Record<string, unknown> | null {
+  const statement = String(entry.statement);
+  const to = destinationOf(statement);
+  const when = whenOf(statement);
+  return to ? { ...entry, statement: `Trip to ${to}${when ? `, ${when}` : ''}` } : null;
+}
+
+const COUNT: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const UNIT_DAYS: Record<string, number> = { day: 1, night: 1, weekend: 2, week: 7, fortnight: 14, month: 31 };
+const DURATION = new RegExp(`\\b(\\d{1,2}|${Object.keys(COUNT).join('|')})\\s+(${Object.keys(UNIT_DAYS).join('|')})s?\\b`, 'i');
+const END_FILLER = /\b(?:ll|will|be|back|return\w*|home|com(?:e|ing)|until|till|stay\w*|for|days?|end\w*)\b/gi;
+/** Month names as `writtenDates` reads them. */
+const withMonthNames = (s: string): string => s.replace(new RegExp(`\\b${MONTH}`, 'gi'), (m) => m[0].toUpperCase() + m.slice(1).toLowerCase());
+const isoDay = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/**
+ * The next message read as when a stored trip ends: "Two weeks", "until 10 April", "I'll be back on the 10th of
+ * April", or a bare day when `asked` was about the end or the trip's first day is known. `when` is the trip's
+ * time with the end added; with only a month known, `endsAt` is the last day it could end. Null: something
+ * else, or the trip has no start or already has an end.
+ */
+export function readTripEnd(message: string, statement: string, asked: string | null, now: number): { when: string; endsAt: string | null } | null {
+  const start = whenOf(statement);
+  if (!start || /\b(?:to|until|till|through|for|and)\b|\d\s*[-\u2013]\s*\d/i.test(start) || message.includes('?')) return null;
+  const said = withMonthNames(message);
+  const today = isoDay(new Date(now));
+  const ahead = (md: string, year: number | null, from: string): string => {
+    const day = `${year ?? from.slice(0, 4)}-${md}`;
+    return year === null && day < from ? `${Number(from.slice(0, 4)) + 1}-${md}` : day;
+  };
+  const first = writtenDates(withMonthNames(start))[0];
+  const firstDay = first ? ahead(first.from, first.year, first.hasDay ? today : `${today.slice(0, 7)}-01`) : null;
+  const length = DURATION.exec(said);
+  const days = writtenDates(said).filter((d) => d.hasDay);
+  let words: string;
+  let endsAt: string | null = null;
+  let used: string;
+  if (length && days.length === 0) {
+    used = length[0];
+    words = `for ${used.toLowerCase()}`;
+    if (first && firstDay) {
+      const [y, m, d] = firstDay.split('-').map(Number);
+      const latest = first.hasDay ? new Date(y, m - 1, d) : new Date(y, m, 0);
+      latest.setDate(latest.getDate() + (COUNT[length[1].toLowerCase()] ?? Number(length[1])) * UNIT_DAYS[length[2].toLowerCase()]);
+      endsAt = isoDay(latest);
+    }
+  } else if (days.length === 1 && days[0].from === days[0].to) {
+    const [day] = days;
+    const isEnd = ENDS_BEFORE.test(said.slice(0, day.index)) || /\b(?:end|back|return|until|how\s+long)\b/i.test(asked ?? '') || first?.hasDay === true;
+    if (!isEnd) return null;
+    used = day.text;
+    words = `until ${used}`;
+    endsAt = ahead(day.to, day.year, firstDay ?? today);
+  } else return null;
+  const rest = said.replace(used, ' ').replace(FILLER, ' ').replace(END_FILLER, ' ').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return rest.length <= 2 && !rest.some((w) => /^\p{Lu}/u.test(w)) ? { when: `${start} ${words}`, endsAt } : null;
+}
+
+/** An end day is the reader's only when words say one: the model fills the field in for a bare "in March". */
+export function saysItsEnd(text: string): boolean {
+  const days = writtenDates(withMonthNames(text)).filter((d) => d.hasDay);
+  return new Set(days.map((d) => d.from)).size > 1 || days.some((d) => d.from !== d.to || ENDS_BEFORE.test(text.slice(0, d.index)))
+    || DURATION.test(text) || /\b(?:until|till|back|return\w*|weekend|(?:next|this|coming)\s+week)\b/i.test(text);
+}
+
+/** The same place, or one name inside the other ("New York", "New York City"). */
+export function sameDestination(a: string | null, b: string | null): boolean {
+  if (!a || !b) return false;
+  const words = (s: string): string => ` ${s.toLocaleLowerCase()} `;
+  return words(a).includes(words(b)) || words(b).includes(words(a));
 }
 
 /** A planned trip the model offered: the travel key, or a statement that starts as one. */

@@ -26,7 +26,8 @@ import { ProcessingMode } from '../../generated/graphql-types';
 import { enqueueJob, hasPendingJob } from './inference-job-service';
 import { prepareAppend } from './persona-change-log-service';
 import { holdOrphanPrune, markComboPending, runPendingComboPass } from './combo-pass-service';
-import { FACT_TOPIC_HOME, getFacts, isFactTopicsAuto, isNewsStopped, isResidenceFact, patchMetadata, readHomeLine } from './fact-service';
+import { FACT_TOPIC_HOME, getFacts, isFactTopicsAuto, isNewsStopped, isResidenceFact, patchMetadata, readHomeLine, rewordFact } from './fact-service';
+import { beginTopicGeneration } from './topic-generation-status-service';
 import { getSetting, setSetting } from './setting-service';
 import { normalizeTopicText } from './topic-service';
 import type FactModel from '../models/Fact';
@@ -277,6 +278,36 @@ export async function regenerateFactTopics(factId: string): Promise<boolean> {
   } catch (err) {
     logger.warn('[topic-regen] one fact failed', { error: String(err) });
     return false;
+  }
+}
+
+/** A run for this fact that has not started: it will read the fact's words as they are then. */
+export async function hasWaitingTopicRun(factId: string): Promise<boolean> {
+  const waiting = await jobsCollection.query(Q.where('job_type', 'topic_gen'), Q.where('status', 'pending')).fetch();
+  return waiting.some((j) => {
+    const p = j.payload as Record<string, unknown>;
+    return p.factId === factId && p.mode !== 'append';
+  });
+}
+
+/**
+ * Rewords a fact in place and has its topics made again for the new words, the old ones retired once those
+ * land. A run still waiting covers it; otherwise the fact is marked owed in the SAME write as its words, so
+ * an app closed before the job is queued makes them at the next launch.
+ */
+export async function rewordFactWithTopics(fact: Fact, statement: string, patch: Record<string, unknown>): Promise<void> {
+  const reworded = fact.statement !== statement;
+  const covered = !reworded || (await hasWaitingTopicRun(fact.id));
+  await rewordFact(fact.id, statement, covered ? patch : { ...patch, [FACT_TOPIC_GEN_VERSION]: FACT_OWED });
+  if (covered || !isFactTopicsAuto(fact) || isNewsStopped(fact) || !meraAiAllowed()) return;
+  if (useMeraProtocolStore.getState().processingMode !== ProcessingMode.Cloud) return;
+  try {
+    // Not `background`: the reader is waiting for these topics, and the old ones are about other words.
+    await enqueueJob('topic_gen', { factId: fact.id, factStatement: statement, useCloud: true, mode: 'regenerate' });
+    await beginTopicGeneration([fact.id]);
+    inferenceQueue.notify();
+  } catch (err) {
+    logger.warn('[topic-regen] reworded fact not queued', { factId: fact.id, error: String(err) });
   }
 }
 

@@ -55,6 +55,7 @@ import {
   type CloudState,
   type ToolCallAccumulator,
 } from '@/lib/chat-session/cloud-engine-helpers';
+import { saveTrip } from './cards/fact-choice-actions';
 import { normaliseTrackText } from './cards/track-options';
 import type { ProposalAction } from '../news-harness/core/types';
 import { MUTATING_CHAT_TOOLS, scriptedRowIds } from '@/lib/chat-session/engine';
@@ -151,6 +152,7 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
     },
     onSideEffects: (se) => applyToolSideEffects(se, { alive, cloud: cloud() }),
     pending: pendingProposalView,
+    saveTrip: ({ entry, tripId }) => saveTrip(entry, tripId, cloud().messages),
   });
   /** Where the chat was opened, for the loop's `<surface>` block. */
   const surfaceFor = (): AgentState['surfaceContext'] =>
@@ -304,6 +306,7 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
             flight: i18nInstance().t('chat.tripFlight'),
             train: i18nInstance().t('chat.tripTrain'),
             car: i18nInstance().t('chat.tripCar'),
+            done: i18nInstance().t('kevChat.reply.applied'),
           },
         });
         if (stopRef.current.signal.aborted) {

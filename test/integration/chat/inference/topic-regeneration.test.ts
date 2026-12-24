@@ -3,11 +3,13 @@
 // topic is retired only after that fact's new topics landed; the setting is stamped once every fact
 // is done. Only the model, at the gateway edge, is faked.
 import database from '@/lib/database';
-import { addFact, getFacts, isFactTopicsAuto, patchMetadata, readHomeLine, replaceFact, setFactTopicsAuto } from '@/lib/database/services/fact-service';
+import type InferenceJob from '@/lib/database/models/InferenceJob';
+import { addFact, getFacts, getTopicsStatus, isFactTopicsAuto, patchMetadata, readHomeLine, replaceFact, setFactTopicsAuto } from '@/lib/database/services/fact-service';
 import { saveOnboardingCountry } from '@/lib/onboarding-data/answers';
 import { notifyMeraAiAccessChange } from '@/lib/subscription/ai-access-gate';
 import { isComboPending, runEndOfPassRefresh } from '@/lib/database/services/combo-pass-service';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
+import { commitFactChoices } from '@/lib/chat-tools/fact-commit';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
 import { createTopics, getByFact, setWeight } from '@/lib/database/services/topic-service';
 import {
@@ -613,5 +615,79 @@ describe('a regenerate run', () => {
     expect(rows).toContain('Lisbon suppressed|llm|suppressed');
     expect(rows).toContain('Lisbon muted|llm|active');
     expect(rows).toContain('Lisbon rent prices|llm|retired');
+  });
+});
+
+describe('a fact reworded in place', () => {
+  const words = (city: string) => `Travelling from Lisbon to ${city}, in May`;
+  const reword = (id: string, city: string) =>
+    driveDone(commitFactChoices([{ statement: words(city), replaces: id, inPlace: true }]));
+  const modes = async () => (await jobRows('topic_gen')).map((j) => (j.payload as Record<string, unknown>).mode);
+  const active = async (id: string) => (await getByFact(id)).filter((t) => t.status === 'active').map((t) => t.text).sort();
+
+  it('keeps its id and its own topics, and takes even a thin answer over the topics of the old words', async () => {
+    const fact = await oldInstallFact();
+    const { savedFacts } = await reword(fact.id, 'Porto');
+    expect(savedFacts).toEqual([{ id: fact.id, statement: words('Porto') }]);
+    expect(await modes()).toEqual(['regenerate']);
+    expect(await driveDone(getTopicsStatus(fact.id))).toBe('pending');
+
+    reply('["Porto airport strikes"]');
+    await runJobs();
+    // The reader's own topic stays, and the combination pass owns the other.
+    expect(await active(fact.id)).toEqual(['Fado concerts', 'Porto airport strikes', 'Portugal tax changes']);
+    expect(await driveDone(getTopicsStatus(fact.id))).toBe('done');
+  });
+
+  it('an answer with nothing usable keeps the old topics, ends the wait and leaves the fact owed', async () => {
+    const fact = await oldInstallFact();
+    await reword(fact.id, 'Porto');
+    reply('[]');
+    await runJobs();
+    expect(await active(fact.id)).toContain('Lisbon rent prices');
+    expect(await driveDone(getTopicsStatus(fact.id))).toBe('done');
+    expect(await factVersion(fact.id)).toBe(0);
+  });
+
+  it('twice in a row waits on one run, made with the last words', async () => {
+    const fact = await oldInstallFact();
+    await reword(fact.id, 'Porto');
+    await reword(fact.id, 'Faro');
+    expect(await modes()).toEqual(['regenerate']);
+    reply('["Faro airport strikes"]');
+    await runJobs();
+    expect(gatewayCalls('chat').at(-1)?.messages.map((m) => m.content).join(' ')).toContain(words('Faro'));
+  });
+
+  it('while its run is out: that answer is dropped and one run waits for the new words', async () => {
+    const fact = await oldInstallFact();
+    const payload = { factId: fact.id, factStatement: fact.statement, useCloud: true };
+    await enqueueJob('topic_gen', payload);
+    await driveDone(database.write(async () => {
+      const [job] = await database.get<InferenceJob>('inference_jobs').query().fetch();
+      await job.update((j) => { j.status = 'running'; });
+    }));
+    let reworded: Promise<unknown> | null = null;
+    server.use(...mockGateway(() => {
+      reworded ??= commitFactChoices([{ statement: words('Porto'), replaces: fact.id, inPlace: true }]);
+      return '["Old words news"]';
+    }));
+    await driveDone(handleTopicGenJob(payload));
+    await driveDone(reworded!);
+    expect(await active(fact.id)).not.toContain('Old words news');
+    expect((await jobRows('topic_gen')).filter((j) => j.status === 'pending')).toHaveLength(1);
+  });
+
+  it('an app that could not queue the run makes the topics at the next launch', async () => {
+    const fact = await oldInstallFact();
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    testHost.meraAiAllowed = () => false;
+    try {
+      await reword(fact.id, 'Porto');
+      expect(await modes()).toEqual([]);
+    } finally {
+      delete testHost.meraAiAllowed;
+    }
+    expect(await sweep()).toBe(1);
   });
 });

@@ -23,6 +23,7 @@ import { runGeoDerivationSweep } from '../database/services/geo-derivation-servi
 import { useFloatingChatStore } from '../stores/floating-chat-store';
 import logger from '../logger';
 import { localDay } from '@/lib/news-harness/article-pipeline/scoring';
+import { rewordFactWithTopics } from '../database/services/topic-regeneration-service';
 import { triggerTopicGeneration } from './tool-handlers';
 import { command } from '../sync/command';
 import type { Fact } from '../mera-protocol-toolkit/types';
@@ -46,6 +47,9 @@ export interface FactChoiceCommit {
    * can be deleted and a lost fact cannot.
    */
   replaces?: string;
+  /** Rewords the fact `replaces` names and keeps its id; its topics are made again for the new words. An older
+   *  pod that ignores this replaces the fact, so there is still one. */
+  inPlace?: boolean;
   /** The day a fact that holds only for a while ends (YYYY-MM-DD): stored as `metadata.ends_at`. */
   endsAt?: string;
   /** The day its stories start (YYYY-MM-DD): stored as `metadata.starts_at`. Null: the reader chose now.
@@ -122,11 +126,14 @@ async function commitFactChoicesLocal(
     questionnaireAttribute?: string | null;
   }[] = [];
   const freshEntries: { id: string; statement: string }[] = [];
+  let reworded = false;
 
   for (const choice of wanted) {
     const statement = withKeptEndDate(choice.statement.trim(), choice.endsAt, upcomingEndDate(choice.endsAt, Date.now()));
     const already = existingByStatement.get(normalizeStatement(statement));
-    if (already) {
+    const old = existingFacts.find((f) => f.id === choice.replaces);
+    const kept = choice.inPlace ? old : undefined;
+    if (already && already.id !== kept?.id) {
       // Already saved — a double tap, or the same reading arrived twice. Report
       // it so the card can settle, but do not mint a duplicate or re-generate
       // topics for a fact that already has them.
@@ -142,12 +149,22 @@ async function commitFactChoicesLocal(
     // saved fact would flash done while its generation run is still ahead of
     // it. This path always enqueues, so it always owns that status.
     // The skill is stored on the fact so a later regenerate run uses it, not the attribute's guess.
-    const { startsAt, endsAt } = factDays(choice, existingFacts.find((f) => f.id === choice.replaces));
+    const { startsAt, endsAt } = factDays(choice, old);
     const skill: Record<string, string[]> = {
       ...(choice.skillId ? { [FACT_TOPIC_SKILL]: [choice.skillId] } : {}),
       ...(endsAt ? { [FACT_ENDS_AT]: [endsAt] } : {}),
       ...(startsAt ? { [FACT_STARTS_AT]: [startsAt] } : {}),
     };
+    if (kept) {
+      await rewordFactWithTopics(kept, statement, {
+        ...skill,
+        [FACT_ENDS_AT]: endsAt ? [endsAt] : null,
+        [FACT_STARTS_AT]: startsAt ? [startsAt] : null,
+      });
+      savedFacts.push({ id: kept.id, statement });
+      reworded = true;
+      continue;
+    }
     const saved = choice.replaces
       ? await replaceFact(choice.replaces, {
           statement,
@@ -183,8 +200,8 @@ async function commitFactChoicesLocal(
   // notifications used to cause.
   useFloatingChatStore.getState().notifyFactMutation();
 
-  if (freshEntries.length > 0) {
-    triggerTopicGeneration(freshEntries);
+  if (freshEntries.length > 0) triggerTopicGeneration(freshEntries);
+  if (freshEntries.length > 0 || reworded) {
     // Derive countries now instead of waiting up to 24h for the `persona-geo`
     // task. `force` bypasses ONLY the cooldown, never the fact-fingerprint, so
     // repeated commits in one session don't each fire a fresh LLM call.

@@ -235,7 +235,15 @@ export interface AgentTurnState {
   /** The loop's own trip question is waiting: when the trip is (one line), or how
    *  they travel (chips). Holds the trip, so an answer finishes it with no model
    *  call and a message about something else still gets what was held. */
-  tripAsk?: { stage: 'when' | 'how'; trip: Record<string, unknown>; mode: 'flight' | 'train' | 'car' | null } | null;
+  tripAsk?: {
+    stage: 'when' | 'how';
+    trip: Record<string, unknown>;
+    mode: 'flight' | 'train' | 'car' | null;
+    /** The time words known so far, for an answer that gives none. */
+    when?: string;
+  } | null;
+  /** The stored trip whose question is waiting: an answer rewords this fact. */
+  tripFactId?: string | null;
   /** Questions asked on a fact skill since its fact was last offered: two at most. */
   detailAsks?: number;
 }
@@ -354,6 +362,12 @@ export interface AgentToolPort {
    *  no personal text leaves in cleartext. Absent: the tool is not declared. */
   readProfile?(): Promise<ReadProfileResult>;
   saveExtractedFacts(args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Stores a trip the reader stated as their own, with no tap, or rewords the stored one (`tripId`). `result`
+   *  draws its Saved card; null when the card already on screen was reworded. Absent: a trip is offered as a card. */
+  saveTrip?(args: { entry: Record<string, unknown>; tripId: string | null }): Promise<{
+    id: string;
+    result: Record<string, unknown> | null;
+  } | null>;
   deleteUserFacts(args: { fact_ids: string[] }): Promise<Record<string, unknown>>;
   /** The web, from the device. ABSENT when the user switched "Web search in
    *  chat" off, and then the tool is not declared at all. */

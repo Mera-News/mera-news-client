@@ -119,6 +119,25 @@ async function updateFactLocal(
 
 export const updateFact = command('updateFact', updateFactLocal);
 
+/** New words and a metadata patch (null removes a key) in ONE write; the fact keeps its id. False: no such fact. */
+export async function rewordFact(id: string, statement: string, patch: Record<string, unknown>): Promise<boolean> {
+  return database.write(async () => {
+    let record: FactModel;
+    try {
+      record = await factsCollection.find(id);
+    } catch {
+      return false;
+    }
+    await record.update((f) => {
+      const current = (f.statement === statement ? f.metadata : dropEmptyClock(f.metadata)) ?? {};
+      f.statement = statement;
+      f.metadata = Object.fromEntries(Object.entries({ ...current, ...patch }).filter(([, v]) => v !== null && v !== undefined)) as Record<string, string[]>;
+      f.updatedAt = new Date();
+    });
+    return true;
+  });
+}
+
 /** A reworded fact is a new question: its empty runs, and having been asked for more topics, say nothing about it. */
 function dropEmptyClock(metadata: Fact['metadata']): Fact['metadata'] {
   if (!metadata) return metadata;

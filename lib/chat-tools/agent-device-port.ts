@@ -348,6 +348,8 @@ export interface CardToolDeps {
   execute(name: string, args: Record<string, unknown>): Promise<ToolExecutionResult>;
   onSideEffects(sideEffects: ToolExecutionResult['sideEffects']): void;
   pending(): PendingProposalView | null;
+  /** Stores or rewords the reader's own trip with no tap (see `AgentToolPort.saveTrip`). */
+  saveTrip?: AgentToolPort['saveTrip'];
 }
 
 /** The live step row. `start` as a device tool begins, `end` in a `finally`.
@@ -405,6 +407,7 @@ export function makeAgentToolPort(
     lookupPlace: (args: LookupPlaceArgs) => live('lookup_place', args, () => lookupPlaceWithFallback(args)),
     readProfile: () => live('read_profile', {}, readProfile),
     saveExtractedFacts: (args) => live('saveExtractedFacts', args, () => handleSaveExtractedFacts(args)),
+    ...(cards?.saveTrip ? { saveTrip: cards.saveTrip } : {}),
     deleteUserFacts: (args) =>
       live('deleteUserFacts', args, () => handleDeleteUserFacts(args as unknown as Record<string, unknown>)),
     // Mera's own reference text; pure and lazy, no network, so no live row.
@@ -651,8 +654,8 @@ function stoppedModelResult(): AgentModelResult {
 
 /** After Stop, every tool answers "stopped" without touching the device. A tool
  *  already past its guard (a write in flight) finishes on its own: each is a
- *  single atomic call. A web search in flight takes `stop` itself and ends at once. Mid-turn tools only read or STAGE a card; nothing is
- *  committed until the reader taps it, so a stopped turn leaves nothing behind. */
+ *  single atomic call. A web search in flight takes `stop` itself and ends at once. Mid-turn tools only read or STAGE a card, and nothing is
+ *  committed until the reader taps it, except `saveTrip`: a trip stored before Stop stays stored. */
 function haltable(port: AgentToolPort, stop: AbortSignal): AgentToolPort {
   const halted = <T,>(run: () => Promise<T>): Promise<T> =>
     stop.aborted ? Promise.resolve({ error: 'stopped' } as unknown as T) : run();
@@ -661,6 +664,7 @@ function haltable(port: AgentToolPort, stop: AbortSignal): AgentToolPort {
     lookupPlace: (a) => halted(() => port.lookupPlace(a)),
     ...(port.readProfile ? { readProfile: () => halted(() => port.readProfile!()) } : {}),
     saveExtractedFacts: (a) => halted(() => port.saveExtractedFacts(a)),
+    ...(port.saveTrip ? { saveTrip: (a: Parameters<NonNullable<AgentToolPort['saveTrip']>>[0]) => halted(() => port.saveTrip!(a)) } : {}),
     deleteUserFacts: (a) => halted(() => port.deleteUserFacts(a)),
     ...(port.webSearch ? { webSearch: (a: { queries: string[] }) => halted(() => port.webSearch!(a)) } : {}),
     ...(port.explainMera ? { explainMera: (a: { topics: string[] }) => halted(() => port.explainMera!(a)) } : {}),
