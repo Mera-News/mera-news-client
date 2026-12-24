@@ -71,8 +71,9 @@ const picks = (maxItems: number, description: string) =>
       kind: { type: 'string', enum: [...STORY_KINDS] },
       news: { type: 'string', enum: ['days', 'weeks', 'months'], description: 'How long it will bring news' },
       ...NAME,
+      person: { type: 'string', enum: ['none', 'public', 'private'], description: 'Whom the name holds: none, public for someone the whole country knows, private for anyone else' },
     },
-    required: ['headline', 'kind', 'news', 'search', 'text'],
+    required: ['headline', 'kind', 'news', 'search', 'text', 'person'],
   }, maxItems, description);
 
 /** The reply shape per task. The device model is held to it; the cloud reply is checked against it in code. */

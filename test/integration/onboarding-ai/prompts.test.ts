@@ -47,6 +47,10 @@ describe('onboarding prompts', () => {
     expect(en.system).not.toContain('"text"');
   });
 
+  it.each(['cloud', 'device'] as const)("today's stories on %s take no side and name no private person", (base) => {
+    expect(buildOnboardingPrompt(INPUTS[1], base, 'English').system).toMatch(/take no side, call nobody guilty,? and never name a private person/i);
+  });
+
   it.each(['cloud', 'device'] as const)("asks for the world's stories on %s with no country or headline, each war by its places", (base) => {
     const p = buildOnboardingPrompt({ task: 'follow-world', today: '2026-12-24' }, base, 'Hindi');
     expect(p.prompt).toBe('Today: 2026-12-24');

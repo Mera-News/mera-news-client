@@ -1,6 +1,7 @@
 // The first rows of "I want to follow": what the world follows, kept only while Mera's news has it, mixed
 // with today's stories. The gateway answers each ask by its message; the news search is the mocked server.
 import { resetWorldStories, suggestFollowIdeas, warmWorldStories, WORLD_WAIT_MS } from '@/lib/onboarding-ai/follow-ideas';
+import { platform } from '@/lib/platform';
 import { useChatReadiness } from '@/lib/llm/prewarm';
 import { ProcessingMode } from '@/lib/generated/graphql-types';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
@@ -49,8 +50,9 @@ function serve({ today = TODAY as unknown, world = WORLD as unknown, found = LIV
     mockGql('GetArticleIdsForPersona', slow),
   );
 }
-const ask = async (language = 'en', country = 'Netherlands') =>
-  (await run(suggestFollowIdeas({ country: { name: country }, headlines: HEADLINES }, { language })))?.map((r) => r.label) ?? null;
+const suggest = (language = 'en', country = 'Netherlands') =>
+  run(suggestFollowIdeas({ country: { name: country }, headlines: HEADLINES }, { language }));
+const ask = async (language = 'en', country = 'Netherlands') => (await suggest(language, country))?.rows.map((r) => r.label) ?? null;
 
 beforeEach(async () => {
   await resetTransport({ signIn: false });
@@ -85,6 +87,13 @@ it.each([
   ['a bare word', pick(5, 'Zelensky')],
   ['a headline that was not sent', pick(40, 'Moon base plan')],
   ['a second name for a story already there', pick(5, 'Ukraine peace talks')],
+  ['a one-day story, however the model writes it', pick(5, 'Christmas supermoon', { news: 'Days' })],
+  ['a crime, however the model writes it', pick(5, 'Rotterdam double murder', { kind: 'Crime ' })],
+  ['a kind it was not given', pick(5, 'Rotterdam double murder', { kind: 'violence' })],
+  ['a story with no kind', pick(5, 'Rotterdam double murder', { kind: undefined })],
+  ['a violent crime called a court case', pick(5, 'Rotterdam double murder trial', { kind: 'court' })],
+  ['a story named after a private person', pick(5, 'Jan Bakker fraud case', { kind: 'court', person: 'Private' })],
+  ['a search the news index cannot read', pick(5, 'реформа пенсий')],
 ])('never offers %s', async (_what, row) => {
   serve({ today: { national: [], small: [row, ...TODAY.small] } });
   const rows = await ask();
@@ -94,6 +103,16 @@ it.each([
 
 it('keeps a product story the model says is over in days', async () => {
   serve({ today: { national: [], small: [pick(3, 'Meta glasses ban', { kind: 'product', news: 'days' })] } });
+  expect((await ask())?.[1]).toBe('Meta glasses ban');
+});
+
+it('keeps a story named after a public person, and reads its kind in any case', async () => {
+  serve({ today: { national: [], small: [pick(3, 'Sam Altman oversight plan', { kind: 'Politics', person: 'public' })] } });
+  expect((await ask())?.[1]).toBe('Sam Altman oversight plan');
+});
+
+it('gives an English reader the English name, also when the model adds one in another language', async () => {
+  serve({ today: { national: [], small: [pick(3, 'Meta glasses ban', { text: 'Verbod op Meta-brillen' })] } });
   expect((await ask())?.[1]).toBe('Meta glasses ban');
 });
 
@@ -107,8 +126,7 @@ it("shows the reader's language, searches in English without a year, and leaves 
     world: { wars: [name('Russia Ukraine war', 'रूस यूक्रेन युद्ध'), name('Israel Gaza war', 'Israel Gaza war')], affairs: [], disputes: [] },
     today: { national: [pick(1, 'minimum wage rise 2027', { text: 'न्यूनतम वेतन 2027' })], small: [] },
   });
-  const rows = await run(suggestFollowIdeas({ country: { name: 'India' }, headlines: HEADLINES }, { language: 'hi' }));
-  expect(rows).toEqual([
+  expect((await suggest('hi', 'India'))?.rows).toEqual([
     { label: 'रूस यूक्रेन युद्ध', search: 'Russia Ukraine war' },
     { label: 'न्यूनतम वेतन 2027', search: 'minimum wage rise' },
   ]);
@@ -122,15 +140,41 @@ it.each([
 ])("when the news search %s, shows today's rows with the two best known wars and no unchecked affair", async (_what, over) => {
   serve(over);
   const { live } = warmWorldStories('en');
-  expect(await ask()).toEqual(UNCHECKED);
+  const answer = await suggest();
+  expect(answer?.rows.map((r) => r.label)).toEqual(UNCHECKED);
+  // Not worth keeping: the next ask may have the checked stories.
+  expect(answer?.complete).toBe(false);
   // A search still open would answer the next test's identical one.
   await run(live);
 });
 
-it("shows today's rows when the world's stories were not named, and nothing when today's were not", async () => {
+it("shows the world's checked stories when today's were not named, and keeps neither half as the answer", async () => {
+  serve({ today: 'no' });
+  expect(await suggest()).toEqual({
+    rows: ['Russia Ukraine war', 'US China trade war', 'Epstein files', 'Sudan civil war', 'Israel Gaza war'].map((s) => ({ label: s, search: s })),
+    complete: false,
+  });
+  serve();
+  expect((await suggest())?.complete).toBe(true);
+});
+
+it('leaves the feed status alone when the check fails: it is no feed sync', async () => {
+  const query = jest.spyOn(platform('apollo-client').apolloClient, 'query');
+  serve({ found: null });
+  await run(warmWorldStories('nl').live);
+  await run(warmWorldStories('en').live);
+  expect(query.mock.calls.length).toBeGreaterThan(1);
+  expect(query.mock.calls.map(([q]) => q.context?.noSyncStatus)).toEqual(query.mock.calls.map(() => true));
+  query.mockRestore();
+});
+
+it("shows today's rows when the world's stories were not named, and nothing when neither was", async () => {
   serve({ world: 'no' });
   expect(await ask()).toEqual(['ASML export rules', 'Meta glasses ban', 'Bruna bookshops funding', 'Feyenoord coach search']);
-  serve({ today: 'no' });
+  serve({ world: 'no', today: 'no' });
+  expect(await ask()).toBeNull();
+  // Two unchecked wars alone are no list.
+  serve({ found: null, today: 'no' });
   expect(await ask()).toBeNull();
 });
 

@@ -9,7 +9,7 @@ import { runTask, type OnboardingCallOptions } from './run';
 
 export { cleanModelText } from './clean';
 export type { OnboardingCallOptions } from './run';
-export { suggestFollowIdeas, warmWorldStories, type FollowIdea } from './follow-ideas';
+export { suggestFollowIdeas, warmWorldStories, type FollowIdea, type FollowIdeas } from './follow-ideas';
 
 /** `name` is English, for prompts; `code` is ISO alpha-2, for place lookups. */
 export interface OnboardingCountry {

@@ -4,13 +4,19 @@
 import { ArticleService } from '../article-service';
 import { followSearchText } from '../tracking/follow-search-text';
 import { allLatin, isNonLatin, records, text } from './clean';
-import { MAX_HINT_HEADLINES, MAX_TODAY_HEADLINES } from './prompts';
+import { MAX_HINT_HEADLINES, MAX_TODAY_HEADLINES, STORY_KINDS } from './prompts';
 import { runTask, type OnboardingCallOptions } from './run';
 
 /** `label` is on screen, in the reader's language; `search` is what a follow of it looks for, in English. */
 export interface FollowIdea {
   label: string;
   search: string;
+}
+
+export interface FollowIdeas {
+  rows: FollowIdea[];
+  /** Today's rows and the world's checked ones are both in; a half answer is for now, not one to keep. */
+  complete: boolean;
 }
 
 interface WorldStories {
@@ -20,19 +26,25 @@ interface WorldStories {
 }
 type TodayStories = { national: FollowIdea[]; small: FollowIdea[] };
 
-/** A story in the news brings 8 or more in a week; one that is over, or never was, 0 to 4. */
+/**
+ * A story in the news brings 8 or more; one that is over, or never was, 0 to 4. The search reaches back a
+ * week, but articles are kept for 48 hours unless a followed story holds them, so count on two days.
+ */
 const MIN_ARTICLES = 5;
 /** How long today's rows wait for the world's stories to be named and checked. */
 export const WORLD_WAIT_MS = 1200;
 const MAX_ROWS = 8;
 const DROPPED_KINDS = new Set(['crime', 'accident', 'weather']);
+const OPEN_KINDS = new Set<string>(STORY_KINDS.filter((k) => !DROPPED_KINDS.has(k)));
+/** A trial for violence is often called a court case, whatever the prompt says. */
+const VIOLENT = /\b(murders?|manslaughter|killings?|rapes?|stabbings?|robbery|robberies|assaults?)\b/i;
 
 /** One readable, followable name, or null: never a bare word or "<place> news", never outside the reader's script. */
 function idea(r: Record<string, unknown>, language: string): FollowIdea | null {
   // A dated search stops matching when the year turns.
   const search = text(text(r.search).replace(/\b(19|20)\d{2}\b/g, ''));
-  const label = text(r.text) || search;
-  if (search.split(' ').length < 2 || followSearchText(search) !== search) return null;
+  const label = (language !== 'en' && text(r.text)) || search;
+  if (!allLatin(search) || search.split(' ').length < 2 || followSearchText(search) !== search) return null;
   if (isNonLatin(language) && allLatin(label)) return null;
   return { label: label.charAt(0).toUpperCase() + label.slice(1), search };
 }
@@ -49,7 +61,7 @@ const worlds = new Map<string, World>();
 async function stillNews(all: WorldStories, language: string): Promise<WorldStories | null> {
   const topics = Object.values(all).flat().map((s) => ({ text: s.search, limit: 20, strictMatch: true }));
   // Ids only, so it takes nothing from the reader's daily reading.
-  const { topicResults } = await ArticleService.getArticleIdsForPersona({ topics, limitPerTopic: 20 }, language);
+  const { topicResults } = await ArticleService.getArticleIdsForPersona({ topics, limitPerTopic: 20 }, language, { noSyncStatus: true });
   const found = new Map(topicResults.map((r) => [r.topicText, r.articleIds.length]));
   // Nothing at all means the search is down or empty, not that every war ended.
   if (![...found.values()].some((n) => n > 0)) return null;
@@ -80,10 +92,8 @@ export function warmWorldStories(language: string): World {
   return world;
 }
 
-/** The checked stories, or after the wait only the two best known wars: an unchecked affair names a person. */
-async function worldStories(world: World, wait: Promise<undefined>): Promise<WorldStories> {
-  const live = await Promise.race([world.live, wait]);
-  if (live) return live;
+/** Without the check, only the two best known wars: an unchecked affair names a person. */
+async function uncheckedStories(world: World): Promise<WorldStories> {
   const named = await Promise.race([world.named, Promise.resolve(null)]);
   return { wars: named?.wars.slice(0, 2) ?? [], affairs: [], disputes: [] };
 }
@@ -132,13 +142,16 @@ function mix(world: WorldStories, today: TodayStories, country: string): FollowI
 /** Stories from a headline sent, with news still to come. */
 function todayStories(value: unknown, headlines: number, language: string): TodayStories {
   const seen = new Set<number>();
+  const word = (v: unknown) => text(v).toLowerCase();
   const open = (key: string) =>
     ideas(records(value, key).filter((r) => {
       const n = Number(r.headline);
       if (!Number.isInteger(n) || n < 1 || n > headlines || seen.has(n)) return false;
       seen.add(n);
+      const kind = word(r.kind);
+      if (!OPEN_KINDS.has(kind) || word(r.person) === 'private' || VIOLENT.test(text(r.search))) return false;
       // The model calls a ban on a product a one-day story more often than not, and it goes on for months.
-      return (String(r.news) !== 'days' || r.kind === 'product') && !DROPPED_KINDS.has(String(r.kind));
+      return word(r.news) !== 'days' || kind === 'product';
     }), language);
   return { national: open('national'), small: open('small') };
 }
@@ -147,17 +160,21 @@ function todayStories(value: unknown, headlines: number, language: string): Toda
 export async function suggestFollowIdeas(
   input: { country: { name: string }; headlines: readonly string[]; world?: readonly string[] },
   opts: OnboardingCallOptions,
-): Promise<FollowIdea[] | null> {
+): Promise<FollowIdeas | null> {
   const world = warmWorldStories(opts.language);
   const today = new Date().toISOString().slice(0, 10);
   const value = await runTask({ task: 'follow-today', country: input.country.name, headlines: input.headlines, world: input.world, today }, opts);
-  if (value === null) return null;
   const wait = new Promise<undefined>((resolve) => {
     setTimeout(resolve, WORLD_WAIT_MS);
   });
-  const big = await worldStories(world, wait);
+  const checked = await Promise.race([world.live, wait]);
+  if (value === null) {
+    const none = { national: [], small: [] };
+    return checked ? { rows: mix(checked, none, input.country.name), complete: false } : null;
+  }
+  const big = checked ?? (await uncheckedStories(world));
   const sent = Math.min(input.headlines.length, MAX_TODAY_HEADLINES) + Math.min(input.world?.length ?? 0, MAX_HINT_HEADLINES);
-  return mix(big, todayStories(value, sent, opts.language), input.country.name);
+  return { rows: mix(big, todayStories(value, sent, opts.language), input.country.name), complete: !!checked };
 }
 
 /** Tests: forget the named stories. */

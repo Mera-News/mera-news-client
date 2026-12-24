@@ -42,7 +42,7 @@ function cloudSchema(task: OnboardingPromptInput['task']): JsonSchema {
     loose.required = [];
     for (const { items } of Object.values(loose.properties)) {
       items.required = ['search'];
-      for (const key of ['headline', 'kind', 'news']) delete items.properties[key];
+      for (const key of ['headline', 'kind', 'news', 'person']) delete items.properties[key];
     }
     return loose as unknown as JsonSchema;
   }

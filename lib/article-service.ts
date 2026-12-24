@@ -1069,13 +1069,15 @@ export class ArticleService {
      *
      * One request: `query.topics` must fit the server's per-request limit, so
      * feed sync sends MAX_TOPICS_PER_BATCH at a time and owns retry and resume.
+     * `noSyncStatus`: for a caller that is no feed sync, so a failure never says the sync failed.
      */
     static async getArticleIdsForPersona(
         query: PersonaQueryInput,
         language?: string | null,
+        opts: { noSyncStatus?: boolean } = {},
     ): Promise<PersonaQueryResult> {
         try {
-            return await this.queryPersonaBatch(query, language);
+            return await this.queryPersonaBatch(query, language, opts);
         } catch (error) {
             logger.addBreadcrumb(
                 '[ArticleService] getArticleIdsForPersona FAILED',
@@ -1089,7 +1091,8 @@ export class ArticleService {
 
     private static async queryPersonaBatch(
         query: PersonaQueryInput,
-        language?: string | null,
+        language: string | null | undefined,
+        context: { noSyncStatus?: boolean },
     ): Promise<PersonaQueryResult> {
         const lang = newsLanguage(language);
         if (lang && !personaLanguageUnsupported) {
@@ -1098,7 +1101,7 @@ export class ArticleService {
                     query: GET_ARTICLE_IDS_FOR_PERSONA_FOR_LANGUAGE,
                     variables: { query, language: lang },
                     fetchPolicy: 'no-cache',
-                    context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
+                    context: { ...context, expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
                 });
                 return data?.articleIdsForPersona ?? { topicResults: [], headlineResults: [] };
             } catch (error) {
@@ -1113,6 +1116,7 @@ export class ArticleService {
             query: GET_ARTICLE_IDS_FOR_PERSONA,
             variables: { query },
             fetchPolicy: 'no-cache',
+            context,
         });
         return data?.articleIdsForPersona ?? { topicResults: [], headlineResults: [] };
     }
