@@ -64,7 +64,8 @@ export async function resolveFactsByTopicIds(
  * normalized topic text → distinct fact ids owning an active, live, positive-weight topic with
  * that text. Retrieval merges same-text topics and keeps the heaviest, so a row can be matched
  * under a topic that owns no fact while a fact topic with the same words exists. A fact whose start
- * day is still ahead owns nothing yet.
+ * day is still ahead counts only when no other fact asks for the text, so its row waits for it
+ * instead of being closed as nobody's.
  */
 export async function resolveFactsByNormalizedTopicTexts(
   texts: string[],
@@ -82,10 +83,14 @@ export async function resolveFactsByNormalizedTopicTexts(
     .fetch();
   const waiting = await waitingFactIds();
   for (const t of rows) {
-    if (!t.factId || waiting.has(t.factId)) continue;
+    if (!t.factId) continue;
     const ids = result.get(t.normalizedText) ?? [];
     if (!ids.includes(t.factId)) ids.push(t.factId);
     result.set(t.normalizedText, ids);
+  }
+  for (const [text, ids] of result) {
+    const live = ids.filter((id) => !waiting.has(id));
+    if (live.length > 0) result.set(text, live);
   }
   return result;
 }
@@ -103,7 +108,7 @@ export async function getLocalSuggestionServerIds(): Promise<string[]> {
 export async function loadSuggestions(): Promise<ForYouSuggestion[]> {
   // Intentionally uncapped: article_suggestions is bounded by the server's 48h
   // suggestion TTL, not by a query limit here.
-  const rows = await withoutWaiting(await articleSuggestionsCol.query().fetch(), ArticleSuggestionStatus.Unscored);
+  const rows = await withoutWaiting(await articleSuggestionsCol.query().fetch());
   if (rows.length === 0) return [];
   const factIdsBySuggestion = await loadFactIdsBySuggestion(rows.map((r) => r.id));
   const floors = await loadFactLevelFloors([...factIdsBySuggestion.values()].flat());
@@ -166,20 +171,18 @@ async function loadFactIdsBySuggestion(
 }
 
 /**
- * The rows minus those in `status` that only a fact still ahead of its start day asks for: no
- * scorer, count or list sees them, so nothing judges them until the fact starts. A row a live fact
- * or a headline also brought is kept.
+ * The rows minus those not read yet, or still owed a note, that only a fact ahead of its start day
+ * asks for: no scorer, note writer, count or list sees them until the fact starts. A row a live
+ * fact or a headline also brought is kept.
  */
-async function withoutWaiting(
-  rows: ArticleSuggestionModel[],
-  status: ArticleSuggestionStatus,
-): Promise<ArticleSuggestionModel[]> {
+async function withoutWaiting(rows: ArticleSuggestionModel[]): Promise<ArticleSuggestionModel[]> {
   if (rows.length === 0) return rows;
   const facts = await getFacts();
   const waiting = new Set(facts.filter((f) => isFactWaiting(f)).map((f) => f.id));
   if (waiting.size === 0) return rows;
   const live = new Set(facts.filter((f) => !waiting.has(f.id)).map((f) => f.id));
-  const held = rows.filter((r) => r.status === status && !isHeadlineScope(r.headlineScope)).map((r) => r.id);
+  const unfinished: string[] = [ArticleSuggestionStatus.Unscored, ArticleSuggestionStatus.ReasonPending];
+  const held = rows.filter((r) => unfinished.includes(r.status) && !isHeadlineScope(r.headlineScope)).map((r) => r.id);
   const factIds = await loadFactIdsBySuggestion(held);
   const waits = new Set(
     held.filter((id) => {
@@ -212,7 +215,7 @@ export async function getUnscoredSuggestionsWithFacts(
   const all = await articleSuggestionsCol
     .query(Q.where('status', ArticleSuggestionStatus.Unscored), Q.sortBy('first_pub_date', Q.desc))
     .fetch();
-  const rows = (await withoutWaiting(all, ArticleSuggestionStatus.Unscored)).slice(0, limit);
+  const rows = (await withoutWaiting(all)).slice(0, limit);
   if (rows.length === 0) return [];
 
   const ids = rows.map((r) => r.id);
@@ -250,7 +253,7 @@ export async function getUnscoredSuggestionsWithFacts(
 
 export async function countUnscoredSuggestions(): Promise<number> {
   const rows = await articleSuggestionsCol.query(Q.where('status', ArticleSuggestionStatus.Unscored)).fetch();
-  return (await withoutWaiting(rows, ArticleSuggestionStatus.Unscored)).length;
+  return (await withoutWaiting(rows)).length;
 }
 
 /**
@@ -265,7 +268,7 @@ export async function getOldestUnscoredCreatedAt(): Promise<number | null> {
       Q.sortBy('created_at', Q.asc),
     )
     .fetch();
-  return (await withoutWaiting(rows, ArticleSuggestionStatus.Unscored))[0]?.createdAt.getTime() ?? null;
+  return (await withoutWaiting(rows))[0]?.createdAt.getTime() ?? null;
 }
 
 export async function getScoredSuggestionsWithoutReasons(
@@ -282,7 +285,7 @@ export async function getScoredSuggestionsWithoutReasons(
   const all = await articleSuggestionsCol
     .query(Q.where('status', ArticleSuggestionStatus.ReasonPending))
     .fetch();
-  const rows = (await withoutWaiting(all, ArticleSuggestionStatus.ReasonPending)).slice(0, limit);
+  const rows = (await withoutWaiting(all)).slice(0, limit);
   if (rows.length === 0) return [];
 
   const ids = rows.map((r) => r.id);
@@ -337,7 +340,7 @@ export async function getUnscoredGroupingRows(): Promise<SuggestionGroupingRow[]
   const rows = await articleSuggestionsCol
     .query(Q.where('status', ArticleSuggestionStatus.Unscored), Q.sortBy('first_pub_date', Q.desc))
     .fetch();
-  return (await withoutWaiting(rows, ArticleSuggestionStatus.Unscored))
+  return (await withoutWaiting(rows))
     .filter((r) => r.status === ArticleSuggestionStatus.Unscored)
     .map(toGroupingRow);
 }

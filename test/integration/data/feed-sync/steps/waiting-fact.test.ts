@@ -20,7 +20,7 @@ import { loadSectionSnapshots } from '@/lib/stores/section-snapshots';
 import { flushSuggestionsRefresh } from '@/lib/services/SuggestionSyncService';
 import { useForYouStore } from '@/lib/stores/for-you-store';
 import { server } from '@/test/helpers';
-import { cleanupFeedSync, fetchAndDiff, hydrate, makeCtx, recordOps, resetFeedSyncMemory, seedInterest, serveHydrate, servePersona } from './support';
+import { cleanupFeedSync, fetchAndDiff, hydrate, makeCtx, recordOps, resetFeedSyncMemory, seedInterest, seedTracked, serveHydrate, servePersona } from './support';
 
 beforeEach(resetFeedSyncMemory);
 afterEach(async () => {
@@ -91,7 +91,8 @@ it('leaves the unread stories of a waiting fact unread, and reads them once it s
   server.use(servePersona({ topics }), ...serveHydrate().handlers);
   const t = makeCtx();
   await hydrate((await fetchAndDiff(t)).diff, t);
-  await saveScoringResult('judged', { relevance: 0.7, reason: 'Rio is where the trip goes', reasonSkipped: false });
+  await saveScoringResult('judged', { relevance: 0.7, reason: 'This story is about the trip', reasonSkipped: false });
+  expect(await statusOf('judged')).toBe('complete');
   await setFactStartsAt(rio, '2999-01-12');
 
   server.use(servePersona({ topics: { ...topics, 'formula 1': ['both', 'n1'] } }));
@@ -127,9 +128,33 @@ it('a waiting fact alone holds up no run and no note, until its start day', asyn
   expect(await countUnscoredSuggestions()).toBe(0);
   expect(await getOldestUnscoredCreatedAt()).toBeNull();
   expect(await getScoredSuggestionsWithoutReasons(1)).toEqual([]);
-  expect(await inFeedStore()).toEqual({ ids: ['owed'], unscoredCount: 0 });
+  // No note is on its way, so the row leaves the lists instead of saying one is being written.
+  expect(await inFeedStore()).toEqual({ ids: [], unscoredCount: 0 });
 
   jest.spyOn(Date, 'now').mockReturnValue(new Date('2999-01-12T08:00:00').getTime());
+  expect((await loadSuggestions()).map((s) => s._id).sort()).toEqual(['owed', 'r1']);
   expect(await toScore()).toEqual(['r1']);
   expect((await getScoredSuggestionsWithoutReasons(1)).map((c) => c.id)).toEqual(['owed']);
+});
+
+it('a start day set while a sync is downloading leaves what it brings unread, not scored 0', async () => {
+  await seedInterest('Trip to Rio', ['rio weather']);
+  server.use(servePersona({ topics: { 'rio weather': ['r1'] } }), ...serveHydrate({ gate: async () => setFactStartsAt(await idNamed('Trip to Rio'), '2999-01-12') }).handlers);
+  const t = makeCtx();
+
+  await hydrate((await fetchAndDiff(t)).diff, t);
+
+  expect(await statusOf('r1')).toBe('unscored');
+  expect(await toScore()).toEqual([]);
+});
+
+it('the same when a followed story asks for the same words', async () => {
+  await seedInterest('Trip to Rio', [{ text: 'rio weather', weight: 0.5 }]);
+  await seedTracked('rio weather');
+  server.use(servePersona({ topics: { 'rio weather': ['r1'] } }), ...serveHydrate({ gate: async () => setFactStartsAt(await idNamed('Trip to Rio'), '2999-01-12') }).handlers);
+  const t = makeCtx();
+
+  await hydrate((await fetchAndDiff(t)).diff, t);
+
+  expect(await statusOf('r1')).toBe('unscored');
 });
