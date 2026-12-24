@@ -66,7 +66,8 @@ import {
 } from './fact-normalise';
 import { withReaderDates } from '../../algorithms/written-dates';
 import { contentJaccard, isSubsetTopic, namesFact } from './topic-similarity';
-import { departureEntry, destinationOf, isDepartureStatement, isTripUnderWayOrPast, isTripEntry, monthOfUnclearYear, ownTripIn, readTripAnswer, readTripEnd, sameDestination, saysItsEnd, travelModeOf, tripFromWords, tripOfDeparture, tripOnFile, TRAVEL_KEY, whenOf, withWhen, type TravelMode } from './trip';
+import { callsOffTrip, departureEntry, destinationOf, endOfLength, isDepartureStatement, isHomePlace, isTripUnderWayOrPast, isTripEntry, losesWords, monthOfUnclearYear, notBeforeStart, ownTripIn, readsAsEnglish, readTripAnswer, readTripEnd, samePlace, saysItsEnd, similarTripOnFile, statesOwnTrip, travelModeOf, tripFromWords, tripOfDeparture, tripOnFile, tripsCalledOff, TRAVEL_KEY, whenOf, withWhen, type TravelMode } from './trip';
+import { isCountryName } from '../../algorithms/country-utils';
 
 /** A forced offer's grounding: a shared subject word, or a number the text
  *  carries. `namesFact` ignores numbers, and "Age: 34" from "I'm 34" is the
@@ -618,7 +619,10 @@ async function storeTrip(
     const bare = String(entry.statement).replace(told ?? '', '').replace(/[\s,]+$/, '');
     entry.statement = `${bare}, ${told ? `${known} ${told}` : known}`;
   }
-  if (ends_at !== undefined && saysItsEnd(`${params.userMessage}. ${String(trip.statement)}`)) entry.ends_at = ends_at;
+  const when = whenOf(String(entry.statement));
+  const now = params.deps.now?.() ?? Date.now();
+  const end = endOfLength(when, now) ?? (saysItsEnd(`${params.userMessage}. ${String(trip.statement)}`) ? notBeforeStart(ends_at, when, now) : undefined);
+  if (end !== undefined) entry.ends_at = end;
   const out = await params.deps.tools.saveTrip?.({ entry, tripId });
   if (!out?.id) return false;
   params.state.turn.tripFactId = out.id;
@@ -757,7 +761,10 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   if (openFact && end) {
     turn.pendingChoice = null;
     const trip = {
-      ...(tripAsk?.trip ?? { questionnaire_attribute: TRAVEL_KEY }), statement: `Trip to ${openTo}`, ...(end.endsAt ? { ends_at: end.endsAt } : {}),
+      ...(tripAsk?.trip ?? { questionnaire_attribute: TRAVEL_KEY }),
+      // With no home on file the fact is the trip as told, and keeps its other words.
+      statement: isDepartureStatement(openFact.statement) ? `Trip to ${openTo}` : openFact.statement.replace(whenOf(openFact.statement) ?? '', '').replace(/[\s,]+$/, ''),
+      ...(end.endsAt ? { ends_at: end.endsAt } : {}),
     };
     return answerTripQuestion(params, { stage: 'when', trip, mode: travelModeOf(openFact.statement) }, { when: end.when, mode: travelModeOf(userMessage) });
   }
@@ -1054,21 +1061,51 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   /** Trips that need no question, stored at the end of the turn. */
   const tripsToStore: { trip: Record<string, unknown>; tripId: string | null }[] = [];
   const ownTrip = deps.tools.saveTrip && !moreOptionsMode ? ownTripIn(userMessage) : null;
+  const calledOff = callsOffTrip(userMessage);
   /** "in March 27": the month is stored and the loop asks when, whatever the model read into it. */
-  const unclearWhen = ownTrip === null ? null : monthOfUnclearYear(ownTrip, deps.now?.() ?? Date.now());
+  const unclearWhen = ownTrip === null ? null : monthOfUnclearYear(ownTrip.words, deps.now?.() ?? Date.now());
   /**
    * Where a trip goes without a tap: over the stored trip its question is open for, over a stored one to the
    * same place that has no time yet, or in as a new fact when the reader stated it as their own. Null: a card.
    */
-  const storeTarget = (e: Record<string, unknown>): { tripId: string | null } | null => {
-    if (!deps.tools.saveTrip) return null;
+  const storeTarget = async (e: Record<string, unknown>, fromWords = false): Promise<{ tripId: string | null } | null> => {
+    if (!deps.tools.saveTrip || calledOff) return null;
+    const facts = state.persona.facts;
     const statement = String(e.statement);
     const to = destinationOf(statement);
-    if (openTrip !== null && sameDestination(to, openTo)) return { tripId: openTrip };
-    if (ownTrip === null || isTripUnderWayOrPast(statement)) return null;
-    const filed = to ? tripOnFile(to, state.persona.facts) : null;
-    if (filed === null) return typeof e.replaces === 'string' ? null : { tripId: null };
-    return whenOf(state.persona.facts.find((f) => f.id === filed)!.statement) === null ? { tripId: filed } : null;
+    if (!to || isHomePlace(to, facts) || !statesOwnTrip(statement)) return null;
+    const next = String(departureEntry(e, facts, null)?.statement ?? statement);
+    /** Written over in place only when nothing the fact says is lost; else a card shows the change. */
+    const over = (id: string): { tripId: string } | null => (losesWords(facts.find((f) => f.id === id)?.statement ?? '', next) ? null : { tripId: id });
+    if (openTrip !== null && samePlace(to, openTo)) return over(openTrip);
+    if (ownTrip === null || isTripUnderWayOrPast(statement) || !/^\p{Lu}/u.test(to)) return null;
+    // "Going to" alone, or a place the loop cut from the words itself, must be a real place.
+    const filed = tripOnFile(to, facts);
+    const sure = filed !== null || (ownTrip.namesTravel && (!fromWords || userMessage.includes(to)));
+    if (!sure && !(await isRealPlace(to))) return null;
+    if (filed === null) return typeof e.replaces === 'string' || similarTripOnFile(to, facts) ? null : { tripId: null };
+    return whenOf(facts.find((f) => f.id === filed)!.statement) === null ? over(filed) : null;
+  };
+  /** A country, or a town the place service knows by exactly this name. An unreachable service is a no. */
+  const isRealPlace = async (name: string): Promise<boolean> => {
+    if (isCountryName(name)) return true;
+    // Never `userTerm`: a prefix match carries the reader's own word there, whatever it was.
+    const named = (p: Place): boolean => samePlace(p.locality, name);
+    if ([...placeCandidates, ...resolvedPlacesThisTurn].some(named)) return true;
+    const out = await deps.tools.lookupPlace({ query: name });
+    return out.status === 'resolved' && out.places.some(named);
+  };
+  /** A statement that turned out not to be offered: a later card for it must not read as a repeat. */
+  const forgetOffer = (statement: string): void => {
+    const at = proposals.findIndex((p) => p.statement === statement);
+    if (at >= 0) proposals.splice(at, 1);
+    proposedStatements.delete(statement.toLowerCase());
+    const o = offeredThisTurn.indexOf(statement.toLowerCase());
+    if (o >= 0) offeredThisTurn.splice(o, 1);
+  };
+  const withdrawEntry = (list: Record<string, unknown>[], entry: Record<string, unknown>): void => {
+    list.splice(list.indexOf(entry), 1);
+    forgetOffer(String(entry.statement));
   };
   const store = async (trip: Record<string, unknown>, mode: TravelMode | null, tripId: string | null): Promise<boolean> => {
     if (!(await storeTrip(params, legs, trip, mode, tripId))) return false;
@@ -1947,8 +1984,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         // THE SKILL ASKS ABOUT A TRIP IT HAS NOT OFFERED: the trip is stored first, in the reader's own words, so
         // leaving now loses nothing. Its answer rewords that fact.
         const told: Record<string, unknown> | null = isFactSkill(skillLoaded) && ownTrip !== null && openTrip === null && heldTrip === null && tripToAskHow === null
-          ? tripFromWords(ownTrip) : null;
-        const target = told ? storeTarget(told) : null;
+          ? tripFromWords(ownTrip.words) : null;
+        const target = told ? await storeTarget(told, true) : null;
         if (told && routeKind && (deps.skillIds() as readonly string[]).includes(`topics/${routeKind}`)) told.topic_skill_id = `topics/${routeKind}`;
         if (told && target && unclearWhen !== null) {
           // One question a turn, and when it is comes first.
@@ -2408,10 +2445,18 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         // the prompt, the departure came 0 times in 9 and the when question
         // was skipped. Only the first trip, and never after the loop already
         // asked about one last turn.
+        // A TRIP THEY CALLED OFF is never offered or asked about; one on file is offered for removal at the end.
+        for (const e of calledOff ? [...sanitised] : []) {
+          if (!isTripEntry(e) && !isDepartureStatement(String(e.statement))) continue;
+          withdrawEntry(sanitised, e);
+          droppedNegativeOffer = true;
+        }
         for (const e of [...sanitised]) {
           if (!isTripEntry(e) || heldTrip !== null || tripToAskHow !== null) continue;
+          // "Sister is travelling to Rome" stays hers: no departure of the reader's stands in for it.
+          if (isRelationalStatement(String(e.statement)) && !statesOwnTrip(String(e.statement))) continue;
           // shortcut: the time words are English, so only an English message in an English chat is judged undated; upgrade with time words per language.
-          const timeReadable = (state.persona.languageName ?? 'English') === 'English' && /\p{Script=Latin}/u.test(userMessage);
+          const timeReadable = (state.persona.languageName ?? 'English') === 'English' && (readsAsEnglish(userMessage) || whenOf(userMessage) !== null);
           // A time in the trip the message never gave was made up ("next weekend" for no time at all): it goes.
           // Not on an answer to a question about the trip: its time came in an earlier message.
           const said = unclearWhen !== null ? null : whenOf(userMessage);
@@ -2431,14 +2476,6 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           const when = whenOf(tripStatement) ?? said;
           // An end day, or an answer to a question already asked, is never asked when again.
           const answered = choiceWasWaiting || typeof e.ends_at === 'string';
-          const withdraw = (statement: string, entry: Record<string, unknown> = e): void => {
-            sanitised.splice(sanitised.indexOf(entry), 1);
-            const at = proposals.findIndex((p) => p.statement === statement);
-            if (at >= 0) proposals.splice(at, 1);
-            proposedStatements.delete(statement.toLowerCase());
-            const o = offeredThisTurn.indexOf(statement.toLowerCase());
-            if (o >= 0) offeredThisTurn.splice(o, 1);
-          };
           // The model's own departure to this trip's place (never one the loop built for another trip).
           const ownDeparture = (): Record<string, unknown> | undefined => {
             const to = destinationOf(String(e.statement))?.toLocaleLowerCase();
@@ -2448,8 +2485,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           if (!when && timeReadable && tripAsk === null && !answered && !isTripUnderWayOrPast(`${userMessage} ${tripStatement}`)) {
             // The when answer writes the departure, so the model's undated one goes with the trip.
             const undated = ownDeparture();
-            if (undated) withdraw(String(undated.statement), undated);
-            withdraw(tripStatement);
+            if (undated) withdrawEntry(sanitised, undated);
+            withdrawEntry(sanitised, e);
             heldTrip = e;
             continue;
           }
@@ -2478,7 +2515,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
               const o = offeredThisTurn.indexOf(ownWas.toLowerCase());
               if (o >= 0) offeredThisTurn[o] = String(own.statement).toLowerCase();
             }
-            withdraw(String(e.statement));
+            withdrawEntry(sanitised, e);
             continue;
           }
           // A stay under way or over has no getting there: the trip stands as it is.
@@ -2488,8 +2525,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           if (!from) continue;
           // The departure names both ends, so it REPLACES the trip: two cards
           // for one trip read as a duplicate. Held until the reader says how.
-          withdraw(String(e.statement));
-          if (mode === null && tripAsk === null) {
+          withdrawEntry(sanitised, e);
+          // In another language a trip that is only offered goes on its card now: nothing waits behind a question.
+          if (mode === null && tripAsk === null && (timeReadable || (await storeTarget(e)) !== null)) {
             tripToAskHow = e;
             continue;
           }
@@ -2501,9 +2539,9 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           proposedStatements.add(statement.toLowerCase());
           offeredThisTurn.push(statement.toLowerCase());
         }
-        // THE MODEL'S OWN DEPARTURE UPDATES a saved trip to the same place, as the loop's does.
+        // THE MODEL'S OWN TRIP OR DEPARTURE UPDATES a saved trip to the same place, as the loop's does.
         for (const x of sanitised) {
-          if (loopDepartures.has(x) || typeof x.replaces === 'string' || !isDepartureStatement(String(x.statement))) continue;
+          if (loopDepartures.has(x) || typeof x.replaces === 'string' || !(isTripEntry(x) || isDepartureStatement(String(x.statement)))) continue;
           const to = destinationOf(String(x.statement));
           const filed = to ? tripOnFile(to, state.persona.facts) : null;
           if (filed) x.replaces = filed;
@@ -2511,7 +2549,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         // THE READER'S OWN TRIP IS STORED, NOT OFFERED: it never waits for a tap.
         for (const x of [...sanitised]) {
           if (!isTripEntry(x) && !isDepartureStatement(String(x.statement))) continue;
-          const target = storeTarget(x);
+          const target = await storeTarget(x);
           if (!target) continue;
           sanitised.splice(sanitised.indexOf(x), 1);
           // A departure the model wrote with no mode is asked how, as the loop's own is.
@@ -2520,8 +2558,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
             ? tripOfDeparture(x) : null;
           if (asked) {
             // Not offered, so it does not count as the departure the question below waits for.
-            const at = proposals.findIndex((p) => p.statement === x.statement);
-            if (at >= 0) proposals.splice(at, 1);
+            forgetOffer(String(x.statement));
             tripToAskHow = asked;
             continue;
           }
@@ -3332,19 +3369,26 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       : proposals.some((p) => (isTripEntry({ statement: p.statement }) || isDepartureStatement(p.statement)) && destinationOf(p.statement)?.toLocaleLowerCase() === heldTo);
     // The trip the loop asks about is stored before the question, as far as it is known.
     const asking = heldTrip ?? tripToAskHow;
-    const target = asking ? storeTarget(asking) : null;
+    const target = asking ? await storeTarget(asking) : null;
     for (const { trip, tripId } of tripsToStore) {
       if (await store(trip, null, tripId)) proposedSomething = true;
-      else late.push(trip);
+      else {
+        forgetOffer(String(trip.statement));
+        late.push(trip);
+      }
     }
     if (tripsToStore.length > 0 && !cleanProse(reply).trim()) acknowledgement = '';
     const storedAsking = asking !== null && target !== null
       && (await store(withWhen(asking, heldTrip !== null ? unclearWhen : null), travelModeOf(userMessage), target.tripId));
     if (storedAsking) proposedSomething = true;
+    // Nothing was kept: the trip goes on a card with nothing asked first, and no sentence says it is saved.
+    const notKept = asking !== null && target !== null && !storedAsking;
+    if (notKept) late.push(departureEntry(asking, state.persona.facts, travelModeOf(userMessage)) ?? asking);
+    if (late.length > 0) reply = withoutTurnClaims(cleanProse(reply).trim());
     if (tripAsk && !tripWasStored && !sameTripOffered) late.push(departureEntry(tripAsk.trip, state.persona.facts, tripAsk.mode) ?? tripAsk.trip);
     let askWhen = false;
     // The skill asked its own question: the trip waits for that answer, and the loop asks nothing.
-    if (heldTrip !== null && !factSkillAsked) {
+    if (heldTrip !== null && !factSkillAsked && !notKept) {
       // One question per turn: beside a chip question the trip goes as it stands.
       if (turn.pendingChoice === null) askWhen = true;
       else if (!storedAsking) late.push(departureEntry(heldTrip, state.persona.facts, travelModeOf(userMessage)) ?? heldTrip);
@@ -3355,7 +3399,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     const askedTripOffered = askTo === null
       ? departureOffered
       : proposals.some((p) => isDepartureStatement(p.statement) && destinationOf(p.statement)?.toLocaleLowerCase() === askTo);
-    if (tripToAskHow !== null && !askedTripOffered) {
+    if (tripToAskHow !== null && !askedTripOffered && !notKept) {
       if (turn.pendingChoice === null && !askWhen) askHow = true;
       else if (!storedAsking) late.push(departureEntry(tripToAskHow, state.persona.facts, null) ?? tripToAskHow);
     }
@@ -3393,6 +3437,22 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     }
     if ((entries.length > 0 || askWhen || storedAsking || tripsToStore.length > 0) && (terminalReason === 'no-proposal' || terminalReason === 'leg-cap')) terminalReason = 'settled';
     turn.tripFactId = turn.pendingChoice !== null || turn.tripAsk ? openTrip : null;
+    // A STORED TRIP THEY CALLED OFF: the delete card, when nothing else is on screen.
+    const dropped = deleteCardOffered || proposedSomething || turn.pendingChoice !== null || cardThisTurn !== null
+      ? [] : tripsCalledOff(userMessage, state.persona.facts);
+    if (dropped.length > 0) {
+      const leg = syntheticLeg(legs.length, 'deleteUserFacts', { fact_ids: dropped.map((f) => f.id) }, {
+        error: 'The card asks the user to confirm this removal. Do not ask again.',
+        pendingFactIds: dropped.map((f) => f.id),
+        pendingStatements: dropped.map((f) => f.statement),
+      });
+      legs.push(leg);
+      params.onLeg?.(leg);
+      deleteCardOffered = true;
+      proposedSomething = true;
+      reply = withoutTurnClaims(cleanProse(reply).trim());
+      if (terminalReason === 'no-proposal' || terminalReason === 'leg-cap') terminalReason = 'settled';
+    }
   }
 
   // ---- A RESOLVED PLACE THE TURN NEVER OFFERED -----------------------------

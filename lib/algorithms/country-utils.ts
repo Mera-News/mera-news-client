@@ -38,3 +38,6 @@ export const getCountryName = (alpha3Code: string): string => {
         alpha3Code
     );
 };
+
+/** An English country name ("Japan"), in any of its usual spellings. */
+export const isCountryName = (name: string): boolean => countries.getAlpha2Code(name.trim(), 'en') !== undefined;

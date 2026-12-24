@@ -3,7 +3,7 @@
 // asked when first; a departure with no mode is asked how, with three chips.
 
 import { createAgentState, runAgentTurn, type AgentPersona, type AgentState } from '@/lib/mera-harness/core/core';
-import { departureEntry, monthOfUnclearYear, ownTripIn, readTripAnswer, readTripEnd, saysItsEnd, travelModeOf, tripFromWords, whenOf } from '@/lib/mera-harness/core/trip';
+import { departureEntry, losesWords, monthOfUnclearYear, notBeforeStart, ownTripIn, readTripAnswer, readTripEnd, saysItsEnd, similarTripOnFile, travelModeOf, TRAVEL_KEY, tripFromWords, tripOnFile, tripsCalledOff, whenOf } from '@/lib/mera-harness/core/trip';
 import type { AgentDeps, AgentModelResult, AgentTurnResult, Place } from '@/lib/mera-harness/core/types';
 
 const HOME_KEY = 'location: neighborhood/area, city, and country (preserve specifics)';
@@ -524,10 +524,60 @@ describe('the reader\'s own trip', () => {
     'I often fly to London',
     'I loved my trip to Oslo',
     'Trip in Lissabon volgende week',
+    "I'm going to vote in March",
+    "I'm going to retire next year",
+    "I'm going to stop eating meat",
+    "I'm going to invest in Tesla",
+    "I'm no longer going to New York",
+    'I called off my trip to Rome',
+    "I'm skipping my trip to Oslo",
+    'Back from my holiday to Spain',
+    "I'm back from my holiday to Spain",
+    'I go to Amsterdam for work on Mondays',
+    'I travel to London for work',
+    'I took a trip to Rome',
+    'I work in the travel industry in Paris',
+    'I write about flying to Mars',
+    'I booked a flight to Rome for my parents',
   ])('not: %s', (message) => expect(ownTripIn(message)).toBeNull());
 
+  it('names travel, or only a place to look up', () => {
+    expect(ownTripIn("I'm flying to Rome")?.namesTravel).toBe(true);
+    expect(ownTripIn("I booked a flight to Paris for my sister's wedding")?.namesTravel).toBe(true);
+    expect(ownTripIn("I'm going to Rome")?.namesTravel).toBe(false);
+  });
+
+  it('a dropped trip is the one it names, or the only one; a hotel, a stopover or another plan is not one', () => {
+    const rome = { id: 'rome', statement: 'Travelling from Berlin to Rome, in May', attribute: TRAVEL_KEY };
+    const york = { id: 'york', statement: 'Trip to New York City', attribute: TRAVEL_KEY };
+    const dropped = (message: string, facts = [rome, york]) => tripsCalledOff(message, facts).map((f) => f.id);
+    expect(dropped('I called off my trip to Rome')).toEqual(['rome']);
+    expect(dropped("I'm no longer going to New York")).toEqual(['york']);
+    expect(dropped("We aren't flying to Rome any more")).toEqual(['rome']);
+    expect(dropped('My trip was cancelled')).toEqual([]);
+    expect(dropped('My trip was cancelled', [rome])).toEqual(['rome']);
+    expect(dropped('I cancelled my trip to Oslo', [rome])).toEqual([]);
+    for (const kept of ["I'm flying to Rome with free cancellation", "I'm flying to Rome with a stop in Milan", "I cancelled my old flight, I'm flying to Rome on Monday", "I'm not going to work today"]) {
+      expect(dropped(kept, [rome])).toEqual([]);
+    }
+  });
+
+  it('one place has one name, and a longer name is not the same place', () => {
+    const facts = [{ id: 'a', statement: 'Trip to New York', attribute: TRAVEL_KEY }, { id: 'b', statement: 'Trip to Porto', attribute: TRAVEL_KEY }];
+    expect(tripOnFile('New York City', facts)).toBe('a');
+    expect(tripOnFile('Porto Santo', facts)).toBeNull();
+    expect(similarTripOnFile('Porto Santo', facts)).toBe(true);
+    expect(similarTripOnFile('Lisbon', facts)).toBe(false);
+  });
+
+  it('a trip that says more than its place, time and mode loses words to one that does not', () => {
+    expect(losesWords("Trip to Paris for my sister's wedding", 'Taking the train from Amsterdam to Paris')).toBe(true);
+    expect(losesWords('Travelling from Amsterdam to Paris, in May', 'Flying from Amsterdam to Paris, in June')).toBe(false);
+    expect(losesWords('Trip to Paris', 'Taking the train from Amsterdam to Paris')).toBe(false);
+  });
+
   it('gives the trip in the reader\'s words, from where they state it', () => {
-    const from = (message: string) => tripFromWords(ownTripIn(message)!)?.statement ?? null;
+    const from = (message: string) => tripFromWords(ownTripIn(message)?.words ?? '')?.statement ?? null;
     expect(from("I'm traveling to new york in march")).toBe('Trip to New York, in march');
     expect(from("I live in Berlin and I'm flying to Rome next week")).toBe('Trip to Rome, next week');
     expect(from("I'm going to Lisbon. I live in Berlin")).toBe('Trip to Lisbon');
@@ -549,14 +599,26 @@ describe('the reader\'s own trip', () => {
     expect(end('Two weeks')).toEqual({ when: '27 March for two weeks', endsAt: '2027-04-10' });
     expect(end('about 10 days')).toEqual({ when: '27 March for 10 days', endsAt: '2027-04-06' });
     expect(end('One month', 'in march')).toEqual({ when: 'in march for one month', endsAt: '2027-05-01' });
-    expect(end('Two weeks', 'next week')).toEqual({ when: 'next week for two weeks', endsAt: null });
+    // A rough start counts from the latest day it can mean (24 December 2026 is a Thursday).
+    for (const [when, endsAt] of [
+      ['next week', '2027-01-17'], ['this week', '2027-01-10'], ['this weekend', '2027-01-10'], ['tomorrow', '2027-01-08'],
+      ['on Friday', '2027-01-08'], ['next month', '2027-02-14'], ['in summer', '2027-10-06'], ['in 2 weeks', '2027-01-21'],
+    ]) {
+      expect(end('Two weeks', when)).toEqual({ when: `${when} for two weeks`, endsAt });
+    }
     expect(end("I'll be back on 10 april")).toEqual({ when: '27 March until 10 April', endsAt: '2027-04-10' });
     expect(end('10 April')).toEqual({ when: '27 March until 10 April', endsAt: '2027-04-10' });
     expect(end('3 January', '28 December')).toEqual({ when: '28 December until 3 January', endsAt: '2027-01-03' });
     expect(end('10 April', 'in March', 'When does this trip end?')).toEqual({ when: 'in March until 10 April', endsAt: '2027-04-10' });
+    expect(notBeforeStart('2026-12-31', 'next week', now)).toBe('2027-01-03');
+    expect(notBeforeStart('2027-01-10', 'next week', now)).toBe('2027-01-10');
+    expect(notBeforeStart('2027-01-15', 'on 27 March', now)).toBe('2027-01-15');
     // Not an end: a first day, a second trip, a question, or a trip that already has one.
     expect(end('27 March', 'in March', 'When are you going?')).toBeNull();
     expect(end('Also Paris for two weeks')).toBeNull();
+    for (const other of ['no news for two weeks', 'mute sport for a week', 'show me less for two weeks', 'jazz for two weeks']) expect(end(other)).toBeNull();
+    expect(readTripAnswer('when', 'mute sport next week')).toBeNull();
+    expect(readTripAnswer('when', 'no idea')).not.toBeNull();
     expect(end('Is two weeks enough?')).toBeNull();
     expect(end('Two weeks', '27 March to 3 April')).toBeNull();
     expect(end('I worked there for two weeks as a nurse')).toBeNull();

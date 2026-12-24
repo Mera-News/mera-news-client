@@ -12,17 +12,21 @@ import { addFact, deleteFact, getFacts } from '@/lib/database/services/fact-serv
 import { getByFact } from '@/lib/database/services/topic-service';
 import { handleTopicGenJob, type TopicGenPayload } from '@/lib/inference/handlers/topic-gen-handler';
 import { useFloatingChatStore } from '@/lib/stores/floating-chat-store';
-import { mockGateway, server } from '@/test/helpers';
+import { mockGateway, mockGql, server } from '@/test/helpers';
 import { isRouteLeg, reply, resetChatModules, systemOf, toolCall } from '@/test/integration/chat/_helpers';
 import { assistantTexts, attachCloud, cloud, settle, turnDone } from './kit';
 
 jest.setTimeout(60_000);
 beforeEach(async () => {
   resetChatModules();
+  server.use(mockGql('PlaceSearch', (variables) => ({ placeSearch: towns(String(variables.query)) })));
   await addFact('Lives in Amsterdam', undefined, { attribute: 'location: neighborhood/area, city, and country (preserve specifics)' });
 });
 afterEach(settle);
 
+/** The place service knows these towns, and nothing else a reader may be "going to". */
+const towns = (query: string) => ['Lisbon', 'Paris', 'Rome', 'New York City'].filter((t) => t.toLowerCase().startsWith(query.toLowerCase()))
+  .map((city) => ({ _id: city, city, region: '', countryCode: 'PT', displayName: city, normalized: city.toLowerCase(), population: 500_000, search_keys: [city.toLowerCase()] }));
 const TRIP_KEY = 'planned_travel: upcoming trips';
 const HOME = 'Lives in Amsterdam';
 /** The dates stay ahead whenever this runs. */
@@ -237,6 +241,113 @@ describe('a trip the reader states', () => {
     await say(`March ${YEAR}`);
     expect(await trips()).toMatchObject([{ statement: `Travelling from Amsterdam to New York, March ${YEAR}` }]);
   });
+});
+
+describe('what is not a trip, or not a new one, is never stored without a tap', () => {
+  it.each([
+    ['not a trip', "I'm going to vote in March", 'Trip to vote in March'],
+    ['not a place', "I'm going to Wobblefest in March", 'Trip to Wobblefest in March'],
+    ['dropped', "I'm no longer going to Lisbon", 'Trip to Lisbon'],
+    ['a routine to where they live', 'I go to Amsterdam for work on Mondays', 'Trip to Amsterdam for work'],
+    ['the city they live in', "I'm travelling to Amsterdam in May", 'Trip to Amsterdam in May'],
+  ])('%s', async (_name, message, statement) => {
+    const { say } = await chat(() => reply('', trip(statement)));
+    await say(message);
+    expect(await trips()).toEqual([]);
+    expect(saved()).toEqual([]);
+  });
+
+  it('a question asked first does not store what is not a trip', async () => {
+    const { say } = await chat(() => reply('', askEnd));
+    await say("I'm going to vote in March");
+    expect(await trips()).toEqual([]);
+  });
+
+  it('a stored trip they called off is offered for removal, and never asked about', async () => {
+    await addFact('Travelling from Amsterdam to Rome', undefined, { attribute: TRIP_KEY });
+    const { say } = await chat(() => reply('', trip('Trip to Rome')));
+    await say('I called off my trip to Rome');
+    expect(assistantTexts().map(([, t]) => t)).not.toContain('chat.tripWhen');
+    expect(offers()).toEqual([]);
+    const removal = cloud().messages.flatMap((m) => m.toolCalls ?? []).find((t) => t.name === 'deleteUserFacts');
+    expect(removal?.result).toMatchObject({ pendingStatements: ['Travelling from Amsterdam to Rome'] });
+    expect(await trips()).toHaveLength(1);
+  });
+
+  it('a trip that says why keeps its words: the change is a card', async () => {
+    await addFact("Trip to Paris for my sister's wedding", undefined, { attribute: TRIP_KEY });
+    const { say } = await chat(() => reply('', trip('Trip to Paris next week')));
+    await say("I'm travelling to Paris next week by train");
+    expect(await trips()).toMatchObject([{ statement: "Trip to Paris for my sister's wedding" }]);
+    expect(offers()).toEqual(['Taking the train from Amsterdam to Paris, next week']);
+  });
+
+  it('the longer name of a stored place is that trip, and a different place with a longer name is a card', async () => {
+    await addFact('Travelling from Amsterdam to New York', undefined, { attribute: TRIP_KEY });
+    await addFact('Travelling from Amsterdam to Porto', undefined, { attribute: TRIP_KEY });
+    const { say } = await chat((message) => reply('', trip(message.includes('Porto') ? 'Trip to Porto Santo in June' : 'Trip to New York City in May')));
+    await say("I'm travelling to New York City in May by train");
+    await say("I'm flying to Porto Santo in June");
+    expect((await trips()).map((f) => f.statement).sort()).toEqual([
+      'Taking the train from Amsterdam to New York City, in May', 'Travelling from Amsterdam to Porto',
+    ]);
+    expect(offers()).toEqual(['Flying from Amsterdam to Porto Santo, in June']);
+  });
+
+  it('a message about the news leaves the open trip alone', async () => {
+    const { say } = await chat((message) => reply('', message.startsWith("I'm") ? trip('Trip to Lisbon next week') : toolCall('saveExtractedFacts', { extracted_user_information: [] })));
+    await say("I'm travelling to Lisbon next week");
+    const [{ statement }] = await trips();
+    await say('no news for two weeks');
+    expect(await trips()).toMatchObject([{ statement }]);
+  });
+});
+
+it('a trip told by a rough start and its length ends', async () => {
+  const { say } = await chat(() => reply('', askEnd));
+  await say("I'm travelling to New York next week");
+  await say('Two weeks');
+  const [fact] = await trips();
+  expect(fact.statement).toBe('Travelling from Amsterdam to New York, next week for two weeks');
+  expect(factEndsAt(fact)).not.toBeNull();
+});
+
+it.each([
+  ['with its question open', 'Trip to Lisbon in May'],
+  ['with nothing left to ask', 'Trip to Lisbon in May by train'],
+])('a trip the phone could not store is on a card, and nothing says it is saved (%s)', async (_name, statement) => {
+  const write = jest.spyOn(database.get('facts'), 'create').mockRejectedValue(new Error('disk full'));
+  const { say } = await chat(() => reply("I've saved your trip.", trip(statement)));
+  await say(`I'm travelling to Lisbon in May${statement.endsWith('train') ? ' by train' : ''}`);
+  write.mockRestore();
+  expect(await trips()).toEqual([]);
+  expect(saved()).toEqual([]);
+  expect(offers()).toHaveLength(1);
+  expect(assistantTexts().map(([, t]) => t).join(' ')).not.toContain('saved');
+});
+
+describe('a trip told in another language is on its card at once', () => {
+  it.each([
+    ['Dutch', 'Ik ga in maart naar Lissabon'],
+    ['Japanese', '3月にリスボンに行きます'],
+  ])('%s: with its time, and no question in front of it', async (_name, message) => {
+    const { say } = await chat(() => reply('', trip('Trip to Lisbon, in March')));
+    await say(message);
+    expect(offers()).toEqual(['Travelling from Amsterdam to Lisbon, in March']);
+    expect(question()).toBeUndefined();
+    expect(assistantTexts().map(([, t]) => t)).not.toContain('chat.tripWhen');
+    expect(await trips()).toEqual([]);
+  });
+});
+
+it("somebody else's trip beside the reader's own is not stored", async () => {
+  const { say } = await chat(() => reply('', toolCall('saveExtractedFacts', { extracted_user_information: [
+    { statement: 'Trip to Lisbon in May', questionnaire_attribute: TRIP_KEY },
+    { statement: 'Sister is travelling to Rome in May', questionnaire_attribute: TRIP_KEY },
+  ] })));
+  await say("My sister is travelling to Rome in May and I'm flying to Lisbon in May");
+  expect((await trips()).map((f) => f.statement)).toEqual(['Flying from Amsterdam to Lisbon, in May']);
+  expect(offers()).toEqual(['Sister is travelling to Rome in May']);
 });
 
 describe('what is not the reader\'s own plan stays a card', () => {
