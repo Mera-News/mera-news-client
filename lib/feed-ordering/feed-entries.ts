@@ -284,31 +284,38 @@ export function isAwaitingNote(s: Pick<ForYouSuggestion, 'status' | 'reason'>): 
   return notePendingMode(s, false) !== undefined;
 }
 
+/** The article a row's card shows. */
+type ShownArticle = (it: FeedListItem) => ForYouSuggestion;
+
+/** By default, the row's own representative. The screen passes the article the
+ *  card actually SHOWS instead, frozen for the session. */
+const representative: ShownArticle = (it) => it.suggestion;
+
+/** Low or below by the card's chip, so publication tags never lift a Low over a Medium. */
+export function isLowStory(s: Pick<ForYouSuggestion, 'relevance'>): boolean {
+  return relevanceBandRank(s.relevance ?? 0) > relevanceBandRank(DEFAULT_HARNESS_CONFIG.articlePipeline.mediumPriorityCutoff);
+}
+
 /** Project a Feed row onto the shared ordering facts. */
 function feedPriorityFacts(
   item: FeedListItem,
   cardStates: Record<string, CardStateRecord>,
   openedArticleIds: Set<string>,
   nowMs: number,
-  awaitingNote: (it: FeedListItem) => boolean,
+  shown: ShownArticle,
   ctx: RankingContext | null = null,
 ): PriorityFacts {
   const tier = seenTierOfEntry(item, cardStates, openedArticleIds);
   const band = baseBand(item, ctx);
   const facts = { relevance: item.suggestion.relevance ?? 0, viewed: tier > 0, tier };
   if (tier !== 0) return { ...facts, band };
-  // Low by the card's chip, so publication tags never lift a Low over a Medium.
-  const low = relevanceBandRank(facts.relevance) > relevanceBandRank(DEFAULT_HARNESS_CONFIG.articlePipeline.mediumPriorityCutoff);
+  const low = isLowStory(shown(item));
   const score = freshnessScore(item, nowMs, ctx);
-  if (awaitingNote(item)) return { ...facts, band: low ? PENDING_LOW_GROUP : PENDING_GROUP, score };
+  if (isAwaitingNote(shown(item))) return { ...facts, band: low ? PENDING_LOW_GROUP : PENDING_GROUP, score };
   if (low) return { ...facts, band: LOW_GROUP, score };
   if (band === 0) return { ...facts, band: EMERGENCY_GROUP };
   return { ...facts, band: SCORED_GROUP, score };
 }
-
-/** Whether the row's own representative is awaiting its note. The screen
- *  passes a predicate over the article the card actually SHOWS instead. */
-const representativeAwaitingNote = (it: FeedListItem): boolean => isAwaitingNote(it.suggestion);
 
 /**
  * Order the feed: a STATIC PINNED PREFIX (everything the user has already read
@@ -325,9 +332,10 @@ const representativeAwaitingNote = (it: FeedListItem): boolean => isAwaitingNote
  * filtered out of `data`, because filtering would silently re-derive the order
  * from `data` and lose the reading order, which is the entire point.
  *
- * `awaitingNote` says whether a row's card has no note yet (see the pending-note
- * sink). It defaults to the row's representative; FeedScreen passes one over
- * the session-frozen article the card shows (`displayedSuggestionOf`).
+ * `shown` is the article a row's card shows: it decides whether the row is Low
+ * and whether it still waits for its note. It defaults to the row's
+ * representative; FeedScreen passes the session-frozen article
+ * (`displayedSuggestionOf`).
  *
  * Pure and total: returns NEW arrays, never mutates `data`, and returns an empty
  * result for an empty feed so the screen's empty-state chain renders. Omitting
@@ -339,7 +347,7 @@ export function sortFeedEntries(
   openedArticleIds: Set<string>,
   pinnedIds: readonly string[] = [],
   nowMs: number = Date.now(),
-  awaitingNote: (it: FeedListItem) => boolean = representativeAwaitingNote,
+  shown: ShownArticle = representative,
   /** The session's ranking context: publication tags weigh the sort, and a
    *  muted publication's rows leave the list (pinned ones included). */
   ctx: RankingContext | null = null,
@@ -350,7 +358,7 @@ export function sortFeedEntries(
     data = data.filter((it) => !isMutedPublication(it.suggestion.publication_name, ctx));
   }
   if (data.length === 0) return { rows: [], pinnedCount: 0 };
-  const facts = (it: FeedListItem) => feedPriorityFacts(it, cardStates, openedArticleIds, nowMs, awaitingNote, ctx);
+  const facts = (it: FeedListItem) => feedPriorityFacts(it, cardStates, openedArticleIds, nowMs, shown, ctx);
   if (pinnedIds.length === 0) {
     return closed ? { rows: [], pinnedCount: 0 } : { rows: sortByPriority(data, facts), pinnedCount: 0 };
   }
@@ -379,7 +387,8 @@ export interface FeedLayoutInput {
   cardStates: Record<string, CardStateRecord>;
   openedArticleIds: Set<string>;
   nowMs: number;
-  awaitingNote?: (it: FeedListItem) => boolean;
+  /** The article each card shows (see `sortFeedEntries`). */
+  shown?: ShownArticle;
   ctx?: RankingContext | null;
   pin: FeedPin;
   /** The not-read tail (`foldNotReadTail`). */
@@ -408,14 +417,13 @@ export interface FeedLayout {
 export function layoutFeed(input: FeedLayoutInput): FeedLayout {
   const { cardStates, openedArticleIds, nowMs, pin, show } = input;
   const ctx = input.ctx ?? null;
-  const awaiting = input.awaitingNote ?? representativeAwaitingNote;
   // Before the sort, so counts and pins never see a story the reader cannot read.
   const lang = ctx?.appLanguageBase ?? null;
   const readable = (it: FeedListItem) => lang === null || isReadableArticle(it.suggestion, lang);
   const data = input.data.filter(readable);
   const tail = input.tail.filter(readable);
   // Unclosed so every row comes back: the closed pin is applied here.
-  const { rows: sorted } = sortFeedEntries(data, cardStates, openedArticleIds, pin.ids, nowMs, awaiting, ctx);
+  const { rows: sorted } = sortFeedEntries(data, cardStates, openedArticleIds, pin.ids, nowMs, input.shown, ctx);
   const pinned = new Set(pin.ids);
   const above = pin.closed ? sorted.filter((it) => pinned.has(it.id)) : sorted;
   const heldCount = sorted.length - above.length;
@@ -443,7 +451,7 @@ export function countUnviewed(
   // Freshness never changes the TIER, so the clock is irrelevant to this
   // count: pass a fixed value rather than letting it drift.
   return countUnviewedBy(data, (it) =>
-    feedPriorityFacts(it, cardStates, openedArticleIds, 0, representativeAwaitingNote),
+    feedPriorityFacts(it, cardStates, openedArticleIds, 0, representative),
   );
 }
 

@@ -498,17 +498,17 @@ describe('pending-note sink (tier 0 only)', () => {
     expect(ids(sortFeedEntries(data, states, new Set()))).toEqual(['s-p-high', 's-med']);
   });
 
-  it('the screen predicate wins over the representative: complete rep, pending displayed card, still sinks', () => {
+  it('the shown article wins over the representative: complete rep, pending displayed card, still sinks', () => {
     // The store fronts a story with a member that has its note, while the card
     // keeps showing its first (still pending) article.
     const story = withNote(item('story', 0.9));
     const data = [story, item('med', 0.7)];
-    const displayedPending = (it: FeedListItem) => it.id === 'story';
-    expect(ids(sortFeedEntries(data, noStates, new Set(), [], Date.now(), displayedPending))).toEqual([
+    const shown = (it: FeedListItem) => (it.id === 'story' ? pending('story', 0.9) : it).suggestion;
+    expect(ids(sortFeedEntries(data, noStates, new Set(), [], Date.now(), shown))).toEqual([
       'med',
       'story',
     ]);
-    // Default predicate reads the representative, which has its note.
+    // By default the card shows the representative, which has its note.
     expect(ids(sortFeedEntries(data, noStates, new Set()))).toEqual(['story', 'med']);
   });
 });
@@ -538,11 +538,11 @@ describe('publication tags in the sort', () => {
       tagged('plain-mid', 0.65, 'Plain'),
       tagged('plain-low', 0.5, 'Plain'),
     ];
-    const untagged = sortFeedEntries(data, noStates, new Set(), [], 0, () => false);
+    const untagged = sortFeedEntries(data, noStates, new Set(), [], 0);
     // Undated rows do not decay, so unseen order is the relevance itself.
     expect(ids(untagged)).toEqual(['muted-high', 'plain-high', 'less-high', 'plain-mid', 'plain-low', 'paid-low']);
 
-    const out = sortFeedEntries(data, noStates, new Set(), [], 0, () => false, ctx);
+    const out = sortFeedEntries(data, noStates, new Set(), [], 0, undefined, ctx);
     // paid-low 0.45 x2 = 0.9 leads the Lows only, less-high 0.85 x0.5 = 0.425, muted gone.
     expect(ids(out)).toEqual(['plain-high', 'plain-mid', 'less-high', 'paid-low', 'plain-low']);
   });
@@ -552,15 +552,23 @@ describe('publication tags in the sort', () => {
       const it = item(id, relevance);
       return { ...it, suggestion: { ...it.suggestion, country_code: country } as ForYouSuggestion };
     };
-    const data = [tagged('plain-mid', 0.65, 'Plain'), inCountry('german-low', 0.45, 'DEU'), inCountry('indian-low', 0.45, 'IND')];
-    const out = sortFeedEntries(data, noStates, new Set(), [], 0, () => false, {
+    const data = [
+      tagged('plain-high', 0.85, 'Plain'),
+      tagged('plain-mid', 0.65, 'Plain'),
+      inCountry('german-mid', 0.62, 'DEU'),
+      inCountry('indian-mid', 0.62, 'IND'),
+      inCountry('german-low', 0.45, 'DEU'),
+      inCountry('indian-low', 0.45, 'IND'),
+    ];
+    const out = sortFeedEntries(data, noStates, new Set(), [], 0, undefined, {
       homeCountryAlpha3: null,
       otherCountriesAlpha3: [],
       appLanguageBase: null,
       preferredCountriesAlpha3: new Set(['IND']),
     });
-    // indian-low 0.45 x1.5 = 0.675, the same MEDIUM band as plain-mid; german-low stays LOW.
-    expect(ids(out).indexOf('indian-low')).toBeLessThan(ids(out).indexOf('german-low'));
+    // indian-mid 0.62 x1.5 = 0.93 beats a plain High. indian-low 0.45 x1.5 = 0.675 leads the Lows
+    // only: its chip still says Low, so it never passes a Medium.
+    expect(ids(out)).toEqual(['indian-mid', 'plain-high', 'plain-mid', 'german-mid', 'indian-low', 'german-low']);
   });
 });
 

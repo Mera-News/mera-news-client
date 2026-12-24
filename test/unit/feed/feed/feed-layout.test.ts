@@ -104,6 +104,20 @@ describe('layoutFeed: priority × freshness', () => {
   });
 });
 
+describe('layoutFeed: the article the card shows decides Low', () => {
+  it('a card still showing its Low article stays below the Mediums when a High copy takes the lead', () => {
+    const shown = (it: FeedListItem) => (it.id === 'story' ? low('story') : it).suggestion;
+    const out = layout({ data: [high('story', { ageH: 0 }), med('m1'), med('m2')], shown });
+    expect(ids(out.rows)).toEqual(['m1', 'm2', 'story']);
+  });
+
+  it('a card still showing its High article stays above the Lows when a Low copy takes the lead', () => {
+    const shown = (it: FeedListItem) => (it.id === 'story' ? high('story') : it).suggestion;
+    const out = layout({ data: [low('l1', { ageH: 0 }), low('story', { ageH: 20 })], shown });
+    expect(ids(out.rows)).toEqual(['story', 'l1']);
+  });
+});
+
 describe('layoutFeed: dwell and open', () => {
   it('dwelt-on rows sort after the unseen, opened after those, each by band', () => {
     const out = layout({
