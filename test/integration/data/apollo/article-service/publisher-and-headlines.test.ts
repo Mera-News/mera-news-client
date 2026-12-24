@@ -434,6 +434,24 @@ describe('getWorldHeadlines: reader countries', () => {
     });
 });
 
+// The World list shows how many publications carry a story, so both documents it sends ask for it.
+describe('getWorldHeadlines: the documents a World list sends', () => {
+    beforeEach(__resetWorldTopicsSupport);
+
+    it.each([[undefined], [['IND']]])('ask for publisherCount (countries %j)', async (countries) => {
+        const queries: string[] = [];
+        server.use(
+            graphql.operation(({ query }) => {
+                queries.push(query);
+                return undefined;
+            }),
+        );
+        await ArticleService.getWorldHeadlines('NLD', { language: 'en', countries });
+        expect(queries).toHaveLength(1);
+        expect(queries[0]).toContain('publisherCount');
+    });
+});
+
 // The count of publications behind each story is its own document, with today's chain behind it.
 describe('getWorldHeadlines: publisher counts', () => {
     beforeEach(__resetWorldTopicsSupport);

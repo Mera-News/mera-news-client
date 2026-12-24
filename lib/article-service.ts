@@ -201,6 +201,13 @@ const TOP_HEADLINES_SELECTION = `
       editionBuiltAt
 `;
 
+// Publications carrying each story; GraphQL merges it into the `headlines` above. Only in documents
+// that send `language`, which every server that accepts also answers with this field.
+const PUBLISHER_COUNT_SELECTION = `      headlines {
+        publisherCount
+      }
+`;
+
 const GET_TOP_HEADLINES_FOR_COUNTRY = gql`
   query GetTopHeadlinesForCountry($countryCode: String, $first: Int, $after: String) {
     topHeadlinesForCountry(countryCode: $countryCode, first: $first, after: $after) {
@@ -251,7 +258,7 @@ ${TOP_HEADLINES_SELECTION}      facets {
 const GET_WORLD_HEADLINES_FOR_LANGUAGE = gql`
   query GetWorldHeadlinesForLanguage($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String) {
     worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language) {
-${TOP_HEADLINES_SELECTION}      facets {
+${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}      facets {
         topicId
         count
       }
@@ -259,21 +266,18 @@ ${TOP_HEADLINES_SELECTION}      facets {
   }
 `;
 
-// The language document plus each story's publication count; GraphQL merges the two `headlines` selections.
+// The language document without facets, for onboarding's follow suggestions.
 const GET_WORLD_HEADLINES_COUNTED = gql`
   query GetWorldHeadlinesCounted($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String) {
     worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language) {
-${TOP_HEADLINES_SELECTION}      headlines {
-        publisherCount
-      }
-    }
+${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}    }
   }
 `;
 
 const GET_WORLD_HEADLINES_FOR_READER = gql`
   query GetWorldHeadlinesForReader($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String, $countries: [String!]) {
     worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language, countries: $countries) {
-${TOP_HEADLINES_SELECTION}      facets {
+${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}      facets {
         topicId
         count
       }
