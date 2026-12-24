@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { registerAgentArm, resetAgentArmsForTest } from '@/lib/mera-harness/core/arms';
 import { buildRouterPrompt } from '@/lib/mera-harness/core/router-prompt';
 import { loadSkill } from '@/lib/mera-harness/core/skill-loader';
-import { ACK_CAPABILITY_ROUTER_BODY, NEWS_ASK_ROUTER_BODY, PLACELESS_ASK_ROUTER_BODY, ROUTINE_ROUTER_BODY } from '@/lib/mera-harness/eval/onemera-arms';
+import { ACK_CAPABILITY_ROUTER_BODY, ANSWER_FIRST_ROUTER_BODY, NEWS_ASK_ROUTER_BODY, PLACELESS_ASK_ROUTER_BODY, ROUTINE_ROUTER_BODY } from '@/lib/mera-harness/eval/onemera-arms';
 
 afterEach(() => resetAgentArmsForTest());
 
@@ -13,8 +13,9 @@ const leg0 = (arm?: string): string =>
     .update(['CONFIG', 'ONBOARDING'].map((surface) => buildRouterPrompt({ surface: surface as 'CONFIG', languageName: 'English', arm })).join('\n'))
     .digest('hex');
 
-it('router.md is the placeless-ask body, byte for byte, and differs from the routine body before it', () => {
-  expect(loadSkill('router')?.trim()).toBe(PLACELESS_ASK_ROUTER_BODY.trim());
+it('router.md is the answer-first body, byte for byte, and differs from the bodies before it', () => {
+  expect(loadSkill('router')?.trim()).toBe(ANSWER_FIRST_ROUTER_BODY.trim());
+  expect(ANSWER_FIRST_ROUTER_BODY).not.toBe(PLACELESS_ASK_ROUTER_BODY);
   expect(PLACELESS_ASK_ROUTER_BODY).not.toBe(ROUTINE_ROUTER_BODY);
   expect(ROUTINE_ROUTER_BODY).not.toBe(NEWS_ASK_ROUTER_BODY);
   expect(ROUTINE_ROUTER_BODY).not.toContain('can search the web');

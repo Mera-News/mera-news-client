@@ -9,8 +9,8 @@
 // the floor the candidate is judged against. The recent-conversation, feed-tuning and
 // follow-story steps shipped into router.md, and so did ack-capability and identity-ack; their arms are
 // gone. The bodies stay because each is derived from the one before it:
-// PLACELESS_ASK_ROUTER_BODY is router.md byte for byte (a test pins it), and
-// ROUTINE_ROUTER_BODY is the router before it.
+// ANSWER_FIRST_ROUTER_BODY is router.md byte for byte (a test pins it), and
+// PLACELESS_ASK_ROUTER_BODY is the router before it.
 
 /** The recent-conversation router: feed_tuning, the card exception and routing a message that
  *  points back by the action it asks for. The base the later bodies swap from. */
@@ -197,6 +197,19 @@ export const PLACELESS_ASK_ROUTER_BODY = [
       + '  track is **new_fact** interest.\n',
   ],
 ].reduce((body, [from, to]) => swap(body, from, to), ROUTINE_ROUTER_BODY);
+
+/** The placeless-ask router with a question answered before the fact beside it is offered. */
+export const ANSWER_FIRST_ROUTER_BODY = [
+  [
+    '- Volunteered information plus a question in one turn is **new_fact**. Offering comes first, and the\n'
+      + '  loaded skill still answers.\n',
+    '- Volunteered information plus a question is **new_fact**. The app answers first, then\n'
+      + '  loads your skill.\n',
+  ],
+  ['| question | `conversation/question` |', '| question, nothing stated | `conversation/question` |'],
+  ['`load_skill` takes an id and nothing else.', '`load_skill` takes `parts` and an id.'],
+  ['call carrying an id and nothing else, or the', 'call with `parts` and an id, or the'],
+].reduce((body, [from, to]) => swap(body, from, to), PLACELESS_ASK_ROUTER_BODY);
 
 /** Registers the current step's arms. None now: the next step adds its control
  *  (ACK_CAPABILITY_ROUTER_BODY or router.md with its skill hidden), a twin and a candidate. */

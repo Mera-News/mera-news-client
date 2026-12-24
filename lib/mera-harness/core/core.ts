@@ -537,6 +537,25 @@ export const FOLLOW_STORY_SKILL = 'conversation/follow-story';
 export const QUESTION_SKILL = 'conversation/question';
 export type ForcedSkill = typeof FOLLOW_STORY_SKILL | typeof QUESTION_SKILL;
 
+const ABOUT_MERA_SKILL = 'conversation/about-mera';
+/** The skill that answers what the message asks, from `parts` on load_skill; null when it asks nothing. */
+const answeringSkillFor = (parts: readonly unknown[]): string | null =>
+  parts.includes('asks_about_mera') ? ABOUT_MERA_SKILL : parts.includes('asks_question') ? QUESTION_SKILL : null;
+/**
+ * Skills that end on a card and cannot answer a question: they run after the answer. Not the follow skill:
+ * "Can you follow the war?" comes back as a question on a third of staging turns, and searched before its card.
+ */
+const runsAfterAnswer = (id: string): boolean => id.startsWith('facts/') || id === 'conversation/feed-tuning';
+/** To the skill that answers: what else the message says is another skill's, and nothing has been done about it. */
+const ANSWER_ONLY_NOTE =
+  'Answer only what they ask. The app handles the rest of their message after your answer: do not comment on it, '
+  + 'and never say anything is saved, added or changed, or will be.';
+/** To the skill that runs after the answer. A question alone leaves it nothing to offer. */
+const ANSWERED_NOTE =
+  'Their question is already answered; do not answer it or mention it. Handle only what else the message says. '
+  + 'Asking about something says nothing about them, so it is never a fact, an interest or a story to follow. '
+  + 'If nothing else is left, call nothing and write nothing.';
+
 /**
  * The app asked a fixed question, optionally after a fixed line from the reader
  * (a tapped option). No model call: it only tells the next turn what its answer
@@ -901,6 +920,12 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   const skillsLoaded: string[] = [];
   /** Skills the route leg asked for beyond the first, waiting their turn. */
   const queuedSkills: string[] = [];
+  /** THE ANSWER COMES FIRST: the skill that answers the message's question, run before the routed one. */
+  let answeringSkill: string | null = null;
+  /** The skill that runs after the answer may have nothing to offer, so it is never forced. */
+  let offerMayBeEmpty = false;
+  /** What it said, held apart so no later card, trip question or claim check rewrites it. */
+  let answer = '';
   /** Per-segment outcome, collected only when more than one segment ran. */
   const segmentReplies: { text: string; asked: boolean }[] = [];
   const segmentTerminals: AgentTurnResult['terminalReason'][] = [];
@@ -1339,11 +1364,12 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       routeKind,
       resolvedPlaces: placeCandidates.length > 0 ? placeCandidates : null,
       similarFactCount,
-      answerPending,
+      // A message that asks something is not the answer to the last question.
+      answerPending: answerPending && answeringSkill === null,
       resolvedChoiceText: turn.resolvedChoice?.text ?? null,
       existingFacts,
       forcedProposal: forcingProposalNow,
-      lastQuestion,
+      lastQuestion: answeringSkill === null ? lastQuestion : null,
       answeredYesTo: typedYesResume && plainAnswer === 'yes' ? lastQuestion : null,
       answeredNoTo: typedYesResume && plainAnswer === 'no' ? lastQuestion : null,
       pendingCards: pendingCardList,
@@ -1479,6 +1505,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     if (answerLegNow) messages.push({ role: 'user', content: aboutMeraAnswerNote(userMessage, state.persona.languageName) });
     // The subject to ask about is the loop's, from Known Facts, never the model's pick.
     if (skillLoaded === 'conversation/profile-setup') messages.push({ role: 'user', content: profileSetupNote(state.persona.facts) });
+    if (answer) messages.push({ role: 'user', content: ANSWERED_NOTE });
+    else if (answeringSkill !== null && skillLoaded === answeringSkill) messages.push({ role: 'user', content: ANSWER_ONLY_NOTE });
     if (moreOptionsNote !== null) messages.push({ role: 'user', content: moreOptionsNote });
 
     const inputTokens =
@@ -1711,6 +1739,20 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           leg.toolResults.push({ name: call.name, result: out });
           toolResultsThisTurn.push({ name: call.name, result: out });
           continue;
+        }
+        const parts = Array.isArray(args.parts) ? args.parts : [];
+        const asks = answeringSkillFor(parts);
+        const tells = parts.includes('tells_about_them');
+        const answersItself = id === QUESTION_SKILL || id === ABOUT_MERA_SKILL;
+        const answering = answersItself ? id : asks;
+        // The catch-all takes what a message says beside a question the router sent straight to its answer.
+        const after = !answersItself ? id : tells ? 'facts/interest' : '';
+        // A question typed over Mera's own is read as its answer now and then: nothing is forced out of it.
+        offerMayBeEmpty = !tells || lastQuestion !== null;
+        if (asks && answering && runsAfterAnswer(after) && loadSkillFn(after) !== null && loadSkillFn(answering) !== null) {
+          answeringSkill = answering;
+          queuedSkills.push(after);
+          id = answering;
         }
         const body = loadSkillFn(id);
         if (body === null) {
@@ -2869,6 +2911,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       continue;
     }
     if (sawContinuationTool) continue;
+    // The answer stands without a closing line: what follows it is a card or nothing.
+    if (answer && (proposedSomething || noOfferIsTheAnswer)) break;
     if (!legText.trim() && !settleOnProse) {
       // A leg that acted and said nothing owes the user a closing sentence, and
       // is given exactly ONE leg to write it. Unbounded, this is how a finished
@@ -3028,7 +3072,11 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       && terminalReason !== 'transport-error'
       && terminalReason !== 'no-route'
     ) {
-      segmentReplies.push({ text: reply, asked: terminalReason === 'awaiting-user' });
+      if (answeringSkill !== null) {
+        const said = withoutTurnClaims(cleanProse(reply).trim());
+        answer = leaksInternals(said) || narratesProcess(said) ? '' : said;
+      }
+      segmentReplies.push({ text: answeringSkill === null ? reply : '', asked: terminalReason === 'awaiting-user' });
       segmentTerminals.push(terminalReason);
       if (terminalReason === 'awaiting-user') askingSkill = skillLoaded;
       const next = queuedSkills.shift() as string;
@@ -3049,7 +3097,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         closingNote = null;
         answeredTheUser = false;
         proposedSomething = false;
-        noOfferIsTheAnswer = onlyAcknowledges;
+        noOfferIsTheAnswer = onlyAcknowledges || (answer !== '' && offerMayBeEmpty);
         reply = '';
         formatErrorNote = null;
         terminalReason = 'settled';
@@ -3083,6 +3131,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       skillLoaded = askingSkill;
       routeKind = routeKindFromSkill(askingSkill);
     }
+    if (answer) reply = '';
   }
 
   /**
@@ -3500,6 +3549,21 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
 
   // ---- THE ONE-TIME SPLIT OF A COMBINED FACT -------------------------------
   const combinedRewriteOffered = await offerCombinedFactSplit();
+
+  // ---- THE ANSWER, THEN WHAT FOLLOWS IT ------------------------------------
+  if (answer) {
+    const rest = cleanProse(reply).trim();
+    const alone = !rest && !proposedSomething && turn.pendingChoice === null;
+    // One question per turn: the card, the chips or the line below asks it.
+    const asked = alone ? null : trailingQuestion(answer);
+    const kept = asked && asked.length < answer.length ? answer.slice(0, -asked.length).trim() : answer;
+    reply = [kept, rest].filter(Boolean).join('\n\n');
+    // Only the answer is on screen, so its question is the one the next message replies to.
+    if (alone) {
+      skillLoaded = answeringSkill;
+      routeKind = routeKindFromSkill(answeringSkill!);
+    }
+  }
 
   // ---- NEVER SILENT -------------------------------------------------------
   // A skill turn with no reply, nothing staged and no question waiting showed
