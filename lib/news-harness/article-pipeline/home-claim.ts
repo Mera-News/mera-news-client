@@ -10,61 +10,142 @@
  * English only, like every note: notes are written in English and translated when shown.
  */
 
-import { countriesNamedIn, countryFromName, homeIsCountryOnly } from '../persona-management/fact-places';
+import {
+  blocByName,
+  countriesNamedIn,
+  countryFromName,
+  countryOnlyHome,
+  withoutPromptSuffixes,
+  type CountriesInBloc,
+} from '../persona-management/fact-places';
+import { EURO, SCHENGEN } from '../persona-management/trip-topics';
 
-const PLACE_WORD = String.raw`(?:own\s+|home\s+|local\s+)*(city|town|village|hometown|municipality|neighbou?rhood|district|borough|suburb|area(?!\s+of))\b`;
-const YOUR_PLACE = new RegExp(String.raw`\byour\s+${PLACE_WORD}(\s+of\s+\p{Lu}[\p{L}-]+)?`, 'giu');
-/** A clause that comes out whole: "in Ede, where you live, ...", "in Ede, your city, ...". */
-const HOME_CLAUSE = new RegExp(
-  String.raw`(,?)\s+(?:where|in\s+which)\s+you\s+(?:currently\s+)?(?:live|reside)(?:\s+and\s+work)?\b(,?)|(,)\s+your\s+${PLACE_WORD}(,)`,
-  'gi',
-);
+const PLACE_WORD = String.raw`(?:own\s+|home\s+|local\s+)*(?:city|town|village|hometown|municipality|neighbou?rhood|district|borough|suburb|area)`;
+const LIVE = String.raw`(?:where|in\s+which)\s+you\s+(?:currently\s+)?(?:live|reside)`;
+/** Both kinds of claim, with the mark before each. */
+const CLAIM = new RegExp(String.raw`(\s*[,(–—]|\s-)?\s*\b(?:(${LIVE})(?:\s+and\s+work)?|your\s+(${PLACE_WORD}))\b`, 'gi');
+/** What may follow a clause that comes out whole. */
+const CLOSED = /^(?:\s*([,;:.!?)–—])|\s-(?=\s)|\s*$)/;
+/** Words "your city" can follow as an object, so "the city" fits in its place. */
+const TAKES_OBJECT =
+  /(?:^|[.!?]\s+|\b(?:in|across|around|near|within|throughout|for|to|of|from|at|by|on|into|through|over|about|with|(?:affect|reach|disrupt|impact|threaten|hit)(?:s|es|ed|ing|ting)?)\s+)$/i;
 
-/** "not in your city", "does not reach your home city": true for this reader, so left alone. */
-const DENIED_BEFORE = /\b(?:not|no|nor|never|without|outside|beyond|rather\s+than)\b[^,;.]*$/i;
-/** "a safety alert for where you live" names no place and cannot lose its ending. */
-const NEEDS_OBJECT = /\b(?:for|to|from|of|about|near|is|affect(?:s|ing)?|matters)$/i;
+/** "not in your city", "no impact on your home city": true for this reader, so left alone. */
+const DENIED =
+  /\b(?:(?:not|nor|never|outside|beyond|than)(?:\s+\w+){0,4}|(?:no|without)\s+(?:\w+\s+){0,2}(?:impact|effect|risk|threat|tie|link|connection|bearing|stake|consequence|danger)s?(?:\s+\w+){0,2})$/i;
+/** "a safety alert for where you live": the clause is the object, so it needs a word in its place. */
+const IS_OBJECT = /\b(?:for|to|from|of|about|near|is|affect(?:s|ing)?)$/i;
+/** "you live in Ede", "a resident of Ede". */
+const OTHER_CLAIM = /\b(?:[Yy]ou(?:'re|\s+are)?\s+(?:live|living|reside)|[Yy]our\s+home|[Aa]s\s+an?\s+(?:\w+\s+)?resident)\s+(?:in|of)\s+((?:the\s+)?\p{Lu}[\p{L}-]*(?:\s+\p{Lu}[\p{L}-]*)*)/gu;
 
-/** Does the text end by naming a country: "in the Netherlands", "in your home country"? */
-function endsInCountry(before: string): boolean {
-  if (/\b(?:country|nation)$/i.test(before)) return true;
-  const words = before.split(/\s+/).slice(-4);
-  return words.some((_, i) => !!countryFromName(words.slice(i).join(' ').replace(/^the\s+/i, '')));
-}
-
-/** Does any fact name the place this claim is about? Read off the note up to the claim, and the
- *  article's own place tags. */
-function factNamesPlace(noteSoFar: string, articlePlaces: readonly string[], facts: string): boolean {
-  if (articlePlaces.some((p) => p.length > 2 && facts.toLowerCase().includes(p.toLowerCase()))) return true;
-  const names = noteSoFar.match(/\p{Lu}\p{L}{2,}/gu) ?? [];
-  return names.some(
-    (n) => n !== 'The' && n !== 'New' && countriesNamedIn(n).length === 0 && new RegExp(`(?<!\\p{L})${n}(?!\\p{L})`, 'u').test(facts),
-  );
-}
+/** Regions with no list of members here, so a claim about one is left as it is. */
+const OTHER_REGION =
+  /\b(?:scandinavia|nordics|nordic\s+(?:region|countries)|baltics|baltic\s+states|balkans|benelux|low\s+countries|british\s+isles|iberia|caucasus|middle\s+east|gulf|maghreb|sahel|caribbean|americas|(?:latin|central)\s+america)$/i;
 
 /**
  * The note without any claim that a town is this reader's home, when no fact says so. Returns the
- * note itself when there is nothing to take out, so `!==` tells a caller the claim was false.
+ * note itself when there is nothing to take out, so `!==` tells a caller the claim was false, and ''
+ * when the sentence does not hold together without it: a note to be written again.
  */
 export function withoutUnknownHome(
   note: string,
   factStatements: readonly string[],
-  articlePlaces: readonly string[] = [],
+  articlePlaces: readonly string[],
+  countriesInBloc: CountriesInBloc,
 ): string {
-  if (!/\byour?\b/i.test(note) || !homeIsCountryOnly(factStatements)) return note;
-  // "(news from: ...)" and "(added ...)" are the prompt's own suffixes.
-  const facts = factStatements.join('. ').replace(/\([^)]*\)/g, '');
-  const stands = (before: string) => DENIED_BEFORE.test(before) || factNamesPlace(before, articlePlaces, facts);
-  const noted = note.replace(HOME_CLAUSE, (match, open1, close1, open2, _place, close2, offset: number) => {
-    const before = note.slice(0, offset);
-    if (endsInCountry(before) || NEEDS_OBJECT.test(before) || stands(before)) return match;
-    const open = open1 || open2;
-    const close = close1 || close2;
-    const participle = /^\s+\w+ing\b/.test(note.slice(offset + match.length));
-    return close && (!open || participle) ? ',' : '';
-  });
-  return noted.replace(YOUR_PLACE, (match, place: string, ofName: string | undefined, offset: number) => {
-    if (stands(noted.slice(0, offset) + (ofName ?? ''))) return match;
-    return `${match[0] === 'Y' ? 'The' : 'the'} ${place.toLowerCase() === 'hometown' ? 'town' : place}${ofName ?? ''}`;
-  });
+  const home = /\byour?\b/i.test(note) ? countryOnlyHome(factStatements) : null;
+  if (!home) return note;
+  const facts = factStatements.map(withoutPromptSuffixes).join('. ');
+
+  const holdsHome = (members: Iterable<string>) => {
+    const set = new Set(members);
+    // A home given only as "Europe" could be any country, so nothing is called false.
+    return home.countries.length === 0 || home.countries.some((c) => set.has(c));
+  };
+  /** Does the text end by naming the home country, or a wider region it is in? */
+  const endsInHome = (text: string): boolean => {
+    if (/\b(?:country|nation|continent|bloc)$/i.test(text) || OTHER_REGION.test(text)) return true;
+    const words = text.trim().split(/\s+/).slice(-4);
+    for (let i = 0; i < words.length; i++) {
+      const name = words.slice(i).join(' ').replace(/^the\s+/i, '');
+      const bloc = blocByName(name);
+      if (bloc) return holdsHome(countriesInBloc(bloc));
+      if (/^(?:eurozone|euro\s+(?:zone|area))$/i.test(name)) return holdsHome(EURO);
+      if (/^schengen(?:\s+(?:zone|area))?$/i.test(name)) return holdsHome(SCHENGEN);
+      const code = countryFromName(name);
+      if (code) return holdsHome([code]);
+    }
+    return false;
+  };
+  /** Does a fact name the place meant? Read off the note so far and the article's place tags. */
+  const factNamesPlace = (soFar: string): boolean =>
+    articlePlaces.some((p) => p.length > 2 && facts.toLowerCase().includes(p.toLowerCase())) ||
+    (soFar.match(/\p{Lu}\p{L}{2,}/gu) ?? []).some(
+      (n) =>
+        n !== 'The' && n !== 'New' && countriesNamedIn(n).length === 0 && new RegExp(`(?<!\\p{L})${n}(?!\\p{L})`, 'iu').test(facts),
+    );
+
+  let broken = false;
+  let out = '';
+  let at = 0;
+  for (const m of note.matchAll(CLAIM)) {
+    const [match, mark = '', live, place] = m;
+    if (m.index < at) continue;
+    const before = note.slice(0, m.index);
+    const after = note.slice(m.index + match.length);
+    const open = mark.trim();
+    // "your home city of Amsterdam", "your area of work".
+    const ofName = place ? /^\s+of\s+(\p{Lu}[\p{L}-]+)?/u.exec(after) : null;
+    if (ofName && !ofName[1] && /area$/i.test(place)) continue;
+    if ((live && endsInHome(before)) || DENIED.test(open ? '' : before) || factNamesPlace(before + (ofName?.[1] ?? ''))) continue;
+
+    let put: string | null = null;
+    let rest = after;
+    const closed = CLOSED.exec(after);
+    const end = closed ? (closed[1] ?? closed[0].trim()) : null;
+    if (live && !open && IS_OBJECT.test(before)) {
+      const town = [...before.matchAll(/\b(?:in|at|near)\s+(?:the\s+)?(\p{Lu}\p{L}+)/gu)].some((t) => countriesNamedIn(t[1]).length === 0);
+      const wholeCountry = /\b(?:national|nationwide|country)\b/i.test(before) || countriesNamedIn(before).some((c) => holdsHome([c]));
+      if (!town && wholeCountry) continue;
+      if (closed && !/\bis$/i.test(before)) put = ' the area';
+    } else if (live || (open && closed)) {
+      if (end !== null) [put, rest] = cutClause(before, open, end, after, closed![0]);
+    } else if (!open && TAKES_OBJECT.test(note.slice(0, m.index) + match.slice(0, match.search(/your/i)))) {
+      const word = /hometown$/i.test(place) ? 'town' : place.split(/\s+/).pop()!;
+      put = match.replace(/your[\s\S]*$/i, (y) => `${y[0] === 'Y' ? 'The' : 'the'} ${word}`);
+    }
+    if (put === null) {
+      broken = true;
+      break;
+    }
+    out += note.slice(at, m.index) + put;
+    at = note.length - rest.length;
+  }
+  if (broken) return '';
+  out += note.slice(at);
+
+  const stillClaims = [...out.matchAll(OTHER_CLAIM)].some(
+    (m) => !endsInHome(m[1]) && !DENIED.test(out.slice(0, m.index).trimEnd()) && !factNamesPlace(m[1]),
+  );
+  return stillClaims ? '' : out;
+}
+
+/** Takes a whole clause out between its marks. Null where the marks do not pair. */
+function cutClause(before: string, open: string, end: string, after: string, closing: string): [string | null, string] {
+  const rest = after.slice(closing.length);
+  if (open === '(') return end === ')' ? ['', rest] : [null, after];
+  if (end === ')') return ['', after];
+  if (/[–—-]/.test(open)) {
+    if (/[–—-]/.test(end)) return ['', rest];
+    return end === ',' ? [null, after] : ['', after];
+  }
+  if (end !== ',') return ['', after];
+  // The comma stays when it is not the clause's own: "in the city where you live, posing", "in Ede, a
+  // Dutch city, where you live, is", "In Ede, where you live, police", "in Ede, where you live, but".
+  const keeps =
+    !open ||
+    /,\s+(?:an?|the)\s[^,]*$/i.test(before) ||
+    /^(?:in|at|near|across|after|because)\b[^,]*$/i.test(before) ||
+    /^\s+(?:\w+ing|but|though|although|while|which|who|so|yet|an?|the|with|as|not)\b/i.test(rest);
+  return keeps ? ['', after] : ['', rest];
 }

@@ -3,8 +3,8 @@ import { countriesNamedIn } from './fact-places';
 // Every resident of one Schengen country may visit the others without a visa. An EU country outside it
 // (Ireland, Cyprus) still asks some residents for one. shortcut: other free-travel areas count as needing
 // a visa, so the topic stays; add one here when readers there see it.
-const SCHENGEN = new Set('AT BE BG CH CZ DE DK EE ES FI FR GR HR HU IS IT LI LT LU LV MT NL NO PL PT RO SE SI SK'.split(' '));
-const EURO = new Set('AD AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MC ME MT NL PT SI SK SM VA XK'.split(' '));
+export const SCHENGEN = new Set('AT BE BG CH CZ DE DK EE ES FI FR GR HR HU IS IT LI LT LU LV MT NL NO PL PT RO SE SI SK'.split(' '));
+export const EURO = new Set('AD AT BE BG CY DE EE ES FI FR GR HR IE IT LT LU LV MC ME MT NL PT SI SK SM VA XK'.split(' '));
 
 const ENTRY = /\bvisas?\b|\bimmigration rules?\b|\bentry (?:\w+ )?(?:rules?|requirements?|permits?|polic(?:y|ies)|restrictions?|conditions?)\b/i;
 const MONEY = /\bcurrenc(?:y|ies)\b|\b(?:foreign|money) exchange\b|\bexchange rates?\b/i;

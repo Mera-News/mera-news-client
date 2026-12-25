@@ -6,6 +6,7 @@ import { ArticleSuggestionStatus } from '../article-suggestion-status';
 import type ArticleSuggestionModel from '../models/ArticleSuggestion';
 import { REASON_RELEVANCE_THRESHOLD } from '@/lib/services/inference-results';
 import { withoutUnknownHome } from '@/lib/news-harness/article-pipeline/home-claim';
+import { countriesInBloc } from '@/lib/place-service';
 import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
 import { geoTagNames, groundedReasonFor, isTerminalStatus } from './article-suggestion-mappers';
 import { getFacts } from './fact-service';
@@ -26,7 +27,8 @@ interface CheckedNote {
   cap: <T extends number | null>(score: T) => T | number;
 }
 
-/** `groundedReasonFor`, then the note without a town it wrongly calls the reader's home. The score
+/** `groundedReasonFor`, then the note without a town it wrongly calls the reader's home ('' when it
+ *  cannot lose the claim cleanly, so the row waits for another, like an ungrounded note). The score
  *  came from the same misreading, so such a note cannot keep its article at High. */
 function checkedNote(
   row: ArticleSuggestionModel,
@@ -35,7 +37,7 @@ function checkedNote(
   factStatements: readonly string[],
 ): CheckedNote {
   const grounded = groundedReasonFor(row, reason, source);
-  const note = withoutUnknownHome(grounded, factStatements, geoTagNames(row, ['city', 'region']));
+  const note = withoutUnknownHome(grounded, factStatements, geoTagNames(row, ['city', 'region']), countriesInBloc);
   const { highPriorityCutoff, mediumPriorityScore } = DEFAULT_HARNESS_CONFIG.articlePipeline;
   return {
     note,

@@ -115,6 +115,9 @@ const BLOC_BY_NAME: ReadonlyMap<string, Bloc> = new Map<string, Bloc>([
   ...([...PLACE_BLOCS] as Bloc[]).map((b) => [b.toLowerCase(), b] as [string, Bloc]),
 ]);
 
+/** The bloc a name is, whole ("Europe", "European Union"). */
+export const blocByName = (name: string): Bloc | null => BLOC_BY_NAME.get(name.trim().toLowerCase()) ?? null;
+
 // ── Country vocabulary ────────────────────────────────────────────────────
 
 /**
@@ -397,26 +400,54 @@ export function homeLineFor(factId: string, facts: readonly HomeLineFact[], home
 /** Countries that are one city or nearly so: naming the country names the home. */
 const CITY_STATES: ReadonlySet<string> = new Set(['SG', 'HK', 'MO', 'MC', 'VA', 'GI', 'SM', 'LI', 'LU', 'MT', 'BH', 'DJ', 'KW', 'QA', 'PA', 'GT']);
 
+/** Facts that open like this say where something other than the reader is. */
+const NOT_A_HOME =
+  /^(?:works?|working|stud(?:y|ies|ying)|learn(?:s|ing)?|follows?|following|supports?|interested|enjoys?|likes?|loves?|plays?|watches|reads?|worried|invests?|speaks?|surfs?|runs?|volunteers?|travel(?:s|l?ing)?|visit(?:s|ing)?|born|grew\s+up|originally|(?:my\s+|his\s+|her\s+)?(?:parents?|mother|father|mum|mom|dad|brothers?|sisters?|siblings?|grand\w+|aunts?|uncles?|cousins?|friends?))\b/i;
+/** ... unless one of these is in it: "Works from home in Ede". Not read in a relative's fact. */
+const HOME_WORD = /\b(?:home|house|apartment|flat|live[sd]?|living|based|resid\w+|rent\w*|mov(?:e|es|ed|ing)|commut\w+|neighbou?rhood)\b/i;
+const RELATIVE = /^(?:my\s+|his\s+|her\s+)?(?:parents?|mother|father|mum|mom|dad|brothers?|sisters?|siblings?|grand\w+|aunts?|uncles?|cousins?|friends?)\b/i;
+/** A fact in lower case or another language can still name a place: "wohnt in berlin". */
+const AFTER_PREPOSITION = /(?<!\p{L})(?:in|at|near|to|from|around|te|bij|en|em|à)\s+(?:the\s+)?(\S+(?:\s+\S+)?)/giu;
+
+/** Could this fact name the reader's home in words the check does not read: "Based in Amsterdam",
+ *  "Woont in Den Haag"? In doubt, yes. */
+function couldNameHome(statement: string): boolean {
+  if (NOT_A_HOME.test(statement) && (RELATIVE.test(statement) || !HOME_WORD.test(statement))) return false;
+  const names = statement.trim().match(/(?<=[^\p{L}])\p{Lu}\p{L}+/gu) ?? [];
+  return [...names, ...[...statement.matchAll(AFTER_PREPOSITION)].map((m) => m[1])].some((n) => countriesNamedIn(n).length === 0);
+}
+
+/** The lines without the prompt's own suffixes. Other brackets can hold a place. */
+export const withoutPromptSuffixes = (statement: string) => statement.replace(/\s*\((?:news from:|added )[^)]*\)/g, '');
+
 /**
- * True when the reader's home facts name a country and no city, region or town ("Lives in the
- * Netherlands"). Reads the prompt lines, so a trailing "(news from: ...)" is dropped. Anything it
- * cannot read as a country counts as a finer place, and no home fact at all is false.
+ * The countries (alpha-2) and blocs a reader calls home when their facts name no city, region or town
+ * for it ("Lives in the Netherlands"). Null when a fact names a finer home, when one could name a home
+ * this cannot read, and when no fact gives a home at all.
  */
-export function homeIsCountryOnly(statements: readonly string[]): boolean {
-  const homes = statements.flatMap((s) => {
-    const m = /^\s*(?:i\s+)?lives?\s+in\s+([^(]+)/i.exec(s);
-    return m ? [m[1].replace(/[.\s]+$/, '')] : [];
-  });
-  const isCountry = (raw: string) => {
-    const name = raw.trim().replace(/^the\s+/i, '');
-    if (BLOC_BY_NAME.has(name.toLowerCase())) return true;
-    const code = countryFromName(name);
-    return !!code && !CITY_STATES.has(code);
-  };
-  return (
-    homes.length > 0 &&
-    homes.every((home) => isCountry(home) || home.replace(/\s+and\s+(?:i\s+)?(?:work|am|have|study)\w*\b.*$/i, '').split(',').every(isCountry))
-  );
+export function countryOnlyHome(statements: readonly string[]): { countries: string[]; blocs: Bloc[] } | null {
+  const home = { countries: [] as string[], blocs: [] as Bloc[] };
+  const take = (parts: string[]): boolean =>
+    parts.every((raw) => {
+      if (raw.includes('(')) return false; // the country lookup would skip the brackets
+      const name = raw.trim().replace(/^the\s+/i, '');
+      const bloc = BLOC_BY_NAME.get(name.toLowerCase());
+      if (bloc && bloc !== 'UK') return home.blocs.push(bloc) > 0;
+      const code = countryFromName(name);
+      return !!code && !CITY_STATES.has(code) && home.countries.push(code) > 0;
+    });
+  let found = false;
+  for (const raw of statements) {
+    const s = withoutPromptSuffixes(raw).trim().replace(/[.\s]+$/, '');
+    const m = /^(?:i\s+)?lives?\s+in\s+(.+)$/i.exec(s);
+    if (!m) {
+      if (couldNameHome(s)) return null;
+      continue;
+    }
+    if (!take([m[1]]) && !take(m[1].replace(/\s+and\s+(?:i\s+)?(?:work|am|have|study)\w*\b.*$/i, '').split(','))) return null;
+    found = true;
+  }
+  return found ? home : null;
 }
 
 /** Blocs a text names ("European Union", "EU", "Asian"). Never 'UK': that is a country. */

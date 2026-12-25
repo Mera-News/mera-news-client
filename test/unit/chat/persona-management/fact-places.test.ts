@@ -5,8 +5,8 @@ import {
   blocNamedIn,
   collapseToCountries,
   countriesNamedIn,
+  countryOnlyHome,
   hasSubCountryPlace,
-  homeIsCountryOnly,
   describeFactPlaces,
   factLineWithPlaces,
   factPlaces,
@@ -185,20 +185,32 @@ describe('feedback answers', () => {
   });
 });
 
-describe('homeIsCountryOnly', () => {
+describe('countryOnlyHome', () => {
   it.each([
-    [['Lives in the Netherlands (news from: Netherlands)', 'Works in Amsterdam'], true],
-    [['I live in the United Kingdom and work as a nurse'], true],
-    [['Lives in Trinidad and Tobago'], true],
-    [['Lives in Amsterdam, Netherlands, Europe'], false],
-    [['Lives in the Netherlands', 'Lives in Utrecht'], false],
-    [['Lives in the Netherlands, in Utrecht'], false],
-    [['Lives in Bavaria'], false],
+    [['Lives in the Netherlands (news from: Netherlands)', 'Works in Amsterdam'], ['NL'], []],
+    [['I live in the United Kingdom and work as a nurse', 'Has two children', 'Vegetarian'], ['GB'], []],
+    [['Lives in Trinidad and Tobago'], ['TT'], []],
+    [['Lives in the Netherlands, Europe', 'Expat in the Netherlands', 'Parents live in Leeds'], ['NL'], ['Europe']],
+    [['Lives in Europe'], [], ['Europe']],
+  ])('%j', (statements, countries, blocs) => {
+    expect(countryOnlyHome(statements)).toEqual({ countries, blocs });
+  });
+
+  it.each([
+    [['Lives in Amsterdam, Netherlands, Europe']],
+    [['Lives in the Netherlands', 'Lives in Utrecht']],
+    [['Lives in the Netherlands, in Utrecht']],
+    [['Lives in the Netherlands (near Utrecht)']],
+    [['Lives in Bavaria']],
     // The country is the city.
-    [['Lives in Singapore'], false],
-    [['Works in the Netherlands'], false],
-    [[], false],
-  ])('%j is %s', (statements, expected) => {
-    expect(homeIsCountryOnly(statements)).toBe(expected);
+    [['Lives in Singapore']],
+    // Could name a home in words that are not read.
+    [['Lives in the Netherlands', 'Woont in Den Haag']],
+    [['Lives in the Netherlands', 'Based in Amsterdam']],
+    [['Lives in the Netherlands', 'habite à lyon']],
+    [['Works in the Netherlands']],
+    [[]],
+  ])('%j gives none', (statements) => {
+    expect(countryOnlyHome(statements)).toBeNull();
   });
 });
