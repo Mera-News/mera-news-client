@@ -6,6 +6,7 @@ import {
   deleteFact,
   getFacts,
   isFactTopicsAuto,
+  ORPHANED_TOPICS_ERROR,
   patchMetadata,
 } from '../database/services/fact-service';
 import { getSetting } from '../database/services/setting-service';
@@ -14,7 +15,7 @@ import { useFloatingChatStore } from '../stores/floating-chat-store';
 import { useMeraProtocolStore } from '../stores/mera-protocol-store';
 import { useUserStore } from '../stores/user-store';
 import { ProcessingMode } from '../generated/graphql-types';
-import { enqueueJob, hasPendingJob } from '../database/services/inference-job-service';
+import { enqueueJob, getActiveTopicGenFactIds, hasPendingJob } from '../database/services/inference-job-service';
 import { inferenceQueue } from '../inference/InferenceQueue';
 import { reopenFirstRun } from '../services/first-run';
 import logger from '../logger';
@@ -301,6 +302,33 @@ export async function startTopicGeneration(
       }
     }),
   );
+}
+
+/**
+ * No fact waits on a run nobody queued: one saved while Mera AI read as off, whose job was lost, or
+ * that the orphan sweep gave up on for that reason, gets its job again. Run at launch, on every
+ * foreground and when access begins. Never rejects.
+ */
+export async function requeueOwedTopicRuns(): Promise<void> {
+  // A paired phone's facts and jobs are the pod's.
+  if (!meraAiAllowed() || platform('lib/chat-tools/tool-handlers').podCommand) return;
+  try {
+    const live = await getActiveTopicGenFactIds();
+    const owed = (await getFacts()).filter(
+      (f) =>
+        !live.has(f.id) &&
+        !f.metadata?.topics?.length &&
+        isFactTopicsAuto(f) &&
+        (f.topicsStatus === 'pending' ||
+          (f.topicsStatus === 'error' && f.metadata?.topicGenError?.[0] === ORPHANED_TOPICS_ERROR)),
+    );
+    const failed = owed.filter((f) => f.topicsStatus === 'error');
+    for (const f of failed) await clearTopicGenError(f.id);
+    await beginTopicGeneration(failed.map((f) => f.id));
+    await startTopicGeneration(owed.map(({ id, statement }) => ({ id, statement })));
+  } catch (err: unknown) {
+    logger.warn('[topicGen] owed runs not queued', { error: String(err) });
+  }
 }
 
 /** Read one fact's current metadata (empty object if it can't be read). */

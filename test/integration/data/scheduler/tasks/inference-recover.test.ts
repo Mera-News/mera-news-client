@@ -20,6 +20,7 @@ import type TopicModel from '@/lib/database/models/Topic';
 import { trackBackgroundCollect } from '@/lib/background/collect-gate';
 import * as comboPass from '@/lib/database/services/combo-pass-service';
 import { addFact, getTopicsStatus } from '@/lib/database/services/fact-service';
+import { getActiveTopicGenFactIds } from '@/lib/database/services/inference-job-service';
 import { getSetting } from '@/lib/database/services/setting-service';
 import { __resetPendingForTests, deleteTopicWithDecline } from '@/lib/database/services/topic-decline-service';
 import { beginTopicGeneration } from '@/lib/database/services/topic-generation-status-service';
@@ -72,6 +73,9 @@ async function stalePendingFact() {
   return fact;
 }
 
+/** Recovery reached the stale fact: it has a topic job again. */
+const requeued = async (id: string) => (await getActiveTopicGenFactIds()).has(id);
+
 let releaseCollect: (() => void) | null = null;
 beforeEach(async () => {
   resetCloudCallPath();
@@ -106,7 +110,7 @@ describe('registration', () => {
 });
 
 describe('the recovery steps', () => {
-  it('rescues a fact stuck at pending with no live job, repairs an unqueryable topic, and commits a staged topic delete', async () => {
+  it('queues a fact stuck at pending with no live job again, repairs an unqueryable topic, and commits a staged topic delete', async () => {
     const stuck = await stalePendingFact();
     const fact = await addFact('Follows racing');
     const [dead, staged] = await createTopics([
@@ -118,14 +122,13 @@ describe('the recovery steps', () => {
 
     expect(await runTask(TASK)).toBe('ran');
 
-    expect(await getTopicsStatus(stuck.id)).toBe('error');
+    expect(await requeued(stuck.id)).toBe(true);
     expect(await topicRows()).toEqual([
       { text: 'Formula 1', weight: DEFAULT_HARNESS_CONFIG.topicGen.llmTopicWeight, provenance: 'llm' },
     ]);
     expect(dead.id).toBeTruthy();
     expect(logs()).toEqual([
       'recovering cycle',
-      'rescued 1 stale pending facts',
       're-weighted 1 unqueryable topics',
       'committed 1 staged topic deletes',
     ]);
@@ -266,13 +269,13 @@ describe('waiting for a background collect', () => {
 
     const run = AppScheduler.trigger(TASK);
     await settle(5_000);
-    expect(await getTopicsStatus(stuck.id)).toBe('pending'); // recovery has not begun
+    expect(await requeued(stuck.id)).toBe(false); // recovery has not begun
     expect(await jobStatuses(TASK)).toEqual(['running']);
 
     finish();
     await advanceUntilDone(run);
 
-    expect(await getTopicsStatus(stuck.id)).toBe('error');
+    expect(await requeued(stuck.id)).toBe(true);
     expect(Date.now()).toBeLessThan(T0 + BACKGROUND_COLLECT_WAIT_MS);
   });
 
@@ -282,13 +285,13 @@ describe('waiting for a background collect', () => {
 
     const run = AppScheduler.trigger(TASK);
     await settle(BACKGROUND_COLLECT_WAIT_MS - 100);
-    expect(await getTopicsStatus(stuck.id)).toBe('pending');
+    expect(await requeued(stuck.id)).toBe(false);
     expect(await jobStatuses(TASK)).toEqual(['running']);
 
     await settle(200);
     await advanceUntilDone(run);
 
-    expect(await getTopicsStatus(stuck.id)).toBe('error');
+    expect(await requeued(stuck.id)).toBe(true);
     expect(await jobStatuses(TASK)).toEqual(['completed']);
   });
 });

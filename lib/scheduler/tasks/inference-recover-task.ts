@@ -1,4 +1,5 @@
 import { recoverCycle } from '@/lib/services/cycle-state-machine';
+import { requeueOwedTopicRuns } from '@/lib/chat-tools/tool-handlers';
 import { rescueStalePendingTopicFacts } from '@/lib/database/services/fact-service';
 import { flushPendingDeletes } from '@/lib/database/services/topic-decline-service';
 import { repairUnweightedTopics } from '@/lib/database/services/topic-service';
@@ -80,6 +81,7 @@ AppScheduler.register({
     // and not only on InferenceQueue.start(): that path is reached from
     // useModelLifecycle and, in on-device mode, waits for the model to load,
     // so a device whose model never loads would never sweep.
+    await requeueOwedTopicRuns();
     const rescued = await rescueStalePendingTopicFacts();
     if (rescued > 0) ctx.log(`rescued ${rescued} stale pending facts`);
 

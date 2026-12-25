@@ -21,7 +21,7 @@ import {
 } from '../database/services/combo-pass-service';
 import { meraAiAllowed } from '../subscription/ai-access-gate';
 import { deferDelayMs, isDeferrableError, isOnDeviceDeferrable } from './job-defer';
-import { getFacts, markOrphanedFactsAsFailed } from '../database/services/fact-service';
+import { getFacts, markOrphanedFactsAsFailed, ORPHANED_TOPICS_ERROR } from '../database/services/fact-service';
 import { destroyOrphanedTopics, getAllTopicIds } from '../database/services/topic-service';
 import { purgeSuggestionsForDeadTopics } from '../database/services/article-suggestion-lifecycle';
 import { handleTopicGenJob } from './handlers/topic-gen-handler';
@@ -180,6 +180,14 @@ class InferenceQueueImpl {
     const pruneDate = new Date(Date.now() - PRUNE_AGE_MS);
     await pruneCompletedJobs(pruneDate).catch(() => {});
 
+    // A fact still owed a run gets one first. Lazy: tool-handlers imports this module.
+    try {
+      const { requeueOwedTopicRuns } = require('../chat-tools/tool-handlers') as typeof import('../chat-tools/tool-handlers');
+      await requeueOwedTopicRuns();
+    } catch (err) {
+      logger.error('[InferenceQueue] Owed topic runs not queued', err);
+    }
+
     // Rescue facts whose topic_gen job died without setting topicGenError
     // (e.g. max retries exhausted → job destroyed, crash before markFailed).
     // Without this the UI spins on "Generating topics..." forever and the
@@ -188,7 +196,7 @@ class InferenceQueueImpl {
       const activeFactIds = await getActiveTopicGenFactIds();
       const orphaned = await markOrphanedFactsAsFailed(
         activeFactIds,
-        'Topic generation failed — please delete and retry.',
+        ORPHANED_TOPICS_ERROR,
       );
       if (orphaned > 0) {
         logger.warn('[InferenceQueue] Marked orphaned facts as failed', { count: orphaned });

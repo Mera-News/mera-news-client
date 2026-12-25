@@ -22,6 +22,7 @@ import {
   type PlacesBy,
 } from '../../news-harness/persona-management/fact-places';
 import { command } from '../../sync/command';
+import { meraAiAllowed } from '../../subscription/ai-access-gate';
 import { DEFAULT_HARNESS_CONFIG } from '../../news-harness/core/config';
 
 const factsCollection = database.get<FactModel>('facts');
@@ -45,7 +46,6 @@ function toFact(record: FactModel): Fact {
     updatedAt: record.updatedAt.toISOString(),
   };
 }
-
 // --- Facts CRUD ---
 
 async function addFactLocal(
@@ -281,7 +281,8 @@ export async function markOrphanedFactsAsFailed(
       const stampedMs = record.topicsUpdatedAt?.getTime() ?? 0;
       if (now - stampedMs <= PENDING_TOPICS_STALE_MS) continue;
       if (hasTopics) healed.push(record);
-      else orphaned.push(record);
+      // Without access no job can be made: it waits, it has not failed.
+      else if (meraAiAllowed()) orphaned.push(record);
       continue;
     }
 
@@ -319,6 +320,9 @@ export async function markOrphanedFactsAsFailed(
   });
   return orphaned.length + healed.length;
 }
+
+/** What the orphan sweep stores on a fact whose run never happened; `requeueOwedTopicRuns` retries these. */
+export const ORPHANED_TOPICS_ERROR = 'Topic generation failed — please delete and retry.';
 
 /** When the `topics_settled` marker started being written. */
 const TOPICS_SETTLED_MARKER_SINCE_MS = Date.UTC(2026, 10, 4);
@@ -482,7 +486,7 @@ export async function rescueStalePendingTopicFacts(): Promise<number> {
     const activeFactIds = await jobs.getActiveTopicGenFactIds();
     return await markOrphanedFactsAsFailed(
       activeFactIds,
-      'Topic generation failed — please delete and retry.',
+      ORPHANED_TOPICS_ERROR,
     );
   } catch (error) {
     logger.captureException(error, {

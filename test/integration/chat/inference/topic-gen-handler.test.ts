@@ -10,7 +10,7 @@
 //   filter that eats everything; an empty append is not reported; a throw records a failure;
 //   deleted fact is a no-op. On-device: no location and no other facts; first run with nothing
 //   usable settles as an error. Only non-combo own topics listed.
-import { addFact, getFacts, getTopicsStatus, deleteFact, patchMetadata, updateFact } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, getTopicsStatus, deleteFact, patchMetadata, setFactTopicsAuto, updateFact } from '@/lib/database/services/fact-service';
 import * as changeLog from '@/lib/database/services/persona-change-log-service';
 import { completeTopicGeneration } from '@/lib/database/services/topic-generation-status-service';
 import { generateMoreTopicsForFact } from '@/lib/database/services/topic-planning-service';
@@ -570,6 +570,7 @@ describe('cloud: the skill core, isolated', () => {
   it('a fact deleted before its job ran is a no-op: no model call, no status write, the job completes', async () => {
     const gone = await pendingFact('Plays chess');
     const other = await pendingFact('Plays go');
+    await setFactTopicsAuto(other.id, false); // so the launch queues nothing of its own for it
     await driveDone(startTopicGeneration([{ id: gone.id, statement: 'Plays chess' }]));
     await deleteFact(gone.id);
     const [job] = await jobRows('topic_gen');

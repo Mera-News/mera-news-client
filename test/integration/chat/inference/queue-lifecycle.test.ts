@@ -115,7 +115,7 @@ describe('start', () => {
     expect((await jobRow(recent))?.status).toBe('done');
   });
 
-  it('marks a stale pending fact with no live job as failed, and leaves one whose job is still queued', async () => {
+  it('gives a stale pending fact with no live job its job again, and no second job to a queued one', async () => {
     __setJobHandlerForTests('topic_gen', quick());
     const orphan = await addFact('Plays chess', undefined, undefined, { topicsStatus: 'pending' });
     const queued = await addFact('Plays go', undefined, undefined, { topicsStatus: 'pending' });
@@ -124,10 +124,9 @@ describe('start', () => {
 
     await inferenceQueue.start();
 
-    expect(await getTopicsStatus(orphan.id)).toBe('error');
-    const stored = (await getFacts()).find((f) => f.id === orphan.id);
-    expect(stored?.metadata?.topicGenError?.[0]).toContain('Topic generation failed');
-    expect(await getTopicsStatus(queued.id)).toBe('pending');
+    const jobs = (await jobRows('topic_gen')).map((j) => (j.payload as { factId: string }).factId);
+    expect(jobs.sort()).toEqual([orphan.id, queued.id].sort());
+    expect(await getTopicsStatus(orphan.id)).toBe('pending');
   });
 
   it('an orphan-fact sweep that throws is logged and the queue still starts', async () => {
