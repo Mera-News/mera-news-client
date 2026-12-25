@@ -52,3 +52,9 @@ export const WORLD_TOPIC_PILL_ENABLED = false;
  * still pass their counts; flipping this back is the whole activation.
  */
 export const SIMILAR_ARTICLES_LINE_ENABLED = false;
+
+/**
+ * City tabs in Explore: the reader's towns, the town search and their tab. Off until the news server
+ * holds places for its stories.
+ */
+export const PLACE_TABS_ENABLED = false;

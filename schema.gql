@@ -129,6 +129,16 @@ type ArticleWithClusters {
   vector_sidecar_packed: String
 }
 
+type ArticlesForPlaceResponse {
+  articles: [NewsArticle!]!
+
+  """
+  One per article, in the same order: CITY for the town's own stories, REGION for its province's.
+  """
+  levels: [String!]!
+  pageInfo: CursorPageInfo!
+}
+
 type ArticlesForPublicationSourceResponse {
   articles: [NewsArticle!]!
 
@@ -357,6 +367,15 @@ type HeadlineScopeResult {
   countryCode: String
   scope: HeadlineScope!
   stableClusterIds: [String]!
+}
+
+type HeadlineTitle {
+  articleId: ID!
+
+  """
+  Null: nothing to translate (already in this language, or the article is gone).
+  """
+  title: String
 }
 
 type IntercomIdentity {
@@ -741,7 +760,7 @@ enum PublisherArticleOrder {
   NEWEST
 
   """
-  Last 24h. articlesForPublisher ranks by how many other publications carry the story; articlesForCountry ranks by largest cluster size.
+  Last 24h. articlesForPublisher (the last 48h when the publisher has none in 24h) ranks by how many other publications carry the story; articlesForCountry ranks by largest cluster size.
   """
   TOP_HEADLINES
 }
@@ -797,6 +816,11 @@ type Query {
     """
     order: PublisherArticleOrder = TOP_HEADLINES
   ): ArticlesForPublicationSourceResponse!
+
+  """
+  A town's stories of the last 48h, then its province's that the town does not show, one article per story. city is a placeSearch result's normalized, not its shown name; region is its region.
+  """
+  articlesForPlace(after: String, city: String!, countryCode: String!, first: Int = 20, region: String): ArticlesForPlaceResponse!
   articlesForPublicationSource(
     """Cursor to fetch items after"""
     after: String
@@ -807,7 +831,7 @@ type Query {
   ): ArticlesForPublicationSourceResponse!
 
   """
-  A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h ranked by how many other publications carry the story. order NEWEST: newest first over 48h.
+  A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h (48h when the publisher has nothing in 24h) ranked by how many other publications carry the story. order NEWEST: newest first over 48h.
   """
   articlesForPublisher(
     """Cursor to fetch items after"""
@@ -859,6 +883,7 @@ type Query {
   The versioned feedback tree. Pass the version you already hold as currentVersion to get a not-modified (empty treeJson) response.
   """
   feedbackTree(currentVersion: Int): FeedbackTreeResponse
+  headlineTitles(articleIds: [ID!]!): [HeadlineTitle!]!
   intercomIdentity: IntercomIdentity!
 
   """

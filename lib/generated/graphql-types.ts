@@ -116,6 +116,14 @@ export type ArticleWithClusters = {
   vector_sidecar_packed?: Maybe<Scalars['String']['output']>;
 };
 
+export type ArticlesForPlaceResponse = {
+  __typename?: 'ArticlesForPlaceResponse';
+  articles: Array<NewsArticle>;
+  /** One per article, in the same order: CITY for the town's own stories, REGION for its province's. */
+  levels: Array<Scalars['String']['output']>;
+  pageInfo: CursorPageInfo;
+};
+
 export type ArticlesForPublicationSourceResponse = {
   __typename?: 'ArticlesForPublicationSourceResponse';
   articles: Array<NewsArticle>;
@@ -301,6 +309,13 @@ export type HeadlineScopeResult = {
   countryCode?: Maybe<Scalars['String']['output']>;
   scope: HeadlineScope;
   stableClusterIds: Array<Maybe<Scalars['String']['output']>>;
+};
+
+export type HeadlineTitle = {
+  __typename?: 'HeadlineTitle';
+  articleId: Scalars['ID']['output'];
+  /** Null: nothing to translate (already in this language, or the article is gone). */
+  title?: Maybe<Scalars['String']['output']>;
 };
 
 export type IntercomIdentity = {
@@ -686,7 +701,7 @@ export type PublicationSourcesResponse = {
 export enum PublisherArticleOrder {
   /** Newest first across all feeds over 48h, deduped by canonical URL, at most 50 per page. */
   Newest = 'NEWEST',
-  /** Last 24h. articlesForPublisher ranks by how many other publications carry the story; articlesForCountry ranks by largest cluster size. */
+  /** Last 24h. articlesForPublisher (the last 48h when the publisher has none in 24h) ranks by how many other publications carry the story; articlesForCountry ranks by largest cluster size. */
   TopHeadlines = 'TOP_HEADLINES'
 }
 
@@ -714,8 +729,10 @@ export type Query = {
   articleIdsForTopics: ArticleIdsForTopicsResponse;
   /** A country's last-24h articles across all its sources, sorted by largest cluster size (top headlines). A null or "GLOBAL" countryCode spans all countries. */
   articlesForCountry: ArticlesForPublicationSourceResponse;
+  /** A town's stories of the last 48h, then its province's that the town does not show, one article per story. city is a placeSearch result's normalized, not its shown name; region is its region. */
+  articlesForPlace: ArticlesForPlaceResponse;
   articlesForPublicationSource: ArticlesForPublicationSourceResponse;
-  /** A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h ranked by how many other publications carry the story. order NEWEST: newest first over 48h. */
+  /** A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h (48h when the publisher has nothing in 24h) ranked by how many other publications carry the story. order NEWEST: newest first over 48h. */
   articlesForPublisher: ArticlesForPublicationSourceResponse;
   /** Hydrate articles by id for followed ("tracked") stories. Identical payload to articlesForTopicsByIds, but deliberately NOT charged against the daily article cap — following a story must not consume the allowance. dailyLimitReached is always false and resetAt is always absent. Capped at 50 ids per request. */
   articlesForStories: ArticlesForTopicsByIdsResponse;
@@ -732,6 +749,7 @@ export type Query = {
   factCheck?: Maybe<FactCheck>;
   /** The versioned feedback tree. Pass the version you already hold as currentVersion to get a not-modified (empty treeJson) response. */
   feedbackTree?: Maybe<FeedbackTreeResponse>;
+  headlineTitles: Array<HeadlineTitle>;
   intercomIdentity: IntercomIdentity;
   /** The live cluster an article currently belongs to (via its newest cluster-article-link). Null when the article is unclustered or its cluster has aged out. The app uses this to read a story cluster's member articles (e.g. to ground the follow-a-story scope proposals). */
   newsClusterForArticle?: Maybe<NewsCluster>;
@@ -805,6 +823,15 @@ export type QueryArticlesForCountryArgs = {
 };
 
 
+export type QueryArticlesForPlaceArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  city: Scalars['String']['input'];
+  countryCode: Scalars['String']['input'];
+  first?: InputMaybe<Scalars['Int']['input']>;
+  region?: InputMaybe<Scalars['String']['input']>;
+};
+
+
 export type QueryArticlesForPublicationSourceArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   first?: InputMaybe<Scalars['Int']['input']>;
@@ -857,6 +884,11 @@ export type QueryFactCheckArgs = {
 
 export type QueryFeedbackTreeArgs = {
   currentVersion?: InputMaybe<Scalars['Int']['input']>;
+};
+
+
+export type QueryHeadlineTitlesArgs = {
+  articleIds: Array<Scalars['ID']['input']>;
 };
 
 

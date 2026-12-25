@@ -38,6 +38,8 @@ describe('sync tables', () => {
     for (const key of Object.keys(FORBIDDEN_SETTING_KEYS)) expect(isSyncSettingKey(key)).toBe(false);
     expect(isSyncSettingKey('feed_metadata')).toBe(true);
     expect(isSyncSettingKey('explore_browse_countries')).toBe(true);
+    expect(isSharedSettingKey('explore_browse_places')).toBe(true);
+    expect(isSyncSettingKey('explore_browse_places')).toBe(true);
     expect(isSyncSettingKey('theme')).toBe(false);
   });
 

@@ -3,9 +3,11 @@ import client from '@/lib/platform/apollo-client';
 import {
     ArticleClusterMemberships,
     ArticlesForPublicationSourceResponse,
+    ArticlesForPlaceResponse,
     ArticlesForTopicsByIdsResponse,
     ArticleWithClusters,
     CanonicalTopic,
+    CursorPageInfo,
     NewsArticle,
     NewsCluster,
     NewsClustersResponse,
@@ -20,6 +22,7 @@ import {
     WorldHeadlinesResponse,
 } from './generated/graphql-types';
 import logger from './logger';
+import type { ExplorePlace } from '@/lib/explore/browse-places';
 import { baseLang } from '@/lib/algorithms/geo-language-priority';
 
 // The big ongoing stories of the past year in a country. Mera's server only; any other refuses it.
@@ -820,6 +823,45 @@ export type {
 // the server a Jina embed + vector search, so parallel batches would spike load.
 export const MAX_TOPICS_PER_BATCH = 150;
 
+// A town's stories, then its province's; `levels` says which is which, one per article.
+const GET_ARTICLES_FOR_PLACE = gql`
+  query GetArticlesForPlace($countryCode: String!, $region: String, $city: String!, $first: Int, $after: String) {
+    articlesForPlace(countryCode: $countryCode, region: $region, city: $city, first: $first, after: $after) {
+      articles {
+        _id
+        title
+        title_en_internal_only
+        description
+        description_en_internal_only
+        pubDate
+        article_url
+        image_url
+        creator
+        source_uri
+        original_language_code
+        geo_tags {
+          city
+          region
+          countryCode
+        }
+        publicationSource {
+          _id
+          publication_name
+          country_code
+        }
+      }
+      levels
+      pageInfo {
+        endCursor
+        hasNextPage
+        pageSize
+      }
+    }
+  }
+`;
+
+export type PlacedArticle = NewsArticle & { placeLevel: 'CITY' | 'REGION' };
+
 /** How a publisher's articles are ordered (`articlesForPublisher(order:)`),
  *  as the string values of the generated enum. */
 export type PublisherArticleOrder = `${GeneratedPublisherArticleOrder}`;
@@ -1460,6 +1502,41 @@ export class ArticleService {
             };
         } catch (error) {
             this.reportQueryError('getArticlesForCountry', error);
+            throw error;
+        }
+    }
+
+    /**
+     * One page of a town's stories, then its province's. A failure is reported by method name
+     * alone: the town, region and country never go into a log or report.
+     */
+    static async getArticlesForPlace(
+        place: ExplorePlace,
+        options?: { first?: number; after?: string }
+    ): Promise<{ articles: PlacedArticle[]; pageInfo: CursorPageInfo }> {
+        const first = options?.first ?? 20;
+        try {
+            const { data } = await client.query<{ articlesForPlace: ArticlesForPlaceResponse }>({
+                query: GET_ARTICLES_FOR_PLACE,
+                variables: {
+                    countryCode: place.countryCode,
+                    region: place.region,
+                    city: place.normalized,
+                    first,
+                    after: options?.after,
+                },
+                fetchPolicy: 'no-cache',
+            });
+            const page = data?.articlesForPlace;
+            const articles: PlacedArticle[] = [];
+            for (const [i, article] of (page?.articles ?? []).entries()) {
+                const level = page?.levels[i];
+                if (level !== 'CITY' && level !== 'REGION') break;
+                articles.push({ ...article, placeLevel: level });
+            }
+            return { articles, pageInfo: page?.pageInfo ?? { endCursor: null, hasNextPage: false, pageSize: first } };
+        } catch (error) {
+            this.reportQueryError('getArticlesForPlace', error);
             throw error;
         }
     }

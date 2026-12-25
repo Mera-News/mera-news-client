@@ -12,6 +12,7 @@ export const NEWS_OPERATION_NAMES: readonly string[] = [
   'GetArticleIdsForPersonaForLanguage',
   'GetArticlesForCountry',
   'GetArticlesForCountryOrdered',
+  'GetArticlesForPlace',
   'GetArticlesForPublisher',
   'GetArticlesForPublisherNoOrder',
   'GetArticlesForStories',
