@@ -25,7 +25,10 @@ import {
   noteUnreadableLadder,
   settleEmptyTopicGeneration,
 } from '../../database/services/topic-generation-status-service';
-import { describeFactPlaces } from '../../news-harness/persona-management/fact-places';
+import { readOwnCountry } from '../../database/services/location-service';
+import { describeFactPlaces, factPlaces, parsePlace } from '../../news-harness/persona-management/fact-places';
+import { isTravelAttribute } from '../../news-harness/persona-management/fact-rules';
+import { tripTopicsFor } from '../../news-harness/persona-management/trip-topics';
 import { generateTopicsForFact as generateViaSkill } from '@/lib/mera-harness';
 import { topicCountRange, topicTarget } from '@/lib/mera-harness/core/topic-call';
 import { flushRemovedFacts } from '../../chat-session/chat-session';
@@ -353,6 +356,11 @@ async function runTopicGen(payload: TopicGenPayload): Promise<TopicGenResult> {
         totalCount: payload.totalCount,
         excludeTopics: [...vetoTopics, ...declined],
       });
+    }
+    // In code, because the model writes visa topics for a Dutch trip to Lisbon however the prompt puts it.
+    if (isTravelAttribute(fact.questionnaireAttribute)) {
+      // A place with no country ("anywhere in the world") counts as one that may ask for a visa.
+      generated = tripTopicsFor(generated, await readOwnCountry(), factPlaces(fact).map((p) => parsePlace(p)?.country ?? ''));
     }
   } catch (err: unknown) {
     // Offline, no credential yet, or the gateway said busy: the queue retries

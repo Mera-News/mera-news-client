@@ -98,6 +98,46 @@ describe('cloud: the reader\'s home', () => {
   });
 });
 
+describe("a trip's visa and currency topics follow the reader's home country", () => {
+  const TRIP = 'planned_travel: upcoming trips';
+  const topicsOf = async (country: string, statement: string, places: string[], answer: string[], useCloud = true) => {
+    await upsertLocation({ countryCode: country, provenance: 'user' });
+    const trip = await pendingFact(statement, TRIP);
+    await patchMetadata(trip.id, { places });
+    if (useCloud) reply(JSON.stringify(answer));
+    await run({ factId: trip.id, factStatement: statement, useCloud });
+    return texts(trip.id);
+  };
+  const LISBON = ['Lisbon airport strikes', 'Portugal visa requirements', 'Schengen entry rules', 'Portugal currency exchange', 'Portugal storm warnings'];
+
+  it.each([
+    ['one area, one currency', 'NL', LISBON, ['Lisbon airport strikes', 'Portugal storm warnings']],
+    ['one area, two currencies', 'PL', LISBON, ['Lisbon airport strikes', 'Portugal currency exchange', 'Portugal storm warnings']],
+    ['another area, another currency', 'IN', LISBON, [...LISBON].sort()],
+    ['a British reader', 'GB', LISBON, [...LISBON].sort()],
+  ])('%s', async (_, country, answer, kept) => {
+    expect(await topicsOf(country, 'Flying to Lisbon, 2 Jan to 9 Jan', ['PT'], answer)).toEqual(kept);
+  });
+
+  it('a trip inside one country has neither', async () => {
+    expect(await topicsOf('IN', 'Train from Mumbai to Goa, 2 Jan', ['IN'], ['Goa weather warnings', 'Goa visa entry rules', 'Goa currency exchange rates']))
+      .toEqual(['Goa weather warnings']);
+  });
+
+  it('a trip on to a country that does need one keeps that topic', async () => {
+    expect(await topicsOf('NL', 'Flying to Lisbon and New York, 2 Jan', ['PT', 'US'], ['Portugal visa rules', 'US visa waiver updates', 'Entry requirements updates']))
+      .toEqual(['Entry requirements updates', 'US visa waiver updates']);
+  });
+
+  it('a fact that is not a trip keeps them', async () => {
+    await upsertLocation({ countryCode: 'NL', provenance: 'user' });
+    const origin = await pendingFact('From Portugal', 'background: country of origin');
+    reply('["Portugal visa rule changes"]');
+    await run({ factId: origin.id, factStatement: 'From Portugal', useCloud: true });
+    expect(await texts(origin.id)).toEqual(['Portugal visa rule changes']);
+  });
+});
+
 describe('cloud: the skill core, isolated', () => {
   it('makes ONE terminal call for THIS fact only: the small model, 600 tokens, no other fact, only the Home line', async () => {
     await pendingFact('Lives in Alkmaar, North Holland, Netherlands, EU', HOME);
