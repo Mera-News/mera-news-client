@@ -49,6 +49,9 @@ export function normalizeCacheSource(source?: string | null): string {
 export const translationCacheKey = (text: string, source?: string | null): string =>
     `${normalizeCacheSource(source)}:${text.trim()}`;
 
+/** The source of rows a host keeps by article id, loaded by the host itself. */
+export const ARTICLE_TITLE_SOURCE = 'article';
+
 /** Rows untouched for this long are swept on the next hydrate. */
 export const TRANSLATION_CACHE_TTL_DAYS = 30;
 
@@ -234,6 +237,7 @@ export async function loadTranslationCache(
             .get<TranslationCache>('translation_cache')
             .query(
                 Q.where('target_lang', targetLang),
+                Q.where('id', Q.notLike(`%:${ARTICLE_TITLE_SOURCE}:%`)),
                 Q.sortBy('last_used_at', Q.desc),
                 Q.take(limit),
             )

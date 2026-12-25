@@ -6,6 +6,7 @@
 import database from '@/lib/database';
 import type TranslationCache from '@/lib/database/models/TranslationCache';
 import {
+  ARTICLE_TITLE_SOURCE,
   __resetTranslationCacheBufferForTests,
   __translationCacheBufferSizeForTests,
   flushTranslationCacheWrites,
@@ -18,6 +19,7 @@ import {
   TRANSLATION_CACHE_FLUSH_MAX_BUFFER,
   TRANSLATION_CACHE_HYDRATE_LIMIT,
   TRANSLATION_CACHE_TTL_DAYS,
+  wipeTranslationCache,
 } from '@/lib/database/services/translation-cache-service';
 import { translationCacheKey, useAppLanguageStore } from '@/lib/stores/app-language-store';
 import { useStrictClock } from '@/test/helpers';
@@ -489,5 +491,46 @@ describe('surrounding whitespace', () => {
     const cache = await translateThenRestart();
 
     expect(cache.get(translationCacheKey(' Breaking news '))).toBe('Eilmeldung');
+  });
+});
+
+describe('rows kept by article id', () => {
+  beforeEach(() => useStrictClock(T0));
+
+  const ID = '65f0c0ffee65f0c0ffee65f0';
+
+  async function storeTitles(n: number, ms: number): Promise<void> {
+    at(ms);
+    for (let i = 0; i < n; i++) rememberTranslation(`id${i}`, 'de', `Titel ${i}`, ARTICLE_TITLE_SOURCE);
+    await flushTranslationCacheWrites();
+  }
+
+  it('writes one row under the article source, with the id as its source text', async () => {
+    rememberTranslation(ID, 'de', 'Titel', 'article');
+    await flushTranslationCacheWrites();
+
+    expect(await countRows(TABLE)).toBe(1);
+    const row = await rowOf(translationCacheId(ID, 'de', 'article'));
+    expect(row.id.endsWith(':article:de')).toBe(true);
+    expect(row.sourceText).toBe(ID);
+  });
+
+  it('is left out of the load and does not count against the limit', async () => {
+    await store('de', [['one', 'eins'], ['two', 'zwei']], T0 - 2000);
+    await storeTitles(5, T0 - 1000);
+
+    const keys = [...(await loadKeyed('de', 3)).keys()];
+
+    expect(keys.sort()).toEqual(['auto:one', 'auto:two']);
+  });
+
+  it('is swept and wiped like any other row', async () => {
+    await storeTitles(2, T0 - (TRANSLATION_CACHE_TTL_DAYS + 1) * DAY_MS);
+    at(T0);
+    expect(await sweepTranslationCache()).toBe(2);
+
+    await storeTitles(2, T0);
+    expect(await wipeTranslationCache()).toBe(true);
+    expect(await countRows(TABLE)).toBe(0);
   });
 });
