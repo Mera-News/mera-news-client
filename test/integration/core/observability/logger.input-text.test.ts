@@ -13,6 +13,12 @@ function sent() {
 }
 
 describe('captureException and errors that quote their input', () => {
+  it.each([[[null]], ['oops'], [{}]])('still reports a GraphQL error whose errors are %j', (errors) => {
+    const error = Object.assign(new Error(TEXT), { name: 'CombinedGraphQLErrors', errors });
+    expect(() => logger.captureException(error)).not.toThrow();
+    expect(sent()[0]).not.toContain('zebra');
+  });
+
   it.each([
     ['a JSON parse error', new SyntaxError(`Unexpected token in "${TEXT}"`)],
     [
