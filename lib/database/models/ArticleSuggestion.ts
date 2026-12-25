@@ -29,8 +29,6 @@ export default class ArticleSuggestion extends Model {
   @field('cluster_memberships_json') clusterMembershipsJson!: string | null;
   @field('relevance') relevance!: number;
   @field('reason') reason!: string;
-  @field('reason_local') reasonLocal!: string | null;
-  @field('reason_local_language') reasonLocalLanguage!: string | null;
   @field('status') status!: ArticleSuggestionStatus;
   @field('country_code') countryCode!: string | null;
   @field('language_code') languageCode!: string | null;

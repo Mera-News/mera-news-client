@@ -81,9 +81,6 @@ export type ForYouSuggestion = {
     clusters: ClusterMembership[];
     relevance: number;
     reason: string;
-    /** The same note in `reasonLocalLanguage`; read both through `noteFor`. */
-    reasonLocal?: string | null;
-    reasonLocalLanguage?: string | null;
     status: ArticleSuggestionStatusType;
     country_code: string | null;
     language_code: string | null;

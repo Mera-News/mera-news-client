@@ -1,7 +1,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 62,
+  version: 61,
   tables: [
     // ── On-Device Domain ──────────────────────────────────────────
 
@@ -74,9 +74,6 @@ export default appSchema({
         { name: 'cluster_memberships_json', type: 'string', isOptional: true },
         { name: 'relevance', type: 'number' },
         { name: 'reason', type: 'string' },
-        // The same note in the language it was asked for (v62); null when there is none.
-        { name: 'reason_local', type: 'string', isOptional: true },
-        { name: 'reason_local_language', type: 'string', isOptional: true },
         // Pipeline state machine — see lib/database/article-suggestion-status.ts.
         // One of: unscored | reason_pending | complete.
         { name: 'status', type: 'string', isIndexed: true },
@@ -184,9 +181,6 @@ export default appSchema({
         { name: 'cluster_memberships_json', type: 'string', isOptional: true },
         { name: 'relevance', type: 'number' },
         { name: 'reason', type: 'string' },
-        // The same note in the language it was asked for (v62); null when there is none.
-        { name: 'reason_local', type: 'string', isOptional: true },
-        { name: 'reason_local_language', type: 'string', isOptional: true },
         { name: 'relevance_generation_completed', type: 'boolean' },
         { name: 'reason_generation_completed', type: 'boolean' },
         { name: 'country_code', type: 'string', isOptional: true },

@@ -89,7 +89,6 @@ import {
   getScoredDonorRows,
   getUnscoredGroupingRows,
 } from '@/lib/database/services/article-suggestion-reads';
-import { localNoteOf, type LocalNote } from '@/lib/algorithms/note-text';
 import { ArticleSuggestionStatus } from '@/lib/database/article-suggestion-status';
 import { type SuggestionGroupingRow } from '@/lib/database/services/article-suggestion-mappers';
 import {
@@ -398,7 +397,6 @@ export async function gateUnscoredForScoring(
                         id: c.id,
                         relevance: donor.relevance,
                         reason: donor.reason,
-                        local: localNoteOf(donor),
                         // The VINTAGE travels with the score, not with the row.
                         // The recipient never ran a scorer; it is inheriting the
                         // donor's number, so it must be judged at the gate that
@@ -494,7 +492,6 @@ export async function propagateToUnscoredSiblings(
                     id: c.id,
                     relevance: donor.relevance,
                     reason: donor.reason,
-                    local: localNoteOf(donor),
                     // See the note at the other push site: the gate follows the
                     // score's scorer, and the score here is the donor's.
                     scoredWithV3: donor.scoredWithV3,
@@ -523,15 +520,11 @@ export async function propagateToUnscoredSiblings(
  * sibling's OWN article, so a mismatch stays `reason_pending`, owed its own call.
  * Only rows still `reason_pending` are touched. Returns how many got the note.
  */
-export async function copyNoteToSiblings(
-    siblingIds: string[],
-    note: string,
-    local?: LocalNote | null,
-): Promise<number> {
+export async function copyNoteToSiblings(siblingIds: string[], note: string): Promise<number> {
     if (siblingIds.length === 0 || note.trim().length === 0) return 0;
     const entries = (await getGroupingRowsByIds(siblingIds))
         .filter((r) => r.status === ArticleSuggestionStatus.ReasonPending)
-        .map((r) => ({ id: r.id, relevance: r.relevance, reason: note, local, scoredWithV3: r.scoredWithV3 }));
+        .map((r) => ({ id: r.id, relevance: r.relevance, reason: note, scoredWithV3: r.scoredWithV3 }));
     if (entries.length === 0) return 0;
     const leftPending = (await batchPropagateScores(entries)) ?? [];
     return entries.length - leftPending.length;
@@ -621,7 +614,7 @@ export async function planStoryNotes(
                 );
                 if (donor) {
                     for (const m of members) {
-                        fills.push({ id: m.id, relevance: m.relevance, reason: donor.reason, local: localNoteOf(donor), scoredWithV3: m.scoredWithV3 });
+                        fills.push({ id: m.id, relevance: m.relevance, reason: donor.reason, scoredWithV3: m.scoredWithV3 });
                     }
                     filledPartitions.push({ members, held: storyInFlight });
                 } else if (!storyInFlight) {

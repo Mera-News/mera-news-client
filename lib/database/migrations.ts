@@ -1649,26 +1649,5 @@ export default schemaMigrations({
         }),
       ],
     },
-    {
-      // The note's second sentence, in the language it was asked for, beside the English `reason`.
-      // Optional; no data step: stored rows read NULL and show the English note. Roll-forward only.
-      toVersion: 62,
-      steps: [
-        addColumns({
-          table: 'article_suggestions',
-          columns: [
-            { name: 'reason_local', type: 'string', isOptional: true },
-            { name: 'reason_local_language', type: 'string', isOptional: true },
-          ],
-        }),
-        addColumns({
-          table: 'saved_article_suggestions',
-          columns: [
-            { name: 'reason_local', type: 'string', isOptional: true },
-            { name: 'reason_local_language', type: 'string', isOptional: true },
-          ],
-        }),
-      ],
-    },
   ],
 });

@@ -9,12 +9,10 @@ import {
   planStoryNotes,
   noteStoryNoteFailure,
   propagateToUnscoredSiblings,
-  copyNoteToSiblings,
 } from '@/lib/feed-grouping/score-propagation';
 import { EMPTY_READ_STORY_INDEX } from '@/lib/feed-grouping/read-story-filter';
 import type { UserGeoLanguageContext } from '@/lib/algorithms/geo-language-priority';
 import logger from '@/lib/logger';
-import { saveReason } from '@/lib/database/services/article-suggestion-scoring-writes';
 import {
   loneClusters,
   scoreOf,
@@ -744,57 +742,5 @@ describe('gateUnscoredForScoring: already-read exclusion', () => {
     expect(result.enqueueIds).toEqual(['fresh-1']);
     expect(result.coveredIdsByRep).toEqual({ 'fresh-1': ['fresh-1'] });
     expect((await suggestionRow('read-1')).status).toBe(ArticleSuggestionStatus.AlreadyRead);
-  });
-});
-
-// ===========================================================================
-// the note in the reader language travels with the English one
-// ===========================================================================
-
-describe('copies carry both sentences', () => {
-  const local = { text: 'Stary powod.', language: 'pl' };
-  const localOf = async (id: string) => {
-    const r = await suggestionRow(id);
-    return { reason: r.reason, reasonLocal: r.reasonLocal, reasonLocalLanguage: r.reasonLocalLanguage };
-  };
-  const both = { reason: 'old reason', reasonLocal: local.text, reasonLocalLanguage: 'pl' };
-  const donor = async () => {
-    await seedScored({ id: 'donor' }, { relevance: 0.6, reason: '', pending: true });
-    await saveReason('donor', 'old reason', local);
-  };
-
-  it('from a donor at the skip gate', async () => {
-    await donor();
-    await seedUnscored({ id: 'sib' });
-
-    await gateUnscoredForScoring(new Set());
-
-    expect(await localOf('sib')).toEqual(both);
-  });
-
-  it('from a donor after results land', async () => {
-    await donor();
-    await seedUnscored({ id: 'sib' });
-
-    await propagateToUnscoredSiblings(new Set(['donor']));
-
-    expect(await localOf('sib')).toEqual(both);
-  });
-
-  it('into an owed row of the same story', async () => {
-    await donor();
-    await seedScored({ id: 'sib' }, { relevance: 0.6, reason: '', pending: true });
-
-    await planStoryNotes(['sib'], new Set(), new Set(['sib']));
-
-    expect(await localOf('sib')).toEqual(both);
-  });
-
-  it('from a representative to its siblings', async () => {
-    await seedScored({ id: 'sib' }, { relevance: 0.6, reason: '', pending: true });
-
-    await copyNoteToSiblings(['sib'], 'old reason', local);
-
-    expect(await localOf('sib')).toEqual(both);
   });
 });
