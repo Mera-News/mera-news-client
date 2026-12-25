@@ -99,7 +99,7 @@ export async function handleStoryHeadlineJob(
     headline = parseStoryHeadlineOutput(raw);
   } catch (err) {
     // Model produced non-JSON garbage — keep the fallback title.
-    logger.warn('[story-headline] parse failed', { error: String(err) });
+    logger.warn('[story-headline] parse failed', { error: err instanceof Error ? err.name : typeof err });
     return { ok: false };
   }
 

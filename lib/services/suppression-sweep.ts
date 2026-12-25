@@ -214,7 +214,7 @@ async function screenExcludeAndEvict(
     scanned: rows.length,
     excluded: excludedIds.length,
     evictedFromFeed,
-    values: [...new Set(valueById.values())].slice(0, 10),
+    valueCount: new Set(valueById.values()).size,
   });
 
   await refreshUi();
@@ -259,7 +259,7 @@ export async function refreshHardFilterLabels(
     logger.info('[suppression-sweep] labelled filtered-but-shown headlines', {
       scanned: rows.length,
       labelled: exempted.size,
-      values: [...new Set(exempted.values())].slice(0, 10),
+      valueCount: new Set(exempted.values()).size,
     });
   }
   return publish(exempted);

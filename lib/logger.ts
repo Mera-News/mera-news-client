@@ -277,6 +277,20 @@ const SUPPRESSION_BREADCRUMB: Record<SuppressionClass, string> = {
   'already-reported': 'Suppressed repeat — already reported this launch',
 };
 
+// A JSON parse error quotes its input and a GraphQL error can quote the variables sent, so
+// only the name, any GraphQL codes and the stack frames are reported.
+export function withoutInputText(error: Error): Error {
+  if (error.name !== 'SyntaxError' && error.name !== 'CombinedGraphQLErrors') return error;
+  const codes = (error as { errors?: { extensions?: { code?: unknown } }[] }).errors
+    ?.map((e) => e.extensions?.code ?? 'unknown')
+    .join(', ');
+  const safe = new Error(codes);
+  safe.name = error.name;
+  const frames = (error.stack ?? '').split('\n').filter((line) => /^\s+at .*:\d+\)?$/.test(line));
+  safe.stack = [String(safe), ...frames].join('\n');
+  return safe;
+}
+
 const NON_ERROR_MESSAGE_CAP = 500;
 
 function safeStringify(value: object): string {
@@ -368,9 +382,10 @@ const logger = {
     // a red console line would keep suggesting these are still being reported.
     const suppression = classifySuppression(errorObject, options);
     if (suppression === 'cancelled') return '';
+    const safeError = withoutInputText(errorObject);
     if (suppression !== null) {
       logger.addBreadcrumb(
-        `${SUPPRESSION_BREADCRUMB[suppression]}: ${errorObject.message}`,
+        `${SUPPRESSION_BREADCRUMB[suppression]}: ${safeError.message}`,
         tags?.service ?? 'logger',
         { ...tags, ...finalExtra, suppressed: suppression },
         suppression === 'auth' ? 'warning' : 'info',
@@ -388,12 +403,12 @@ const logger = {
     if (__DEV__) {
       console.error(
         '[Logger]',
-        errorObject.message,
+        safeError.message,
         JSON.stringify({ tags, extra: finalExtra }, null, 2),
       );
     }
 
-    return Sentry.captureException(errorObject, {
+    return Sentry.captureException(safeError, {
       level: (options.level === undefined && isTransientSafely(errorObject)
         ? 'warning'
         : level) as Sentry.SeverityLevel,
