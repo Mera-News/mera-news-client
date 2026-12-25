@@ -269,12 +269,16 @@ const NEUTRAL_PROBE_HOSTS: ReadonlyArray<{
     },
 ];
 
+// Apple's page allows a year of caching, and Expo's fetch on iOS uses the shared cache: without this an
+// offline phone is answered from it. `cache: 'no-store'` would do nothing, Expo's fetch ignores it.
+const UNCACHED = { 'Cache-Control': 'no-cache' };
+
 async function probeOneNeutralHost(
     target: (typeof NEUTRAL_PROBE_HOSTS)[number],
     signal: AbortSignal,
 ): Promise<boolean> {
     try {
-        const res = await fetch(target.https, { method: 'GET', signal });
+        const res = await fetch(target.https, { method: 'GET', headers: UNCACHED, signal });
         return await target.verify(res);
     } catch {
         // A timeout is a verdict on its own (the shared AbortController fired) —
@@ -284,7 +288,7 @@ async function probeOneNeutralHost(
         // https itself failed to complete (TLS blocked/reset) — fall back to
         // the canonical http:// scheme these checks are actually designed for.
         try {
-            const res = await fetch(target.http, { method: 'GET', signal });
+            const res = await fetch(target.http, { method: 'GET', headers: UNCACHED, signal });
             return await target.verify(res);
         } catch {
             return false;

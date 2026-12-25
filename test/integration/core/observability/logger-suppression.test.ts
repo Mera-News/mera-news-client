@@ -7,6 +7,7 @@ import logger, { _resetOncePerLaunchForTests, classifySuppression } from '@/lib/
 import {
   _resetNetworkTrackingForTests,
   checkMeraHosts,
+  probeInternetReachable,
   recordServerTransportFailure,
   useNetworkStore,
 } from '@/lib/stores/network-store';
@@ -200,6 +201,20 @@ describe('the mera-unreachable event', () => {
     jest.setSystemTime(Date.now() + 3_600_000);
     await failOnce();
     expect(unreachableEvents()).toEqual(['graphql']);
+  });
+
+  it('asks the neutral hosts past the phone cache, so a stored answer cannot pass offline', async () => {
+    const asked: (string | null)[] = [];
+    const neutral = ({ request }: { request: Request }) => {
+      asked.push(request.headers.get('cache-control'));
+      return HttpResponse.error();
+    };
+    server.use(http.get('*/generate_204', neutral), http.get('*/hotspot-detect.html', neutral));
+
+    await probeInternetReachable();
+
+    // https, then the http fallback, for both hosts.
+    expect(asked).toEqual(['no-cache', 'no-cache', 'no-cache', 'no-cache']);
   });
 
   it('says nothing when the internet does not answer either', async () => {
