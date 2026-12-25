@@ -281,9 +281,11 @@ const SUPPRESSION_BREADCRUMB: Record<SuppressionClass, string> = {
 // only the name, any GraphQL codes and the stack frames are reported.
 export function withoutInputText(error: Error): Error {
   if (error.name !== 'SyntaxError' && error.name !== 'CombinedGraphQLErrors') return error;
-  const codes = (error as { errors?: { extensions?: { code?: unknown } }[] }).errors
-    ?.map((e) => e.extensions?.code ?? 'unknown')
-    .join(', ');
+  // A server can send anything as `errors`, and a throw here would lose the report.
+  const { errors } = error as { errors?: unknown };
+  const codes = Array.isArray(errors)
+    ? errors.map((e: { extensions?: { code?: unknown } } | null) => e?.extensions?.code ?? 'unknown').join(', ')
+    : undefined;
   const safe = new Error(codes);
   safe.name = error.name;
   const frames = (error.stack ?? '').split('\n').filter((line) => /^\s+at .*:\d+\)?$/.test(line));
