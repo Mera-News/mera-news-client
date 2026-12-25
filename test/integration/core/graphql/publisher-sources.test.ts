@@ -69,8 +69,8 @@ describe('fetchPublisherSourceNames', () => {
     expect(serviceCaptures()).toHaveLength(1);
     expect(serviceCaptures()[0][1]).toMatchObject({
       tags: { service: 'publisher-sources', method: 'fetchPublisherSourceNames' },
-      extra: { publisherId: 'pub-1' },
     });
+    expect(JSON.stringify(serviceCaptures()[0][1])).not.toContain('pub-1');
   });
 
   it('returns [] and logs on a transport failure instead of throwing', async () => {

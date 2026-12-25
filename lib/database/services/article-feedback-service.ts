@@ -250,7 +250,7 @@ async function revertAppliedChanges(
     } catch (error) {
       logger.captureException(error, {
         tags: { service: 'article-feedback', method: 'revertOnUnvote' },
-        extra: { changeLogId, articleId, sentiment },
+        extra: { changeLogId, sentiment },
       });
     }
   }
@@ -258,7 +258,7 @@ async function revertAppliedChanges(
     logger.addBreadcrumb(
       '[article-feedback] un-vote reverted only part of the applied change',
       'article-feedback',
-      { articleId, sentiment, reverted, total: changeLogIds.length },
+      { sentiment, reverted, total: changeLogIds.length },
       'warning',
     );
   }

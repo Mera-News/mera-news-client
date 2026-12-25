@@ -1019,7 +1019,7 @@ async function scoreUnscoredRows(
           });
           succeeded.push({ id: candidate.id, relevance, reason: reason || null });
         } catch (err) {
-          logger.error('[processAllUnscored] saveScoringResult failed', err, { id: candidate.id });
+          logger.error('[processAllUnscored] saveScoringResult failed', err);
         }
       }),
     );
@@ -1148,7 +1148,6 @@ async function writeNotesOnDevice(): Promise<number> {
       if (isOnDeviceDeferrable(err)) break;
       noteStoryNoteFailure(candidate.id, plan.coveredByRep[candidate.id] ?? []);
       logger.warn('[writeNotesOnDevice] note failed', {
-        id: candidate.id,
         error: err instanceof Error ? err.message : String(err),
       });
     }
@@ -1241,7 +1240,6 @@ export async function retryMissingReasons(batchSize = 10): Promise<number> {
           const serverId = result.id.slice('reason:'.length);
           if (result.error) {
             logger.warn('[retryMissingReasons] cloud reason failed', {
-              id: serverId,
               error: result.error,
             });
             continue;
@@ -1286,7 +1284,7 @@ export async function retryMissingReasons(batchSize = 10): Promise<number> {
           }
           totalRecovered += 1;
         } catch (err) {
-          logger.error('[retryMissingReasons] saveReason failed', err, { id });
+          logger.error('[retryMissingReasons] saveReason failed', err);
         }
       }),
     );

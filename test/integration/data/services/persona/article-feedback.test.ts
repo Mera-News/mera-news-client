@@ -575,12 +575,12 @@ describe('un-vote reverts the applied change', () => {
     expect(logs.captureException).toHaveBeenCalledTimes(1);
     expect(logs.captureException).toHaveBeenCalledWith(expect.any(Error), {
       tags: { service: 'article-feedback', method: 'revertOnUnvote' },
-      extra: { changeLogId: 'no-such-change', articleId: 'a1', sentiment: 'dislike' },
+      extra: { changeLogId: 'no-such-change', sentiment: 'dislike' },
     });
     expect(logs.addBreadcrumb).toHaveBeenCalledWith(
       expect.stringContaining('reverted only part'),
       'article-feedback',
-      { articleId: 'a1', sentiment: 'dislike', reverted: 1, total: 2 },
+      { sentiment: 'dislike', reverted: 1, total: 2 },
       'warning',
     );
   });

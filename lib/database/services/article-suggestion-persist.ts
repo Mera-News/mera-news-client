@@ -260,7 +260,6 @@ export async function persistAndLinkV2Suggestions(
         r.publicationName = a.publication_name ?? null;
         if (a.title_en && a.title_en === a.title && a.language_code && a.language_code !== 'en') {
           logger.warn('[ArticleSuggestionService] title_en matches original-language title', {
-            articleId: a._id,
             languageCode: a.language_code,
           });
         }

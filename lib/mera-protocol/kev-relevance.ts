@@ -105,7 +105,6 @@ export const scoreWithKev: RelevanceScorer = async (candidates, factStatements) 
     } catch (e) {
       if (isKevBusy(e)) throw e;
       logger.warn('kev_decide_failed', {
-        id: c.id,
         error: e instanceof Error ? e.name : typeof e,
         message: scrubbed(e, state),
         stateChars: JSON.stringify(state).length,

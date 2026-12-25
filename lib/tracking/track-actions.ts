@@ -284,7 +284,6 @@ export async function retainStoryMember(
     }
   } catch (err) {
     logger.warn('[track-actions] member retention failed', {
-      articleId: id,
       error: String(err),
     });
   }

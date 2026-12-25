@@ -1379,10 +1379,7 @@ export class ArticleService {
                 return page(data);
             }
         } catch (error) {
-            this.reportQueryError('getRelatedArticlesPage', error, {
-                articleId: input.articleId,
-                stableClusterId: input.stableClusterId,
-            });
+            this.reportQueryError('getRelatedArticlesPage', error);
             throw error;
         }
     }
@@ -1401,7 +1398,7 @@ export class ArticleService {
             });
             return data?.articleById ?? null;
         } catch (error) {
-            this.reportQueryError('getArticleById', error, { articleId });
+            this.reportQueryError('getArticleById', error);
             throw error;
         }
     }
@@ -1462,7 +1459,7 @@ export class ArticleService {
                 orderApplied: options?.order === undefined || options.order === 'TOP_HEADLINES',
             };
         } catch (error) {
-            this.reportQueryError('getArticlesForCountry', error, { countryCode });
+            this.reportQueryError('getArticlesForCountry', error);
             throw error;
         }
     }
@@ -1519,7 +1516,7 @@ export class ArticleService {
                 pageInfo: { endCursor: null, hasNextPage: false, pageSize: options?.first ?? 20 },
             };
         } catch (error) {
-            this.reportQueryError('getTopHeadlinesForCountry', error, { countryCode });
+            this.reportQueryError('getTopHeadlinesForCountry', error);
             throw error;
         }
     }
@@ -1592,7 +1589,7 @@ export class ArticleService {
             } catch (error) {
                 const codes = graphQLErrorCodes(error);
                 if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) {
-                    this.reportQueryError('getWorldHeadlines', error, { countryCode });
+                    this.reportQueryError('getWorldHeadlines', error);
                     throw error;
                 }
                 publisherCountUnsupported = true;
@@ -1610,7 +1607,7 @@ export class ArticleService {
                 if (data?.worldHeadlines) return { ...data.worldHeadlines, topicsSupported: true };
             } catch (error) {
                 if (!graphQLErrorCodes(error).includes('GRAPHQL_VALIDATION_FAILED')) {
-                    this.reportQueryError('getWorldHeadlines', error, { countryCode });
+                    this.reportQueryError('getWorldHeadlines', error);
                     throw error;
                 }
                 worldCountriesUnsupported = true;
@@ -1628,7 +1625,7 @@ export class ArticleService {
                 if (data?.worldHeadlines) return { ...data.worldHeadlines, topicsSupported: true };
             } catch (error) {
                 if (!graphQLErrorCodes(error).includes('GRAPHQL_VALIDATION_FAILED')) {
-                    this.reportQueryError('getWorldHeadlines', error, { countryCode });
+                    this.reportQueryError('getWorldHeadlines', error);
                     throw error;
                 }
                 worldLanguageUnsupported = true;
@@ -1646,7 +1643,7 @@ export class ArticleService {
                 if (data?.worldHeadlines) return { ...data.worldHeadlines, topicsSupported: true };
             } catch (error) {
                 if (!graphQLErrorCodes(error).includes('GRAPHQL_VALIDATION_FAILED')) {
-                    this.reportQueryError('getWorldHeadlines', error, { countryCode });
+                    this.reportQueryError('getWorldHeadlines', error);
                     throw error;
                 }
                 worldTopicsUnsupported = true;
@@ -1745,7 +1742,7 @@ export class ArticleService {
 
             return data?.newsClusterForArticle ?? null;
         } catch (error) {
-            this.reportQueryError('getNewsClusterForArticle', error, { articleId });
+            this.reportQueryError('getNewsClusterForArticle', error);
             throw error;
         }
     }

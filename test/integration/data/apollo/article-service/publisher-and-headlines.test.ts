@@ -258,7 +258,7 @@ describe('getTopHeadlinesForCountry', () => {
         expect(calls[1].variables).toMatchObject({ first: 5, after: 'cur' });
     });
 
-    it('rethrows with a breadcrumb that names the country, and no capture of its own', async () => {
+    it('rethrows with a breadcrumb that names no country, and no capture of its own', async () => {
         const logs = spyLogger();
         server.use(mockGqlError('GetTopHeadlinesForCountry', 'INTERNAL_SERVER_ERROR', { message: 'top headlines error' }));
         await expect(ArticleService.getTopHeadlinesForCountry('USA', {})).rejects.toThrow('top headlines error');
@@ -266,7 +266,7 @@ describe('getTopHeadlinesForCountry', () => {
         expect(logs.crumb).toHaveBeenCalledWith(
             expect.stringContaining('getTopHeadlinesForCountry failed'),
             'article-service',
-            expect.objectContaining({ method: 'getTopHeadlinesForCountry', countryCode: 'USA' }),
+            { method: 'getTopHeadlinesForCountry' },
             'warning',
         );
     });
@@ -286,7 +286,7 @@ describe('getTopHeadlinesForCountry', () => {
             expect(logs.crumb).toHaveBeenCalledWith(
                 expect.stringContaining('getTopHeadlinesForCountry failed'),
                 'article-service',
-                expect.objectContaining({ method: 'getTopHeadlinesForCountry', countryCode: 'USA' }),
+                { method: 'getTopHeadlinesForCountry' },
                 'warning',
             );
         });

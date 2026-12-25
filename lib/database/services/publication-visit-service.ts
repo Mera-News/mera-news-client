@@ -307,7 +307,6 @@ export async function getVisitedArticleById(
   } catch (error) {
     logger.captureException(error, {
       tags: { service: 'publication-visit', method: 'getVisitedArticleById' },
-      extra: { articleId },
     });
     return null;
   }

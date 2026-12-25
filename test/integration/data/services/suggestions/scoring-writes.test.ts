@@ -117,10 +117,10 @@ describe('the grounded-reason rule', () => {
     expect(await snapshot('a1')).toMatchObject({ status: 'reason_pending', relevance: 0.9077, reason: '' });
     expect(logger.warn).toHaveBeenCalledWith(
       '[article-suggestion-service] dropped an ungrounded reason',
-      expect.objectContaining({ source: 'score', suggestionId: 'a1' }),
+      expect.objectContaining({ source: 'score' }),
     );
     // Never the note or the title: a warning is a crash-report breadcrumb next to the account.
-    expect((logger.warn as jest.Mock).mock.calls[0][1]).toEqual({ source: 'score', suggestionId: 'a1', reasonChars: FOREIGN.length });
+    expect((logger.warn as jest.Mock).mock.calls[0][1]).toEqual({ source: 'score', reasonChars: FOREIGN.length });
   });
 
   it('saveScoringResult still lands terminal when no note was owed at all', async () => {

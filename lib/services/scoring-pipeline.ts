@@ -1511,7 +1511,7 @@ async function doSubmitRelevance(
           scoreComponentsJson: comps ? JSON.stringify(comps) : undefined,
         });
       } catch (err) {
-        logger.warn(`${TAG} batch ${batch.batchId} location-caught save failed for ${id}`, {
+        logger.warn(`${TAG} batch ${batch.batchId} location-caught save failed`, {
           error: err instanceof Error ? err.message : String(err),
         });
       }
@@ -2304,7 +2304,6 @@ async function handleRelevanceResults(
       if (isRecordNotFoundError(err)) continue;
       logger.captureException(err, {
         tags: { service: 'scoring-pipeline', step: 'save-relevance' },
-        extra: { candidateId: id },
       });
     }
   }
@@ -2458,7 +2457,6 @@ async function applyV3NoteResults(
       if (isRecordNotFoundError(err)) continue;
       logger.captureException(err, {
         tags: { service: 'scoring-pipeline', step: 'save-v3-note' },
-        extra: { candidateId: id },
       });
     }
   }
@@ -2469,7 +2467,6 @@ async function applyV3NoteResults(
       if (isRecordNotFoundError(err)) continue;
       logger.captureException(err, {
         tags: { service: 'scoring-pipeline', step: 'save-v3-note' },
-        extra: { candidateId: id },
       });
     }
   }
@@ -2574,7 +2571,6 @@ async function handleReasonResults(
         if (isRecordNotFoundError(err)) continue;
         logger.captureException(err, {
           tags: { service: 'scoring-pipeline', step: 'save-reason' },
-          extra: { candidateId: id },
         });
       }
     }

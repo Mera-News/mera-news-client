@@ -129,7 +129,6 @@ export async function runSubscriptionReadStage(
         // same way. Stop; the rest stay unread for the next sync.
         if (onDevice && isOnDeviceDeferrable(error)) break;
         logger.warn('[subscription-read] one row failed, continuing', {
-          suggestionId: anchor.id,
           error: String(error),
         });
       }

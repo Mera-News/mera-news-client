@@ -227,7 +227,6 @@ export function groundedReasonFor(
   if (grounded) return reason;
   logger.warn('[article-suggestion-service] dropped an ungrounded reason', {
     source,
-    suggestionId: row.id,
     // Never the note or the title: together they say what concerns the person.
     reasonChars: reason.length,
   });

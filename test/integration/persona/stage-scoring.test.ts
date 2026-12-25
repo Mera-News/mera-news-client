@@ -214,7 +214,6 @@ describe('on-device relevance - Kev', () => {
 
     expect(stage.rawScoreMap.has('a')).toBe(false);
     expect(logger.warn).toHaveBeenCalledWith('kev_decide_failed', {
-      id: 'a',
       error: 'Error',
       message: 'system_one template failed to render: … / … / "…"',
       stateChars: expect.any(Number),

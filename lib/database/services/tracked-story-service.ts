@@ -209,7 +209,6 @@ export async function isTrackedStoryMember(articleId: string): Promise<boolean> 
   } catch (err) {
     logger.captureException(err, {
       tags: { service: 'tracked-story-service', method: 'isTrackedStoryMember' },
-      extra: { articleId: target },
     });
     // Fail CLOSED for a destructive caller: an unreadable membership must not
     // read as "nothing references this", which would drop a live retention row.

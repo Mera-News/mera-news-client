@@ -415,13 +415,14 @@ describe('getVisitedArticleById (the article-detail fallback once the server row
     expect(result).toMatchObject({ titleEn: 'Fresh title', languageCode: 'de', publicationName: 'The Times Online', visitCount: 2, visitedAt: T0 });
   });
 
-  it('is null and captured, with the article id, when the query fails', async () => {
+  it('is null and captured, without the article id, when the query fails', async () => {
     failNextQuery('publication_visits');
     expect(await getVisitedArticleById('article-7')).toBeNull();
     expect(log.captureException).toHaveBeenCalledWith(
       expect.any(Error),
-      expect.objectContaining({ tags: { service: 'publication-visit', method: 'getVisitedArticleById' }, extra: { articleId: 'article-7' } }),
+      expect.objectContaining({ tags: { service: 'publication-visit', method: 'getVisitedArticleById' } }),
     );
+    expect(JSON.stringify(log.captureException.mock.calls[0][1])).not.toContain('article-7');
   });
 });
 

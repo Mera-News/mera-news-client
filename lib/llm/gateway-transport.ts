@@ -359,7 +359,6 @@ function mapBatchResults(
     // result.error into topicGenError, so the UI settles on a retryable state).
     if (!msg?.content && msg?.reasoning_content) {
       logger.warn(`${TAG} batch item returned only a reasoning trace`, {
-        id: call.id,
         finishReason: choice?.finish_reason,
         reasoningLength: msg.reasoning_content.length,
         maxTokensRequested: call.maxTokens,
@@ -374,7 +373,6 @@ function mapBatchResults(
     const encContent = msg?.content || '';
     if (!encContent) {
       logger.warn(`${TAG} batch item returned empty content`, {
-        id: call.id,
         finishReason: choice?.finish_reason,
         usage: (item.response as { usage?: unknown })?.usage,
         hasMessage: !!msg,
@@ -391,7 +389,6 @@ function mapBatchResults(
       const output = stripLeakedReasoning(decryptContent(encContent, privateKey, algo)).trim();
       if (output.length === 0) {
         logger.warn(`${TAG} batch item decrypted to empty string`, {
-          id: call.id,
           finishReason: choice?.finish_reason,
           usage: (item.response as { usage?: unknown })?.usage,
           encContentLength: encContent.length,
@@ -400,7 +397,7 @@ function mapBatchResults(
       }
       return { id: call.id, output };
     } catch (err) {
-      logger.error(`${TAG} batch decrypt failed id=${call.id}`, err);
+      logger.error(`${TAG} batch decrypt failed`, err);
       return { id: call.id, output: '', error: err instanceof Error ? err.message : 'Decrypt error' };
     }
   });

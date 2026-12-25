@@ -64,7 +64,6 @@ export async function fetchPublisherSourceNames(publisherId: string): Promise<st
   } catch (error) {
     logger.captureException(error, {
       tags: { service: 'publisher-sources', method: 'fetchPublisherSourceNames' },
-      extra: { publisherId },
     });
     return [];
   }

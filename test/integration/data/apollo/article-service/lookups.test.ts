@@ -147,7 +147,7 @@ describe('getRelatedArticlesPage', () => {
         });
     });
 
-it('rethrows with a breadcrumb that names the article, and no capture of its own', async () => {
+it('rethrows with a breadcrumb that names no article, and no capture of its own', async () => {
         const logs = spyLogger();
         server.use(mockGqlError('GetRelatedArticlesPage', 'INTERNAL_SERVER_ERROR', { message: 'related articles failed' }));
         await expect(defaultDoc({ articleId: 'art-1' })).rejects.toThrow(
@@ -157,7 +157,7 @@ it('rethrows with a breadcrumb that names the article, and no capture of its own
         expect(logs.crumb).toHaveBeenCalledWith(
             expect.stringContaining('getRelatedArticlesPage failed'),
             'article-service',
-            expect.objectContaining({ method: 'getRelatedArticlesPage', articleId: 'art-1' }),
+            { method: 'getRelatedArticlesPage' },
             'warning',
         );
     });
@@ -194,7 +194,7 @@ describe('getArticleById', () => {
         expect(call.query).not.toContain('factCheck');
     });
 
-    it('rethrows with a breadcrumb that names the article, and no capture of its own', async () => {
+    it('rethrows with a breadcrumb that names no article, and no capture of its own', async () => {
         const logs = spyLogger();
         server.use(mockGqlError('GetArticleById', 'INTERNAL_SERVER_ERROR', { message: 'article not found' }));
         await expect(ArticleService.getArticleById('art-x')).rejects.toThrow('article not found');
@@ -202,7 +202,7 @@ describe('getArticleById', () => {
         expect(logs.crumb).toHaveBeenCalledWith(
             expect.stringContaining('getArticleById failed'),
             'article-service',
-            expect.objectContaining({ method: 'getArticleById', articleId: 'art-x' }),
+            { method: 'getArticleById' },
             'warning',
         );
     });
@@ -289,7 +289,7 @@ describe('getArticlesForCountry', () => {
         expect(await opNames(sent)).toEqual(['GetArticlesForCountryOrdered']);
     });
 
-    it('rethrows with a breadcrumb that names the country, and no capture of its own', async () => {
+    it('rethrows with a breadcrumb that names no country, and no capture of its own', async () => {
         const logs = spyLogger();
         server.use(mockGqlError('GetArticlesForCountry', 'INTERNAL_SERVER_ERROR', { message: 'country failed' }));
         await expect(ArticleService.getArticlesForCountry('NLD')).rejects.toThrow('country failed');
@@ -297,7 +297,7 @@ describe('getArticlesForCountry', () => {
         expect(logs.crumb).toHaveBeenCalledWith(
             expect.stringContaining('getArticlesForCountry failed'),
             'article-service',
-            expect.objectContaining({ countryCode: 'NLD' }),
+            { method: 'getArticlesForCountry' },
             'warning',
         );
     });

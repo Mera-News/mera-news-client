@@ -336,7 +336,6 @@ export async function requestFactCheck(
         }
         logger.captureException(err, {
             tags: { service: 'fact-check-graphql-client', method: 'requestFactCheck' },
-            extra: { articleId },
         });
         return { terminal: false, row: null };
     }
@@ -423,7 +422,6 @@ export async function requestFactCheckAgain(
         } else {
             logger.captureException(err, {
                 tags: { service: 'fact-check-graphql-client', method: 'requestFactCheckAgain' },
-                extra: { articleId },
             });
         }
         return 'not-asked';
@@ -476,7 +474,6 @@ async function rereadFactCheck(
         }
         logger.captureException(err, {
             tags: { service: 'fact-check-graphql-client', method: 'rereadFactCheck' },
-            extra: { articleId },
         });
         return null;
     }
@@ -551,7 +548,6 @@ async function reaskMissingFactCheck(ask: AskedFactCheck): Promise<boolean> {
         }
         logger.captureException(err, {
             tags: { service: 'fact-check-graphql-client', method: 'reaskMissingFactCheck' },
-            extra: { articleId: ask.articleId },
         });
         return true;
     }

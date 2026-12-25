@@ -168,7 +168,6 @@ export async function upsertFactCheck(
     } catch (err) {
         logger.captureException(err, {
             tags: { service: 'fact-check-record-service', method: 'upsertFactCheck' },
-            extra: { articleId: input.articleId },
         });
     }
 }
@@ -218,7 +217,6 @@ async function queryFactChecksForArticle(articleId: string): Promise<StoredFactC
 function captureListFailure(err: unknown, articleId: string): void {
     logger.captureException(err, {
         tags: { service: 'fact-check-record-service', method: 'listFactChecksForArticle' },
-        extra: { articleId },
     });
 }
 
@@ -241,7 +239,6 @@ export async function getFactCheckForClaim(
     } catch (err) {
         logger.captureException(err, {
             tags: { service: 'fact-check-record-service', method: 'getFactCheckForClaim' },
-            extra: { articleId },
         });
         return null;
     }

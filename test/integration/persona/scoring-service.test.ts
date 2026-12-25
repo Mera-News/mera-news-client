@@ -961,7 +961,6 @@ describe('processAllUnscored', () => {
     expect(logger.error).toHaveBeenCalledWith(
       '[processAllUnscored] saveScoringResult failed',
       expect.any(Error),
-      { id: 'a' },
     );
   });
 
@@ -1409,7 +1408,7 @@ describe('retryMissingReasons - cloud path', () => {
     server.use(http.post(`*${BATCH_PATH}`, () => HttpResponse.json({ results: [{ index: 0, error: { message: 'upstream error' } }] })));
 
     expect(await run(retryMissingReasons())).toBe(0);
-    expect(logger.warn).toHaveBeenCalledWith('[retryMissingReasons] cloud reason failed', { id: 'a', error: 'upstream error' });
+    expect(logger.warn).toHaveBeenCalledWith('[retryMissingReasons] cloud reason failed', { error: 'upstream error' });
   });
 
   it('breaks the loop when every reply is empty, rather than asking the same rows forever', async () => {
@@ -1443,7 +1442,7 @@ describe('retryMissingReasons - cloud path', () => {
     save.mockRestore();
     expect(await run(retryMissingReasons())).toBe(1);
 
-    expect(logger.error).toHaveBeenCalledWith('[retryMissingReasons] saveReason failed', expect.any(Error), { id: 'a' });
+    expect(logger.error).toHaveBeenCalledWith('[retryMissingReasons] saveReason failed', expect.any(Error));
   });
 
   it('writes the sentence and the pass-2 score together when the reply carries both', async () => {
@@ -1612,7 +1611,7 @@ describe('retryMissingReasons - on-device path', () => {
     await seedOwed(['a']);
 
     expect(await run(retryMissingReasons())).toBe(0);
-    expect(logger.warn).toHaveBeenCalledWith('[writeNotesOnDevice] note failed', expect.objectContaining({ id: 'a' }));
+    expect(logger.warn).toHaveBeenCalledWith('[writeNotesOnDevice] note failed', expect.objectContaining({ error: expect.any(String) }));
   });
 
   describe('on the built-in model', () => {

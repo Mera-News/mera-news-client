@@ -123,7 +123,7 @@ describe('a new row', () => {
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(
       '[ArticleSuggestionService] title_en matches original-language title',
-      { articleId: 'de', languageCode: 'de' },
+      { languageCode: 'de' },
     );
   });
 

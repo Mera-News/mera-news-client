@@ -210,7 +210,6 @@ export async function noteFactCheckStored(
   } catch (err) {
     logger.captureException(err, {
       tags: { service: 'fact-check-settled', method: 'noteFactCheckStored' },
-      extra: { articleId },
     });
     return false;
   }

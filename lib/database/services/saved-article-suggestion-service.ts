@@ -524,7 +524,7 @@ export async function keepArticleForRetention(
         service: 'saved-article-suggestion-service',
         method: 'keepArticleForRetention',
       },
-      extra: { articleId, origin },
+      extra: { origin },
     });
   }
 }
@@ -601,7 +601,7 @@ async function releaseRetention(
         service: 'saved-article-suggestion-service',
         method: 'releaseRetention',
       },
-      extra: { articleId: id, reason },
+      extra: { reason },
     });
     return false;
   }
