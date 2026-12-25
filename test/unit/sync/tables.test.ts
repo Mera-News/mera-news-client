@@ -39,6 +39,7 @@ describe('sync tables', () => {
     expect(isSyncSettingKey('feed_metadata')).toBe(true);
     expect(isSyncSettingKey('explore_browse_countries')).toBe(true);
     expect(isSharedSettingKey('explore_browse_places')).toBe(true);
+    expect(isSharedSettingKey('explore_publications')).toBe(true);
     expect(isSyncSettingKey('explore_browse_places')).toBe(true);
     expect(isSyncSettingKey('theme')).toBe(false);
   });

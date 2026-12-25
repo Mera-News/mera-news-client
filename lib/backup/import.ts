@@ -240,6 +240,7 @@ async function restore(options: ImportOptions): Promise<ImportResult> {
   const droppedColumns: Record<string, Set<string>> = {};
   const refusedSettingKeys: string[] = [];
   let sawTopicVersion = false;
+  let sawPublicationTabs = false;
   let rowsRestored = 0;
 
   // AUTHENTICATE BEFORE CLEARING ANYTHING. `openBlob` parses the header, which
@@ -328,6 +329,7 @@ async function restore(options: ImportOptions): Promise<ImportResult> {
         // `id` is deliberately not carried: the upsert matches on `key` and an
         // existing row keeps its own id.
         if (settingKey === 'topic_generation_version' && parsed.value != null) sawTopicVersion = true;
+        if (settingKey === 'explore_publications' && parsed.value != null) sawPublicationTabs = true;
         pending.push({ key: settingKey, value: parsed.value });
       } else {
         // Only the tables a restore replaces. A table this build lacks is in skippedTables; one the
@@ -403,6 +405,10 @@ async function restore(options: ImportOptions): Promise<ImportResult> {
     // this device's current stamp over old topics and nothing would regenerate.
     if ((perTable.topics ?? 0) > 0 && !sawTopicVersion) {
       await sink.upsertSettings([{ key: 'topic_generation_version', value: '1' }]);
+    }
+    // Same reason: this device's tabs row would stand over the stars the restore just brought back.
+    if (!sawPublicationTabs) {
+      await sink.upsertSettings([{ key: 'explore_publications', value: null }]);
     }
     await sink.finishRestore();
   } catch (err) {

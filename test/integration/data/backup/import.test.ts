@@ -281,6 +281,30 @@ describe('settings are upserted by key, never cleared, and re-filtered on the wa
 
     expect(await getSetting('topic_generation_version')).toBe('2');
   });
+
+  it('brings back the Explore publication tabs exactly as the blob carries them', async () => {
+    const tabs = '[{"publisherId":"p1","name":"Example"}]';
+    await setSetting('explore_publications', tabs);
+    const { blob } = await exportDevice();
+    await setSetting('explore_publications', '[]');
+
+    await importInto(blob);
+
+    expect(await getSetting('explore_publications')).toBe(tabs);
+  });
+
+  it('removes this device\'s Explore tabs when the blob has none, so the restored stars are used', async () => {
+    await seedDevice();
+    const { blob } = await exportDevice();
+    await setSetting('explore_publications', '[]');
+    await setSetting('explore_browse_countries', '["FR"]');
+
+    await importInto(blob);
+
+    expect(await settingsMap()).not.toHaveProperty('explore_publications');
+    expect(await getSetting('explore_browse_countries')).toBe('["FR"]');
+    expect(await getSetting('nav_order_world')).toBe(CARRIED_SETTINGS.nav_order_world);
+  });
 });
 
 describe('a restore replaces the persona, whatever the blob declares', () => {
@@ -454,9 +478,11 @@ describe('content refusals before the restore begins', () => {
   /** Each is caught by the read-through before anything is cleared: the persona is untouched and no marker is set. */
   async function expectRefusedUntouched(blob: Awaited<ReturnType<typeof sealedByHand>>, reason: string) {
     await seedDevice();
+    await setSetting('explore_publications', '[]');
     const before = await persona();
     expect(await refusalOf(() => importInto(blob))).toBe(reason);
     expect(await persona()).toEqual(before);
+    expect(await getSetting('explore_publications')).toBe('[]');
     expect(await restoreWasInterrupted()).toBe(false);
   }
 
@@ -500,6 +526,7 @@ describe('content refusals before the restore begins', () => {
   it('leaves the marker set when a write fails part way', async () => {
     await seedDevice();
     const { blob } = await exportDevice();
+    await setSetting('explore_publications', '[]');
     const spy = jest.spyOn(watermelonRowSink, 'createRows').mockRejectedValueOnce(new Error('disk full'));
     try {
       await expect(importInto(blob)).rejects.toThrow('disk full');
@@ -508,6 +535,7 @@ describe('content refusals before the restore begins', () => {
     }
     // abort, never finish: the restore HAS torn the data and the next launch has to be able to tell
     expect(await restoreWasInterrupted()).toBe(true);
+    expect(await getSetting('explore_publications')).toBe('[]');
   });
 
   it('a blob refused mid-stream leaves the persona it was meant to replace', async () => {

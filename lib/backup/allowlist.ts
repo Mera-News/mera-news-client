@@ -122,6 +122,7 @@ export const BACKUP_SETTING_KEYS: readonly string[] = [
   'for_you_recent_24h_only',
   'explore_browse_countries',
   'explore_browse_places',
+  'explore_publications',
   'explore_suppressed_scopes',
   'mera_selected_model_id',
   'mera_skip_notes',

@@ -152,6 +152,10 @@ describe('settings key filter', () => {
     }
   });
 
+  it('carries the Explore publication tabs', () => {
+    expect(isBackedUpSettingKey('explore_publications')).toBe(true);
+  });
+
   it('carries a dynamic key family by prefix', () => {
     expect(isBackedUpSettingKey('headline_depth:GB')).toBe(true);
     expect(isBackedUpSettingKey('headline_depth:')).toBe(true);
