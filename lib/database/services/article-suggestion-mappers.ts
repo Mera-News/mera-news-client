@@ -171,6 +171,13 @@ export function toGroupingRow(row: ArticleSuggestionModel): SuggestionGroupingRo
   };
 }
 
+/** The names in the row's place tags. */
+export function geoTagNames(row: ArticleSuggestionModel, fields: readonly ('city' | 'region' | 'countryCode')[]): string[] {
+  return parseJsonArray<{ city?: string; region?: string; countryCode?: string }>(row.geoTagsJson).flatMap((g) =>
+    fields.map((f) => g?.[f]).filter((v): v is string => typeof v === 'string' && v.length > 0),
+  );
+}
+
 /**
  * THE choke point for "may this sentence be persisted onto this row?".
  *
@@ -203,13 +210,7 @@ export function groundedReasonFor(
   source: 'score' | 'reason-sweep' | 'propagation',
 ): string {
   if (reason.trim().length === 0) return '';
-  const geoTags = parseJsonArray<{ city?: string; region?: string; countryCode?: string }>(
-    row.geoTagsJson,
-  ).flatMap((g) =>
-    [g?.city, g?.region, g?.countryCode].filter(
-      (v): v is string => typeof v === 'string' && v.length > 0,
-    ),
-  );
+  const geoTags = geoTagNames(row, ['city', 'region', 'countryCode']);
   const entities = parseJsonArray<string>(row.entitiesJson).filter(
     (e): e is string => typeof e === 'string' && e.length > 0,
   );

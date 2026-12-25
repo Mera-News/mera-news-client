@@ -6,6 +6,7 @@ import {
   collapseToCountries,
   countriesNamedIn,
   hasSubCountryPlace,
+  homeIsCountryOnly,
   describeFactPlaces,
   factLineWithPlaces,
   factPlaces,
@@ -181,5 +182,23 @@ describe('feedback answers', () => {
       publication: 'realitatea.net',
     });
     expect(mistakeFromContext(JSON.stringify({ answers: [{ leafId: 'a', path: [], cause: 'config' }] }))).toBeNull();
+  });
+});
+
+describe('homeIsCountryOnly', () => {
+  it.each([
+    [['Lives in the Netherlands (news from: Netherlands)', 'Works in Amsterdam'], true],
+    [['I live in the United Kingdom and work as a nurse'], true],
+    [['Lives in Trinidad and Tobago'], true],
+    [['Lives in Amsterdam, Netherlands, Europe'], false],
+    [['Lives in the Netherlands', 'Lives in Utrecht'], false],
+    [['Lives in the Netherlands, in Utrecht'], false],
+    [['Lives in Bavaria'], false],
+    // The country is the city.
+    [['Lives in Singapore'], false],
+    [['Works in the Netherlands'], false],
+    [[], false],
+  ])('%j is %s', (statements, expected) => {
+    expect(homeIsCountryOnly(statements)).toBe(expected);
   });
 });

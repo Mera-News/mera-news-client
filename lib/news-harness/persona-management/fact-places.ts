@@ -149,7 +149,7 @@ export const DEMONYMS: Record<string, string> = {
 };
 
 /** A country name, alias or demonym → alpha-2, or null. Never accepts a code. */
-function countryFromName(name: string): string | null {
+export function countryFromName(name: string): string | null {
   const n = (name ?? '').trim();
   if (!n) return null;
   const lower = n.toLowerCase();
@@ -392,6 +392,31 @@ export function homeLineFor(factId: string, facts: readonly HomeLineFact[], home
     .filter(Boolean);
   if (lines.length === 0) return null;
   return [...new Set(lines)].join('; ').slice(0, MAX_HOME_CHARS);
+}
+
+/** Countries that are one city or nearly so: naming the country names the home. */
+const CITY_STATES: ReadonlySet<string> = new Set(['SG', 'HK', 'MO', 'MC', 'VA', 'GI', 'SM', 'LI', 'LU', 'MT', 'BH', 'DJ', 'KW', 'QA', 'PA', 'GT']);
+
+/**
+ * True when the reader's home facts name a country and no city, region or town ("Lives in the
+ * Netherlands"). Reads the prompt lines, so a trailing "(news from: ...)" is dropped. Anything it
+ * cannot read as a country counts as a finer place, and no home fact at all is false.
+ */
+export function homeIsCountryOnly(statements: readonly string[]): boolean {
+  const homes = statements.flatMap((s) => {
+    const m = /^\s*(?:i\s+)?lives?\s+in\s+([^(]+)/i.exec(s);
+    return m ? [m[1].replace(/[.\s]+$/, '')] : [];
+  });
+  const isCountry = (raw: string) => {
+    const name = raw.trim().replace(/^the\s+/i, '');
+    if (BLOC_BY_NAME.has(name.toLowerCase())) return true;
+    const code = countryFromName(name);
+    return !!code && !CITY_STATES.has(code);
+  };
+  return (
+    homes.length > 0 &&
+    homes.every((home) => isCountry(home) || home.replace(/\s+and\s+(?:i\s+)?(?:work|am|have|study)\w*\b.*$/i, '').split(',').every(isCountry))
+  );
 }
 
 /** Blocs a text names ("European Union", "EU", "Asian"). Never 'UK': that is a country. */

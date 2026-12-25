@@ -13,6 +13,7 @@ import {
   saveScoringResult,
 } from '@/lib/database/services/article-suggestion-scoring-writes';
 import { clearNoteHolds, isNoteHeld } from '@/lib/feed-ordering/note-hold';
+import { addFact } from '@/lib/database/services/fact-service';
 import { deleteSuggestionsByServerIds } from '@/lib/database/services/article-suggestion-lifecycle';
 import { FOREIGN, GROUNDED, HOUR, T0, article, freezeClock, row, seed, toComplete, toExcluded, toReasonPending, withVintage } from './support';
 
@@ -221,6 +222,52 @@ describe('saveReason', () => {
     await saveReason('a1', '');
 
     expect(await snapshot('a1')).toMatchObject({ status: 'complete', reason: GROUNDED, relevance: 0.6 });
+  });
+});
+
+describe('a note that calls a town the reader never named their home', () => {
+  const ede = article('ede', { title_en: 'Syrian man, 21, arrested in Ede; may have been planning an attack', geo_tags: [{ city: 'Ede', countryCode: 'NLD' }] as never });
+  const EDE_NOTE = 'Terrorism investigation in Ede, where you live, involves a planned attack, creating an immediate safety concern for your home city.';
+  const EDE_FIXED = 'Terrorism investigation in Ede involves a planned attack, creating an immediate safety concern for the city.';
+
+  it('loses the claim and its High on every path that writes a note', async () => {
+    await addFact('Lives in the Netherlands');
+    await seed([ede, { ...ede, _id: 'late' }, { ...ede, _id: 'copy' }]);
+
+    await saveScoringResult('ede', { relevance: 0.8, rawScore: 0.85, reason: EDE_NOTE, reasonSkipped: false });
+    await saveScoringResult('late', { relevance: 0.8, rawScore: 0.85, reason: '', reasonSkipped: false });
+    await saveReason('late', EDE_NOTE);
+    await batchPropagateScores([{ id: 'copy', relevance: 0.8, reason: EDE_NOTE }]);
+
+    const fixed = { status: 'complete', reason: EDE_FIXED, relevance: 0.6 };
+    expect(await snapshot('ede')).toMatchObject({ ...fixed, rawScore: 0.6 });
+    expect(await snapshot('late')).toMatchObject({ ...fixed, rawScore: 0.6 });
+    expect(await snapshot('copy')).toMatchObject(fixed);
+  });
+
+  it('never raises a lower score', async () => {
+    await addFact('Lives in the Netherlands');
+    await seed([ede]);
+
+    await saveScoringResult('ede', { relevance: 0.4, reason: EDE_NOTE, reasonSkipped: false });
+
+    expect(await snapshot('ede')).toMatchObject({ reason: EDE_FIXED, relevance: 0.4 });
+  });
+
+  it.each([
+    ['the home city', 'Amsterdam', 'Gas leak in Amsterdam centre: homes evacuated', 'A gas leak in Amsterdam, where you live, forces evacuations.'],
+    ['a neighbourhood of the home city', 'Amsterdam', 'Water main bursts in De Pijp', 'A water main burst in De Pijp leaves hundreds of homes in your city without water.'],
+    ["a family member's town", 'Groningen', 'Large fire in Groningen city centre', 'A large fire in Groningen, where your parents live, forced evacuations.'],
+    ['a trip city', 'Lisbon', 'Lisbon metro workers call strike', 'A Lisbon metro strike falls on your trip dates.'],
+  ])('keeps a true note and its High: %s', async (_what, city, title, note) => {
+    await addFact('Lives in Amsterdam, Netherlands');
+    await addFact('Parents live in Groningen, Netherlands');
+    await addFact('Traveling to Lisbon, 10 to 17 January 2027');
+    await seed([article('a1', { title_en: title, geo_tags: [{ city }] as never })]);
+
+    await saveScoringResult('a1', { relevance: 0.8, rawScore: 0.85, reason: note, reasonSkipped: false });
+
+    expect(await snapshot('a1')).toMatchObject({ status: 'complete', reason: note, relevance: 0.8, rawScore: 0.85 });
   });
 });
 

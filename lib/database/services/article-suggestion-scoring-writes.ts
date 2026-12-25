@@ -5,7 +5,10 @@ import database from '../index';
 import { ArticleSuggestionStatus } from '../article-suggestion-status';
 import type ArticleSuggestionModel from '../models/ArticleSuggestion';
 import { REASON_RELEVANCE_THRESHOLD } from '@/lib/services/inference-results';
-import { groundedReasonFor, isTerminalStatus } from './article-suggestion-mappers';
+import { withoutUnknownHome } from '@/lib/news-harness/article-pipeline/home-claim';
+import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
+import { geoTagNames, groundedReasonFor, isTerminalStatus } from './article-suggestion-mappers';
+import { getFacts } from './fact-service';
 import { holdForOwnNote, releaseNoteHold } from '@/lib/feed-ordering/note-hold';
 
 const articleSuggestionsCol = database.get<ArticleSuggestionModel>('article_suggestions');
@@ -16,6 +19,32 @@ const articleSuggestionsCol = database.get<ArticleSuggestionModel>('article_sugg
 function showsNote(row: ArticleSuggestionModel): boolean {
   return row.status === ArticleSuggestionStatus.Complete && (row.reason ?? '').trim().length > 0;
 }
+
+interface CheckedNote {
+  note: string;
+  /** Takes a High built on a home the reader never named down to Medium. */
+  cap: <T extends number | null>(score: T) => T | number;
+}
+
+/** `groundedReasonFor`, then the note without a town it wrongly calls the reader's home. The score
+ *  came from the same misreading, so such a note cannot keep its article at High. */
+function checkedNote(
+  row: ArticleSuggestionModel,
+  reason: string,
+  source: Parameters<typeof groundedReasonFor>[2],
+  factStatements: readonly string[],
+): CheckedNote {
+  const grounded = groundedReasonFor(row, reason, source);
+  const note = withoutUnknownHome(grounded, factStatements, geoTagNames(row, ['city', 'region']));
+  const { highPriorityCutoff, mediumPriorityScore } = DEFAULT_HARNESS_CONFIG.articlePipeline;
+  return {
+    note,
+    cap: (score) => (note !== grounded && score !== null && score >= highPriorityCutoff ? mediumPriorityScore : score),
+  };
+}
+
+const factStatementsFor = async (reason: string): Promise<string[]> =>
+  reason.trim().length === 0 ? [] : (await getFacts()).map((f) => f.statement);
 
 /**
  * Is relevance v3 the scorer producing scores RIGHT NOW? Stamped onto each row
@@ -62,12 +91,12 @@ export async function saveScoringResult(
   // An ungrounded note becomes '' here, which the status expression below then
   // reads as "no reason yet" — so the row lands on `reason_pending` unless the
   // caller already declared none was owed (`reasonSkipped`).
-  const grounded = groundedReasonFor(row, reason, 'score');
+  const { note: grounded, cap } = checkedNote(row, reason, 'score', await factStatementsFor(reason));
   await database.write(async () => {
     if (isTerminalStatus(row.status) || showsNote(row)) return;
     if (grounded.length > 0) releaseNoteHold([row.id]);
     await row.update((r) => {
-      r.relevance = relevance;
+      r.relevance = cap(relevance);
       // Stamp the scorer VINTAGE alongside the score, UNCONDITIONALLY (unlike
       // `scored_at` below, which is a once-only "when did this row leave
       // unscored"). This is a property of THIS score: if a row is ever
@@ -75,7 +104,7 @@ export async function saveScoringResult(
       r.scoredWithV3 = isRelevanceV3Active();
       r.reason = grounded;
       if (computedScore !== undefined) r.computedScore = computedScore;
-      if (rawScore !== undefined) r.rawScore = rawScore;
+      if (rawScore !== undefined) r.rawScore = cap(rawScore);
       if (scoreComponentsJson !== undefined) r.scoreComponentsJson = scoreComponentsJson;
       // Stamp scored_at the moment the row leaves `unscored`. Only set
       // it once (a later reason write must not slide the "added" time forward).
@@ -384,16 +413,19 @@ export async function batchPropagateScores(
   // from a donor ROW, and a partially-written row can carry null.
   const propagatedOf = (row: ArticleSuggestionModel) => (entryById.get(row.id)!.reason ?? '').trim();
   const live = rows.filter((row) => !isTerminalStatus(row.status));
-  const groundedById = new Map(live.map((row) => [row.id, groundedReasonFor(row, propagatedOf(row), 'propagation')]));
+  const factStatements = await factStatementsFor(live.map(propagatedOf).join(''));
+  const checkedById = new Map(
+    live.map((row) => [row.id, checkedNote(row, propagatedOf(row), 'propagation', factStatements)]),
+  );
   // A rejected copy waits off the Feed for its own note. Held BEFORE the write that leaves it
   // pending: the Feed rebuilds on that write and reads the hold then.
   holdForOwnNote(
     live
-      .filter((row) => propagatedOf(row).length > 0 && groundedById.get(row.id)!.length === 0)
+      .filter((row) => propagatedOf(row).length > 0 && checkedById.get(row.id)!.note.length === 0)
       .filter((row) => entryById.get(row.id)!.relevance >= REASON_RELEVANCE_THRESHOLD)
       .map((row) => row.id),
   );
-  releaseNoteHold(live.filter((row) => groundedById.get(row.id)!.length > 0).map((row) => row.id));
+  releaseNoteHold(live.filter((row) => checkedById.get(row.id)!.note.length > 0).map((row) => row.id));
   await database.write(async () => {
     await database.batch(
       live.map((row) => {
@@ -406,9 +438,9 @@ export async function batchPropagateScores(
         // or policy is simply false on C's card, and this is where that is
         // caught. A rejected donor leaves the row exactly where a reason-less
         // donor leaves it: `reason_pending`, owed its own call.
-        const grounded = groundedById.get(row.id)!;
+        const { note: grounded, cap } = checkedById.get(row.id)!;
         const update = row.prepareUpdate((r) => {
-          r.relevance = entry.relevance;
+          r.relevance = cap(entry.relevance);
           // The gate is chosen by the scorer that produced the SCORE, and this
           // row's score is the donor's. Leaving the recipient's own vintage in
           // place would judge an inherited v3 number at the legacy 0.4 gate.
@@ -446,12 +478,14 @@ export async function saveReason(
   // Dropped here, the row simply stays `reason_pending` and the sweep that
   // brought us here will try again — which is the right outcome: this path
   // exists precisely to fill a missing note, so a wrong one is no progress.
-  const grounded = groundedReasonFor(row, reason, 'reason-sweep');
+  const { note: grounded, cap } = checkedNote(row, reason, 'reason-sweep', await factStatementsFor(reason));
   await database.write(async () => {
     if (isTerminalStatus(row.status) || showsNote(row)) return;
     if (grounded.length > 0) releaseNoteHold([row.id]);
     await row.update((r) => {
       r.reason = grounded;
+      r.relevance = cap(row.relevance);
+      r.rawScore = cap(row.rawScore);
       r.status =
         grounded.length > 0
           ? ArticleSuggestionStatus.Complete
