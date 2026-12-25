@@ -41,6 +41,8 @@ export const MAX_UNREADABLE_RUNS = 3;
 /** A run finished for this fact, so "done with no topics" is a real answer and
  *  the orphan sweep must not read it as a job that died. */
 export const TOPICS_SETTLED = 'topics_settled';
+/** Times `requeueOwedTopicRuns` queued this fact. Try again drops it. */
+export const TOPICS_REQUEUES = 'topics_requeues';
 /** The fact was re-added after a removal: the sweep never removes it again. */
 export const TOPICS_KEEP = 'topics_keep';
 

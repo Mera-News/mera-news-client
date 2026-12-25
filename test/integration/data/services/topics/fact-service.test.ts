@@ -405,7 +405,8 @@ describe('the rescue sweep: markOrphanedFactsAsFailed', () => {
   });
 
   it('errors a stale pending fact that owns NO topics, writing the column AND the legacy marker', async () => {
-    const f = await pendingFact({});
+    // The requeue net has had its runs: only then does the sweep give up on a waiting fact.
+    const f = await pendingFact({ topics_requeues: 2 } as unknown as Record<string, string[]>);
     later(PENDING_TOPICS_STALE_MS + 1_000);
 
     expect(await markOrphanedFactsAsFailed(new Set(), 'dead')).toBe(1);

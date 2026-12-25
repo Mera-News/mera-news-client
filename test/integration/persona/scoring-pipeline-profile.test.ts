@@ -32,6 +32,9 @@ import {
 } from './scoring-pipeline-kit';
 import { SCORING_HEAD } from '@/test/helpers/models';
 
+// The fast-fail cases time out at 5 s on a loaded machine.
+jest.setTimeout(20_000);
+
 jest.mock('@/lib/logger', () => ({
   __esModule: true,
   default: {

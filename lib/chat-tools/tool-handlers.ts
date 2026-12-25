@@ -7,6 +7,7 @@ import {
   getFacts,
   isFactTopicsAuto,
   ORPHANED_TOPICS_ERROR,
+  isOwedTopicRun,
   patchMetadata,
 } from '../database/services/fact-service';
 import { getSetting } from '../database/services/setting-service';
@@ -25,7 +26,8 @@ import {
   type FactEntry,
 } from '@/lib/news-harness/persona-management/fact-rules';
 import { factChoiceGroupId } from './fact-choice-resolution';
-import { beginTopicGeneration } from '../database/services/topic-generation-status-service';
+import {
+  TOPICS_REQUEUES, beginTopicGeneration } from '../database/services/topic-generation-status-service';
 import { formatMb, getReadingPlans, planRatio } from '../subscription/reading-plans';
 import { command } from '../sync/command';
 import { platform } from '../platform';
@@ -317,11 +319,15 @@ export async function requeueOwedTopicRuns(): Promise<void> {
     const owed = (await getFacts()).filter(
       (f) =>
         !live.has(f.id) &&
-        !f.metadata?.topics?.length &&
-        isFactTopicsAuto(f) &&
+        isOwedTopicRun(f.metadata) &&
         (f.topicsStatus === 'pending' ||
           (f.topicsStatus === 'error' && f.metadata?.topicGenError?.[0] === ORPHANED_TOPICS_ERROR)),
-    );
+    ).slice(0, 3);
+    // Counted before the run: one that takes the app down is still counted.
+    for (const f of owed) {
+      const runs = Number((f.metadata as Record<string, unknown> | undefined)?.[TOPICS_REQUEUES] ?? 0);
+      await patchMetadata(f.id, { [TOPICS_REQUEUES]: runs + 1 } as unknown as Record<string, string[]>);
+    }
     const failed = owed.filter((f) => f.topicsStatus === 'error');
     for (const f of failed) await clearTopicGenError(f.id);
     await beginTopicGeneration(failed.map((f) => f.id));
@@ -357,6 +363,7 @@ async function retryTopicGenerationLocal(
 ): Promise<void> {
   try {
     await clearTopicGenError(factId);
+    await patchMetadata(factId, { [TOPICS_REQUEUES]: undefined });
     // Back to 'pending' for the duration of the run. Clearing the marker alone
     // left the column on 'error', so the card and the profile row kept reading
     // failed while the retry was actually in flight.

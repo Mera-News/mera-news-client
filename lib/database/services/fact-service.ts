@@ -245,6 +245,20 @@ async function deleteAllFactsLocal(): Promise<void> {
 
 export const deleteAllFacts = command('deleteAllFacts', deleteAllFactsLocal);
 
+/** A run that keeps dying (a crash) must end in "failed", not repeat at every launch. */
+export const MAX_OWED_TOPIC_RUNS = 2;
+
+/** False once the reader emptied or stopped this fact's topics: nothing is owed, and nothing failed. */
+function wantsTopics(meta: LooseMetadata): boolean {
+  return !Array.isArray(meta.topics) && meta.news_stopped !== true;
+}
+
+/** True while `requeueOwedTopicRuns` will still queue this topicless fact's run. */
+export function isOwedTopicRun(metadata: unknown): boolean {
+  const meta = (metadata ?? {}) as LooseMetadata;
+  return wantsTopics(meta) && meta.topics_auto !== false && Number(meta.topics_requeues ?? 0) < MAX_OWED_TOPIC_RUNS;
+}
+
 /**
  * Mark facts that have no topics, no error, and no active topic_gen job with
  * a `topicGenError`. Called on app startup to rescue facts whose in-flight
@@ -280,15 +294,16 @@ export async function markOrphanedFactsAsFailed(
       // foreground loses the race between the enqueue write and this read.
       const stampedMs = record.topicsUpdatedAt?.getTime() ?? 0;
       if (now - stampedMs <= PENDING_TOPICS_STALE_MS) continue;
-      if (hasTopics) healed.push(record);
-      // Without access no job can be made: it waits, it has not failed.
-      else if (meraAiAllowed()) orphaned.push(record);
+      if (hasTopics || !wantsTopics((meta ?? {}) as LooseMetadata)) healed.push(record);
+      // Without access no job can be made, and a fact still owed a run gets one: it has not failed.
+      else if (meraAiAllowed() && !isOwedTopicRun(meta)) orphaned.push(record);
       continue;
     }
 
     // Legacy predicate, for rows written before v55 and for the metadata-only
     // path: no topics, no error marker, no live job.
-    if (hasTopics || hasError) continue;
+    // An emptied topics list is the reader's doing.
+    if (hasError || !wantsTopics((meta ?? {}) as LooseMetadata)) continue;
     // Done with no topics is a real answer once a run finished. Older facts have
     // no marker and count as handled: their dead runs already say so in the error.
     if (meta?.topics_settled || (record.createdAt?.getTime?.() ?? 0) < TOPICS_SETTLED_MARKER_SINCE_MS) continue;
@@ -314,6 +329,7 @@ export async function markOrphanedFactsAsFailed(
         record.prepareUpdate((r) => {
           r.topicsStatus = 'done';
           r.topicsUpdatedAt = stamp;
+          r.metadata = { ...(r.metadata ?? {}), topics_settled: true } as unknown as Record<string, string[]>;
         }),
       ),
     ]);

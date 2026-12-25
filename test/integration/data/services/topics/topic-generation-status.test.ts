@@ -8,6 +8,7 @@ import {
   getFacts,
   getTopicsStatus,
   markOrphanedFactsAsFailed,
+  patchMetadata,
   rescueStalePendingTopicFacts,
 } from '@/lib/database/services/fact-service';
 import {
@@ -38,6 +39,9 @@ import {
 
 beforeEach(resetTopicsMemory);
 afterEach(cleanupTopics);
+
+/** The requeue net has had its runs: only then does the sweep give up on a waiting fact. */
+const netSpent = (id: string) => patchMetadata(id, { topics_requeues: 2 } as unknown as Record<string, string[]>);
 
 describe('the public surface', () => {
   it('exports no bare setter: begin, complete, fail and settle are the only writers of topics_status', () => {
@@ -212,6 +216,7 @@ describe('a fact waiting behind the queue is never stamped error', () => {
   it('a stale pending fact whose job is still queued is left alone; once the job is gone it errors', async () => {
     useFakeClock(T0);
     const fact = await addFact('Follows chess');
+    await netSpent(fact.id);
     await beginTopicGeneration([fact.id]);
     await enqueueJob('topic_gen', { factId: fact.id, factStatement: 'Follows chess' });
     jest.setSystemTime(Date.parse(T0) + STALE_MS);
@@ -233,6 +238,7 @@ describe('a fact waiting behind the queue is never stamped error', () => {
   it('the active-fact set is what the sweep honours: a pending fact in it is skipped however stale', async () => {
     useFakeClock(T0);
     const fact = await addFact('Follows chess');
+    await netSpent(fact.id);
     await beginTopicGeneration([fact.id]);
     jest.setSystemTime(Date.parse(T0) + STALE_MS);
 
