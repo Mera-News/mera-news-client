@@ -15,6 +15,12 @@ export const GROUP_CARD_CAP = 20;
  * answer, then says "nothing yet". A fixed 30 s once fired before the first sync had even finished.
  */
 export const NOTHING_YET_MAX_MS = 120_000;
+/**
+ * A new follow's articles land in batches, and those already on the phone join last, so its cards wait for
+ * the follow's own search to finish and come in as one final list. Past this long after the follow, what has
+ * been found shows at once.
+ */
+export const FOLLOW_HOLD_MS = 8_000;
 /** A fact's news is the feed's own window. */
 const FACT_WINDOW_MS = 48 * 60 * 60 * 1000;
 
@@ -45,6 +51,9 @@ export type HeadlinePage = {
     publisherCounts?: Readonly<Record<string, number>>;
 };
 
+/** The rows each followed story has already shown, by story id, in the order they were drawn. */
+export type ShownFollows = ReadonlyMap<string, readonly string[]>;
+
 export type NewsGroupInput = {
     world: HeadlinePage;
     /** Null until the country step is answered. */
@@ -65,6 +74,8 @@ export type NewsGroupInput = {
     now: number;
     /** When the newest feed sync seen to finish had STARTED; null until one finishes. */
     syncedFrom: number | null;
+    /** Rows already on screen keep their place; later finds go below them. */
+    shown?: ShownFollows;
 };
 
 const isTerminal = (s: ForYouSuggestion) => s.status === 'excluded' || s.status === 'already_read';
@@ -77,13 +88,13 @@ const storyGroupKey = (s: ForYouSuggestion): string => {
     const scid = s.clusters?.find((c) => c.stableClusterId)?.stableClusterId;
     return scid ?? `article:${s._id}`;
 };
-/** Drop a suggestion whose story is already represented (first wins, so sort before calling). */
-function onePerStory(rows: readonly ForYouSuggestion[]): ForYouSuggestion[] {
+/** Drop a suggestion whose story is already represented (first wins, so sort before calling), never one in `keep`. */
+function onePerStory(rows: readonly ForYouSuggestion[], keep?: ReadonlyMap<string, number>): ForYouSuggestion[] {
     const seen = new Set<string>();
     const out: ForYouSuggestion[] = [];
     for (const s of rows) {
         const key = storyGroupKey(s);
-        if (seen.has(key)) continue;
+        if (seen.has(key) && !keep?.has(s._id)) continue;
         seen.add(key);
         out.push(s);
     }
@@ -116,23 +127,29 @@ function followGroup(
     rows: readonly ForYouSuggestion[],
     now: number,
     syncedFrom: number | null,
+    shown: readonly string[] = [],
 ): OnboardingNewsGroup {
     const members = new Set(story.memberIds);
-    const cards = onePerStory(
+    const place = new Map(shown.map((id, i) => [id, i]));
+    const placeOf = (s: ForYouSuggestion) => place.get(s._id) ?? place.size;
+    // A row already on the phone when the story was followed never stores its new topic id, but the
+    // follow's own sync grows the story's member ids from the server's answer: match either.
+    const matches = (s: ForYouSuggestion) =>
+        members.has(s.articleId) || (story.topicId != null && s.matchedTopics.some((m) => m.topicId === story.topicId));
+    const found = onePerStory(
         rows
-            .filter((s) => !isTerminal(s))
-            // A row already on the phone when the story was followed never stores its new topic id, but the
-            // follow's own sync grows the story's member ids from the server's answer: match either.
-            .filter(
-                (s) => members.has(s.articleId) || (story.topicId != null && s.matchedTopics.some((m) => m.topicId === story.topicId)),
-            )
-            .sort(newestFirst),
+            .filter((s) => (place.has(s._id) ? s.status !== 'excluded' : !isTerminal(s) && matches(s)))
+            .sort((a, b) => placeOf(a) - placeOf(b) || newestFirst(a, b)),
+        place,
     )
         .slice(0, GROUP_CARD_CAP)
         .map(toRow);
     // Searched only once that sync's reconcile has grown the story: member ids land after the sync ends, so a
     // finished sync alone read empty and then flipped to the cards.
     const checked = syncedFrom !== null && story.checkedAt != null && story.checkedAt >= syncedFrom ? syncedFrom : null;
+    const searched = checked !== null && checked >= story.createdAt;
+    const held = shown.length === 0 && !searched && now - story.createdAt < FOLLOW_HOLD_MS;
+    const cards = held ? [] : found;
     return {
         key: `follow:${story.id}`,
         kind: 'follow',
@@ -164,13 +181,24 @@ function factGroup(
 
 export function buildOnboardingNewsGroups(input: NewsGroupInput): OnboardingNewsGroup[] {
     const groups: OnboardingNewsGroup[] = [
-        ...input.stories.map((s) => followGroup(s, input.suggestions, input.now, input.syncedFrom)),
+        ...input.stories.map((s) => followGroup(s, input.suggestions, input.now, input.syncedFrom, input.shown?.get(s.id))),
         ...input.facts.map((f) => factGroup(f, input.suggestions, input.now, input.syncedFrom)),
     ];
     if (input.country) groups.push(headlineGroup('country', input.country, input.country.createdAt, input.country.subject));
     groups.sort((a, b) => b.createdAt - a.createdAt);
     groups.push(headlineGroup('world', input.world, 0));
     return groups;
+}
+
+/** `shown` brought up to what the follow groups now draw; the same map when that is already what it says. */
+export function withShown(shown: ShownFollows, groups: readonly OnboardingNewsGroup[]): ShownFollows {
+    let next = shown;
+    for (const { storyId, cards } of groups) {
+        if (!storyId || cards.length === 0) continue;
+        const ids = cards.flatMap((c) => (c.kind === 'row' ? [c.suggestion._id] : []));
+        if (ids.join() !== shown.get(storyId)?.join()) next = new Map(next).set(storyId, ids);
+    }
+    return next;
 }
 
 /** The group a news page shows: world or country by kind; follow or fact the nth oldest (1 or 2). */
