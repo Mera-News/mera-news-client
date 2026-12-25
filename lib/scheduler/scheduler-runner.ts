@@ -2,7 +2,7 @@ import * as Sentry from '@/lib/platform/sentry';
 import type { Job, TaskDefinition } from './scheduler-types';
 import { useSchedulerStore } from './scheduler-store';
 import * as persistence from './scheduler-persistence';
-import logger, { classifySuppression } from '@/lib/logger';
+import logger, { classifySuppression, withoutInputText } from '@/lib/logger';
 import { isNonRetryableError, isThrottleError } from '@/lib/utils/retry';
 
 function defaultBackoff(attempt: number): number {
@@ -128,7 +128,7 @@ export async function run(job: Job, definition: TaskDefinition): Promise<void> {
         scope.setTag('scheduler.jobId', job.id);
         scope.setTag('scheduler.attempt', String(job.attempt));
         scope.setLevel(exhausted ? 'error' : 'warning');
-        Sentry.captureException(err);
+        Sentry.captureException(err instanceof Error ? withoutInputText(err) : err);
       });
     }
 

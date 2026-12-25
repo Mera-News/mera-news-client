@@ -107,7 +107,7 @@ export async function handlePersonaSummaryJob(
     results = assemblePersonaSummaryStrings(drafts, selected);
   } catch (err) {
     // Model produced non-JSON garbage — keep the previous strings.
-    logger.warn('[persona-summary] parse failed', { error: String(err) });
+    logger.warn('[persona-summary] parse failed', { error: err instanceof Error ? err.name : typeof err });
     return { count: 0 };
   }
 

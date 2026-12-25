@@ -409,7 +409,7 @@ export async function batchScoreAndReason(
     logger.info('[batchScoreAndReason] hard filters excluded rows', {
       excluded: excludedIds.size,
       of: eligible.length,
-      values: [...new Set(excludedValueById.values())].slice(0, 10),
+      valueCount: new Set(excludedValueById.values()).size,
     });
   }
 
