@@ -14,12 +14,14 @@ import {
   isSuggestionSaved,
   keepArticleForFactCheck,
   keepArticleForTrackedStory,
+  deleteSavedSuggestion,
   loadSavedItems,
   loadSavedSuggestions,
   moveSavedToList,
   saveStandaloneArticle,
   saveSuggestion,
 } from '@/lib/database/services/saved-article-suggestion-service';
+import { upsertFactCheck } from '@/lib/database/services/fact-check-record-service';
 import { getSavedListOverride, getSavedOverride } from '@/lib/saved-state';
 import type { NewsArticle } from '@/lib/generated/graphql-types';
 import { useFakeClock } from '@/test/helpers';
@@ -461,5 +463,41 @@ describe('Read later and Archive', () => {
     expect(await moveSavedToList(articleId, 'archive')).toBe(false);
     expect((await savedRow(articleId))!.archived).toBeFalsy();
     expect(await getSavedList(articleId)).toBeNull();
+  });
+});
+
+describe('the note in the reader language', () => {
+  const pair = { reason: 'The harbour report matters to you.', reasonLocal: 'Ten raport dotyczy ciebie.', reasonLocalLanguage: 'pl' };
+
+  it.each([
+    ['followed', (articleId: string) => keepArticleForTrackedStory({ articleId, title: 'Followed' })],
+    ['fact-checked', (articleId: string) => keepArticleForFactCheck({ articleId, title: 'Checked' })],
+  ])('keeps both sentences through saving a %s article', async (_what, keep) => {
+    // The retention row is there first; the save lands on the suggestion-keyed row beside it.
+    const s = { ...(await landSuggestion(freshId())), _id: freshId('sugg'), ...pair };
+    await keep(s.articleId);
+
+    await saveSuggestion(s);
+
+    expect(await getSavedSuggestionByServerId(s._id)).toMatchObject(pair);
+  });
+
+  it('carries both sentences to the retention row when unsaving a fact-checked article', async () => {
+    const s = { ...(await landSuggestion(freshId())), _id: freshId('sugg'), ...pair };
+    await saveSuggestion(s);
+    await upsertFactCheck({ articleId: s.articleId, factCheckId: `fc-${s.articleId}`, status: 'complete', verdict: 'supported', payload: {}, claim: 'c', claimKey: 'k' });
+
+    await deleteSavedSuggestion(s._id);
+
+    expect(await getSavedSuggestionByServerId(s._id)).toBeNull();
+    expect(await getSavedSuggestionByServerId(s.articleId)).toMatchObject(pair);
+  });
+
+  it('writes null when the suggestion has no local sentence', async () => {
+    const s = await landSuggestion(freshId());
+
+    await saveSuggestion(s);
+
+    expect(await getSavedSuggestionByServerId(s._id)).not.toHaveProperty('reasonLocal', expect.anything());
   });
 });

@@ -352,6 +352,95 @@ describe('rejected story copies', () => {
   });
 });
 
+describe('the note in the reader language', () => {
+  afterEach(() => clearNoteHolds());
+
+  // Shares no word with the article: the local sentence is never checked against it.
+  const POLISH = 'Ten raport portowy dotyczy twojej pracy.';
+  const local = { text: POLISH, language: 'pl' };
+  const note = async (id: string) => {
+    const r = await row(id);
+    return { status: r.status, reason: r.reason, reasonLocal: r.reasonLocal, reasonLocalLanguage: r.reasonLocalLanguage };
+  };
+  const both = { status: 'complete', reason: GROUNDED, reasonLocal: POLISH, reasonLocalLanguage: 'pl' };
+  const none = { reason: '', reasonLocal: null, reasonLocalLanguage: null };
+
+  it('stores both sentences on every path that writes a note', async () => {
+    await seed([article('a1'), article('a2'), article('a3')]);
+    await toReasonPending('a2');
+
+    await saveScoringResult('a1', { relevance: 0.8, reason: GROUNDED, reasonSkipped: false, local });
+    await saveReason('a2', GROUNDED, local);
+    await batchPropagateScores([{ id: 'a3', relevance: 0.8, reason: GROUNDED, local }]);
+
+    for (const id of ['a1', 'a2', 'a3']) expect(await note(id)).toEqual(both);
+  });
+
+  it('stores neither when the English note does not fit the article, and leaves the row owed', async () => {
+    await seed([article('a1'), article('a2'), article('a3')]);
+    await toReasonPending('a2');
+
+    await saveScoringResult('a1', { relevance: 0.8, reason: FOREIGN, reasonSkipped: false, local });
+    await saveReason('a2', FOREIGN, local);
+    await batchPropagateScores([{ id: 'a3', relevance: 0.8, reason: FOREIGN, local }]);
+
+    for (const id of ['a1', 'a2', 'a3']) expect(await note(id)).toEqual({ status: 'reason_pending', ...none });
+    const logged = JSON.stringify((logger.warn as jest.Mock).mock.calls);
+    expect(logged).not.toContain(FOREIGN);
+    expect(logged).not.toContain(POLISH);
+  });
+
+  it('judges a copied figure on the English sentence alone', async () => {
+    await seed([article('a1', { title_en: 'Cold wave grips Bhopal, mercury below 7 degrees', description_en: 'The cold wave alert stays.' })]);
+
+    await batchPropagateScores([{ id: 'a1', relevance: 0.6, reason: 'Cold wave in Bhopal, down to 9 degrees.', local: { text: 'Mroz w Bhopalu.', language: 'pl' } }]);
+
+    expect(await note('a1')).toEqual({ status: 'reason_pending', ...none });
+  });
+
+  it('drops the local sentence with a false home, and scores exactly as without one', async () => {
+    await addFact('Lives in the Netherlands');
+    const ede = article('ede', { title_en: 'Syrian man, 21, arrested in Ede; may have been planning an attack', geo_tags: [{ city: 'Ede', countryCode: 'NLD' }] as never });
+    const EDE_NOTE = 'Terrorism investigation in Ede, where you live, involves a planned attack, creating an immediate safety concern for your home city.';
+    await seed([ede, { ...ede, _id: 'plain' }]);
+
+    await saveScoringResult('ede', { relevance: 0.8, rawScore: 0.85, reason: EDE_NOTE, reasonSkipped: false, local });
+    await saveScoringResult('plain', { relevance: 0.8, rawScore: 0.85, reason: EDE_NOTE, reasonSkipped: false });
+
+    const scores = async (id: string) => ({ ...(await snapshot(id)), scoredAt: 0 });
+    expect(await scores('ede')).toEqual(await scores('plain'));
+    expect(await scores('ede')).toMatchObject({ relevance: 0.6, rawScore: 0.6, status: 'complete' });
+    expect(await note('ede')).toMatchObject({ reasonLocal: null, reasonLocalLanguage: null });
+  });
+
+  it('clears the old local sentence on a later write without one', async () => {
+    await seed([article('a1')]);
+    await batchPropagateScores([{ id: 'a1', relevance: 0.6, reason: GROUNDED, local }]);
+    await batchPropagateScores([{ id: 'a1', relevance: 0.6, reason: GROUNDED }]);
+
+    expect(await note('a1')).toMatchObject({ reason: GROUNDED, reasonLocal: null, reasonLocalLanguage: null });
+  });
+
+  it('keeps both of the row own sentences when an empty copy lands', async () => {
+    await seed([article('a1')]);
+    await saveScoringResult('a1', { relevance: 0.6, reason: GROUNDED, reasonSkipped: false, local });
+
+    await batchPropagateScores([{ id: 'a1', relevance: 0.72, reason: '', local }]);
+
+    expect(await note('a1')).toMatchObject({ reason: GROUNDED, reasonLocal: POLISH, reasonLocalLanguage: 'pl' });
+  });
+
+  it('keeps both sentences on screen when a late answer arrives', async () => {
+    await seed([article('a1')]);
+    await saveScoringResult('a1', { relevance: 0.6, reason: GROUNDED, reasonSkipped: false, local });
+
+    await saveReason('a1', 'The harbour report changes your commute.', { text: 'Inne zdanie.', language: 'pl' });
+    await saveScoringResult('a1', { relevance: 0.9, reason: '', reasonSkipped: false });
+
+    expect(await note('a1')).toEqual(both);
+  });
+});
+
 describe('batchMarkAsScoredByIds', () => {
   it('writes relevance 0, an empty note and complete', async () => {
     await seed([article('a1'), article('a2')]);

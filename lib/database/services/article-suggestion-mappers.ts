@@ -132,6 +132,8 @@ export interface SuggestionGroupingRow {
   clusters: { clusterId: string; confidence: number; stableClusterId?: string | null }[]; // parsed memberships
   relevance: number;
   reason: string;
+  reasonLocal?: string | null;
+  reasonLocalLanguage?: string | null;
   status: ArticleSuggestionStatus;
   firstPubDateMs: number; // epoch ms, 0 if invalid
   hasDescription: boolean; // !!descriptionEn — used for representative election
@@ -158,6 +160,8 @@ export function toGroupingRow(row: ArticleSuggestionModel): SuggestionGroupingRo
     clusters: parseClusterMemberships(row.clusterMembershipsJson),
     relevance: row.relevance,
     reason: row.reason,
+    reasonLocal: row.reasonLocal ?? undefined,
+    reasonLocalLanguage: row.reasonLocalLanguage ?? undefined,
     status: row.status,
     firstPubDateMs: Number.isFinite(pubMs) ? (pubMs as number) : 0,
     hasDescription: !!row.descriptionEn,
@@ -331,6 +335,8 @@ export function toForYouSuggestion(
     clusters: parseClusterMemberships(row.clusterMembershipsJson),
     relevance: row.relevance,
     reason: row.reason,
+    reasonLocal: row.reasonLocal ?? undefined,
+    reasonLocalLanguage: row.reasonLocalLanguage ?? undefined,
     status: row.status,
     country_code: row.countryCode,
     language_code: row.languageCode,

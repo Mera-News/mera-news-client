@@ -383,6 +383,8 @@ async function deleteSavedSuggestionLocal(serverId: string): Promise<boolean> {
         r.clusterMembershipsJson = row.clusterMembershipsJson;
         r.relevance = row.relevance;
         r.reason = row.reason;
+        r.reasonLocal = row.reasonLocal;
+        r.reasonLocalLanguage = row.reasonLocalLanguage;
         r.relevanceGenerationCompleted = row.relevanceGenerationCompleted;
         r.reasonGenerationCompleted = row.reasonGenerationCompleted;
         r.countryCode = row.countryCode;
@@ -476,6 +478,8 @@ export async function keepArticleForRetention(
         r.clusterMembershipsJson = JSON.stringify([]);
         r.relevance = 0;
         r.reason = '';
+        r.reasonLocal = null;
+        r.reasonLocalLanguage = null;
         r.relevanceGenerationCompleted = false;
         r.reasonGenerationCompleted = false;
         r.countryCode = null;
@@ -692,6 +696,8 @@ function applySnapshot(
   r.clusterMembershipsJson = JSON.stringify(s.clusters ?? []);
   r.relevance = s.relevance;
   r.reason = s.reason;
+  r.reasonLocal = s.reasonLocal ?? null;
+  r.reasonLocalLanguage = s.reasonLocalLanguage ?? null;
   // The saved table predates the `status` state machine and keeps its boolean
   // columns (long-lived, no migration). Map status → booleans at the boundary.
   r.relevanceGenerationCompleted = s.status !== ArticleSuggestionStatus.Unscored;
@@ -721,6 +727,8 @@ function applyArticleSnapshot(
   r.clusterMembershipsJson = JSON.stringify([]);
   r.relevance = 0;
   r.reason = '';
+  r.reasonLocal = null;
+  r.reasonLocalLanguage = null;
   r.relevanceGenerationCompleted = false;
   r.reasonGenerationCompleted = false;
   r.countryCode = a.publicationSource?.country_code ?? null;
@@ -769,6 +777,8 @@ function toForYouSuggestion(row: SavedArticleSuggestionModel): ForYouSuggestion 
     clusters: parseClusterMemberships(row.clusterMembershipsJson),
     relevance: row.relevance,
     reason: row.reason,
+    reasonLocal: row.reasonLocal ?? undefined,
+    reasonLocalLanguage: row.reasonLocalLanguage ?? undefined,
     // Reconstruct status from the saved table's boolean columns.
     status: row.reasonGenerationCompleted
       ? ArticleSuggestionStatus.Complete
