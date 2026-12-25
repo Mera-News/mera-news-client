@@ -195,6 +195,17 @@ describe('what the step logs', () => {
     expect(t.log).toHaveBeenCalledWith('fetching persona ids for 2 topics');
     expect(t.log).toHaveBeenCalledWith('server returned 2 article ids (persona path)');
   });
+
+  it('names a followed story by its topic row, never by its words', async () => {
+    const topic = await seedTracked('zebra crossing by my flat');
+    server.use(servePersona({ topics: { 'zebra crossing by my flat': ['p1'] } }));
+    const t = makeCtx();
+
+    await stepFetchTopicIds('', t.ctx);
+
+    expect(t.log).toHaveBeenCalledWith(`followed story ${topic.id}: server returned 1 ids`);
+    expect(JSON.stringify(t.log.mock.calls)).not.toContain('zebra');
+  });
 });
 
 describe('what the persona request carries', () => {
