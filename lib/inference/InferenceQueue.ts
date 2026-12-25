@@ -235,7 +235,6 @@ class InferenceQueueImpl {
           jobType: job.jobType,
           error: job.errorMessage,
           attempts: job.attempts,
-          payload: JSON.stringify(job.payload).slice(0, 300),
         });
       }
     }
@@ -484,8 +483,9 @@ class InferenceQueueImpl {
           await job.markDone(result);
           this.deferCount.delete(job.jobType);
         } catch (err) {
+          // A JSON parse error quotes the model's output, which can restate the reader's facts.
           const errorMsg =
-            (err as Error)?.message ||
+            (err instanceof SyntaxError ? err.name : (err as Error)?.message) ||
             (err ? String(err) : 'Native crash (no error message)');
           if ((DEFERRABLE_TYPES.has(job.jobType) && isDeferrableError(err)) || isOnDeviceDeferrable(err)) {
             deferred = true;

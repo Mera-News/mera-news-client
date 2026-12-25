@@ -702,12 +702,14 @@ async function applyOps(
   errors: string[],
 ): Promise<number> {
   let applied = 0;
+  // A fingerprint is `kind:targetKey`, and the key is the reader's topic: log the kind only.
+  const kind = fingerprint.split(':')[0];
   for (const raw of ops) {
     const action = await toValidPersonaAction(raw);
     if (!action) {
       errors.push(`${fingerprint}: skipped invalid op ${raw?.action_type ?? '?'}`);
       logger.warn('[optimisation-plan-service] skipped invalid op', {
-        fingerprint,
+        kind,
         actionType: raw?.action_type,
       });
       continue;
@@ -719,7 +721,7 @@ async function applyOps(
     } catch (err) {
       errors.push(`${fingerprint}: apply failed`);
       logger.captureException(err, {
-        tags: { service: 'optimisation-plan-service', method: 'applyOps', fingerprint },
+        tags: { service: 'optimisation-plan-service', method: 'applyOps', kind },
       });
     }
   }

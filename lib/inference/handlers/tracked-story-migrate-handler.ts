@@ -106,7 +106,7 @@ export async function handleTrackedStoryMigrateJob(
     ({ label, search } = parseStoryScopeOutput(raw));
   } catch (err) {
     // Model produced non-JSON garbage — leave the story unmigrated.
-    logger.warn('[tracked-story-migrate] parse failed', { error: String(err) });
+    logger.warn('[tracked-story-migrate] parse failed', { error: err instanceof Error ? err.name : typeof err });
     return { ok: false };
   }
 
