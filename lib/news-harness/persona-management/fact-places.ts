@@ -402,19 +402,33 @@ const CITY_STATES: ReadonlySet<string> = new Set(['SG', 'HK', 'MO', 'MC', 'VA', 
 
 /** Facts that open like this say where something other than the reader is. */
 const NOT_A_HOME =
-  /^(?:works?|working|stud(?:y|ies|ying)|learn(?:s|ing)?|follows?|following|supports?|interested|enjoys?|likes?|loves?|plays?|watches|reads?|worried|invests?|speaks?|surfs?|runs?|volunteers?|travel(?:s|l?ing)?|visit(?:s|ing)?|born|grew\s+up|originally|(?:my\s+|his\s+|her\s+)?(?:parents?|mother|father|mum|mom|dad|brothers?|sisters?|siblings?|grand\w+|aunts?|uncles?|cousins?|friends?))\b/i;
+  /^(?:works?|working|stud(?:y|ies|ying)|learn(?:s|ing)?|follows?|following|supports?|interested|enjoys?|likes?|loves?|plays?|watches|reads?|worried|invests?|speaks?|surfs?|runs?|volunteers?|believes?|trip|flying|holiday|travel(?:s|l?ing)?|visit(?:s|ing)?|born|grew\s+up|originally|(?:my\s+|his\s+|her\s+)?(?:parents?|mother|father|mum|mom|dad|brothers?|sisters?|siblings?|grand\w+|aunts?|uncles?|cousins?|friends?))\b/i;
 /** ... unless one of these is in it: "Works from home in Ede". Not read in a relative's fact. */
-const HOME_WORD = /\b(?:home|house|apartment|flat|live[sd]?|living|based|resid\w+|rent\w*|mov(?:e|es|ed|ing)|commut\w+|neighbou?rhood)\b/i;
+const HOME_WORD = /\b(?:home|house|apartment|flat|live[sd]?|living|based|resid\w+|rent\w*|mov(?:e|es|ed|ing)|relocat\w+|commut\w+|neighbou?rhood)\b/i;
 const RELATIVE = /^(?:my\s+|his\s+|her\s+)?(?:parents?|mother|father|mum|mom|dad|brothers?|sisters?|siblings?|grand\w+|aunts?|uncles?|cousins?|friends?)\b/i;
-/** A fact in lower case or another language can still name a place: "wohnt in berlin". */
-const AFTER_PREPOSITION = /(?<!\p{L})(?:in|at|near|to|from|around|te|bij|en|em|à)\s+(?:the\s+)?(\S+(?:\s+\S+)?)/giu;
+/** Facts are stored in English, except one the reader saved or edited in their own words. So: "live" in
+ *  the languages written in plain letters, then any other alphabet or lower-case accented word. */
+const LIVE_ELSEWHERE =
+  /\b(?:woon\w*|wohn\w*|lebe|lebt|habit(?:e|o|a|ons|ant)|viv(?:e|o|ons|em)|mor[ao]|abit[oa]|bor|asun|asuu|lakom|lakik|mieszka\w*|bydl\w*|locuies\w*|ziv\w+|gyven\w*|elan|elab|tinggal|nakatira)\b/i;
+const NOT_ENGLISH_LETTERS = /[\u0370-\u1DFF\u3040-\uD7AF]|(?<!\p{L})\p{Ll}*(?![a-z])\p{Ll}/u;
+const NAME = String.raw`\p{Lu}[\p{L}-]+(?:\s+\p{Lu}[\p{L}-]+)*`;
+const NAMES = new RegExp(String.raw`(?<=[^\p{L}])${NAME}`, 'gu');
+/** Not "at": that is an employer ("Nurse at Philips"), unless a home word is there too. */
+const PLACE_AFTER_PREPOSITION = new RegExp(String.raw`(?<!\p{L})(?:[Ii]n|[Nn]ear|[Aa]round|[Oo]utside|[Ff]rom|to|te|bij|uit|aus|nach|en|em|di)\s+(?:the\s+)?(${NAME})`, 'gu');
+/** "renting near utrecht" */
+const LIVES_IN_LOWER_CASE = /\b(?:live[sd]?|living|based|resid\w+|rent\w*|moved|moving|relocat\w+)\s+(?:in|at|near|to|around|outside)\s+(?!(?:an?|my|the)\b)(\p{Ll}+)/giu;
+const MONTH_OR_DAY = /^(?:January|February|March|April|May|June|July|August|September|October|November|December|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day)\b/;
 
-/** Could this fact name the reader's home in words the check does not read: "Based in Amsterdam",
- *  "Woont in Den Haag"? In doubt, yes. */
+/** Could this fact say where the reader lives in words `countryOnlyHome` does not read: "Based in
+ *  Amsterdam", "Woont in Den Haag"? A name alone is no place: "Drives a Tesla". */
 function couldNameHome(statement: string): boolean {
-  if (NOT_A_HOME.test(statement) && (RELATIVE.test(statement) || !HOME_WORD.test(statement))) return false;
-  const names = statement.trim().match(/(?<=[^\p{L}])\p{Lu}\p{L}+/gu) ?? [];
-  return [...names, ...[...statement.matchAll(AFTER_PREPOSITION)].map((m) => m[1])].some((n) => countriesNamedIn(n).length === 0);
+  const homeWord = HOME_WORD.test(statement);
+  if (NOT_A_HOME.test(statement) && (RELATIVE.test(statement) || !homeWord)) return false;
+  if (LIVE_ELSEWHERE.test(statement) || NOT_ENGLISH_LETTERS.test(statement)) return true;
+  const names = homeWord
+    ? [...(statement.match(NAMES) ?? []), ...[...statement.matchAll(LIVES_IN_LOWER_CASE)].map((m) => m[1])]
+    : [...statement.matchAll(PLACE_AFTER_PREPOSITION)].map((m) => m[1]);
+  return names.some((n) => !MONTH_OR_DAY.test(n) && countriesNamedIn(n).length === 0);
 }
 
 /** The lines without the prompt's own suffixes. Other brackets can hold a place. */

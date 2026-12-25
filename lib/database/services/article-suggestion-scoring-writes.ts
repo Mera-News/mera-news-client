@@ -23,12 +23,15 @@ function showsNote(row: ArticleSuggestionModel): boolean {
 
 interface CheckedNote {
   note: string;
+  /** The note was the row's own but could not lose a false home: the row ends with its score only.
+   *  Asking again would spend the reader's reading limit on the same misreading at every sync. */
+  dropped: boolean;
   /** Takes a High built on a home the reader never named down to Medium. */
   cap: <T extends number | null>(score: T) => T | number;
 }
 
 /** `groundedReasonFor`, then the note without a town it wrongly calls the reader's home ('' when it
- *  cannot lose the claim cleanly, so the row waits for another, like an ungrounded note). The score
+ *  cannot lose the claim cleanly). The score
  *  came from the same misreading, so such a note cannot keep its article at High. */
 function checkedNote(
   row: ArticleSuggestionModel,
@@ -41,6 +44,7 @@ function checkedNote(
   const { highPriorityCutoff, mediumPriorityScore } = DEFAULT_HARNESS_CONFIG.articlePipeline;
   return {
     note,
+    dropped: note === '' && grounded !== '',
     cap: (score) => (note !== grounded && score !== null && score >= highPriorityCutoff ? mediumPriorityScore : score),
   };
 }
@@ -93,10 +97,10 @@ export async function saveScoringResult(
   // An ungrounded note becomes '' here, which the status expression below then
   // reads as "no reason yet" — so the row lands on `reason_pending` unless the
   // caller already declared none was owed (`reasonSkipped`).
-  const { note: grounded, cap } = checkedNote(row, reason, 'score', await factStatementsFor(reason));
+  const { note: grounded, dropped, cap } = checkedNote(row, reason, 'score', await factStatementsFor(reason));
   await database.write(async () => {
     if (isTerminalStatus(row.status) || showsNote(row)) return;
-    if (grounded.length > 0) releaseNoteHold([row.id]);
+    if (grounded.length > 0 || dropped) releaseNoteHold([row.id]);
     await row.update((r) => {
       r.relevance = cap(relevance);
       // Stamp the scorer VINTAGE alongside the score, UNCONDITIONALLY (unlike
@@ -112,7 +116,7 @@ export async function saveScoringResult(
       // it once (a later reason write must not slide the "added" time forward).
       if (r.scoredAt == null) r.scoredAt = Date.now();
       r.status =
-        grounded.length > 0 || reasonSkipped
+        grounded.length > 0 || dropped || reasonSkipped
           ? ArticleSuggestionStatus.Complete
           : ArticleSuggestionStatus.ReasonPending;
     });
@@ -469,27 +473,27 @@ export async function batchPropagateScores(
 
 /**
  * Updates the reason for an already-scored row. A non-empty reason transitions
- * the row to `complete`; an empty reason leaves it `reason_pending` for the
- * next sweep.
+ * the row to `complete`, and so does a note dropped for a false home; an empty
+ * reason leaves it `reason_pending` for the next sweep.
  */
 export async function saveReason(
   localSuggestionId: string,
   reason: string,
 ): Promise<void> {
   const row = await articleSuggestionsCol.find(localSuggestionId);
-  // Dropped here, the row simply stays `reason_pending` and the sweep that
+  // Ungrounded, the row simply stays `reason_pending` and the sweep that
   // brought us here will try again — which is the right outcome: this path
   // exists precisely to fill a missing note, so a wrong one is no progress.
-  const { note: grounded, cap } = checkedNote(row, reason, 'reason-sweep', await factStatementsFor(reason));
+  const { note: grounded, dropped, cap } = checkedNote(row, reason, 'reason-sweep', await factStatementsFor(reason));
   await database.write(async () => {
     if (isTerminalStatus(row.status) || showsNote(row)) return;
-    if (grounded.length > 0) releaseNoteHold([row.id]);
+    if (grounded.length > 0 || dropped) releaseNoteHold([row.id]);
     await row.update((r) => {
       r.reason = grounded;
       r.relevance = cap(row.relevance);
       r.rawScore = cap(row.rawScore);
       r.status =
-        grounded.length > 0
+        grounded.length > 0 || dropped
           ? ArticleSuggestionStatus.Complete
           : ArticleSuggestionStatus.ReasonPending;
     });

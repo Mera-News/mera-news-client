@@ -28,6 +28,19 @@ describe('reader who gave only a country', () => {
     ['A fire in Ede is a safety alert for where you live.', 'A fire in Ede is a safety alert for the area.'],
     ['A plot in Berlin, Germany, where you live, was foiled.', 'A plot in Berlin, Germany was foiled.'],
     ['Flood alerts across Asia, where you live, continue.', 'Flood alerts across Asia continue.'],
+    ['Ede\u2014where you live\u2014saw an arrest.', 'Ede saw an arrest.'],
+    ['Ede \u2014where you live\u2014 saw an arrest.', 'Ede saw an arrest.'],
+    ['If you are in Ede, where you live, stay inside.', 'If you are in Ede, stay inside.'],
+    ['A gas cloud is spreading. If you are in Ede, where you live, stay inside.', 'A gas cloud is spreading. If you are in Ede, stay inside.'],
+    ['When floods hit Ede, where you live, schools close.', 'When floods hit Ede, schools close.'],
+    ['On Monday in Ede, where you live, buses stop.', 'On Monday in Ede, buses stop.'],
+    ['On Monday, in Ede, where you live, buses stop.', 'On Monday, in Ede, buses stop.'],
+    ['This week in Ede, where you live, buses stop.', 'This week in Ede, buses stop.'],
+    ['During a protest in Ede, where you live, police made arrests.', 'During a protest in Ede, police made arrests.'],
+    ['On Monday police in Ede, where you live, arrested a man.', 'On Monday police in Ede arrested a man.'],
+    ['On Monday, police in Ede, where you live, arrested a man.', 'On Monday, police in Ede arrested a man.'],
+    ['By noon Ede, where you live, was flooded.', 'By noon Ede was flooded.'],
+    ['Rules change across Britain, where you live.', 'Rules change across Britain.'],
   ])('takes the claim out: %s', (note, expected) => {
     expect(check(note, COUNTRY_ONLY)).toBe(expected);
   });
@@ -39,6 +52,9 @@ describe('reader who gave only a country', () => {
     'A gas leak in Ede, where you live now, is growing.',
     'The town where you live faces a gas leak.',
     'Ede is your home city.',
+    'Where you live, police arrested a man.',
+    'A plot was foiled in Ede. Where you live, police arrested a man.',
+    'Police are searching homes, and where you live, streets are closed.',
     'Ede, your city since 2019, saw an arrest.',
     'As a resident of Ede, you should keep windows shut.',
     'You live in Ede, so keep windows shut.',
@@ -65,6 +81,11 @@ describe('reader who gave only a country', () => {
     expect(check(note, COUNTRY_ONLY)).toBe(note);
   });
 
+  it('still takes the claim out when the other facts are ordinary ones', () => {
+    const ordinary = ['Is Muslim', 'Drives a Tesla', 'Has a Golden Retriever', 'Cycles to work', 'Works as a nurse'];
+    expect(check('A gas leak in Ede, where you live, is growing.', [COUNTRY, ...ordinary])).toBe('A gas leak in Ede is growing.');
+  });
+
   it.each(['Woont in Den Haag', 'Based in Amsterdam', 'Moved to Delft', 'Renting near Utrecht', 'wohnt in berlin', 'Works from home in Ede', 'Lives near Utrecht'])(
     'leaves every note alone when a fact could name the home: %s',
     (fact) => {
@@ -88,6 +109,19 @@ it('knows which region holds which home', () => {
   const asia = 'Flood alerts across Asia, where you live, continue.';
   expect(check(asia, ['Lives in the Netherlands, Europe'])).toBe('Flood alerts across Asia continue.');
   expect(check(asia, ['Lives in Europe'])).toBe(asia);
+});
+
+it.each([
+  ['Lives in the United Kingdom', ['Britain', 'Great Britain', 'the UK', 'the U.K.', 'England', 'Scotland', 'Wales', 'Northern Ireland']],
+  ['Lives in the United States', ['the States', 'America', 'the US', 'the U.S.']],
+  [COUNTRY, ['Holland']],
+])('knows the short names of the home country: %s', (fact, names) => {
+  for (const name of names) {
+    const note = `Rules change across ${name}, where you live.`;
+    expect(check(note, [fact])).toBe(note);
+  }
+  const alert = `The storm in ${names[0]} is a national safety alert for where you live.`;
+  expect(check(alert, [fact])).toBe(alert);
 });
 
 it.each([

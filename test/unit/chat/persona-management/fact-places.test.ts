@@ -192,6 +192,10 @@ describe('countryOnlyHome', () => {
     [['Lives in Trinidad and Tobago'], ['TT'], []],
     [['Lives in the Netherlands, Europe', 'Expat in the Netherlands', 'Parents live in Leeds'], ['NL'], ['Europe']],
     [['Lives in Europe'], [], ['Europe']],
+    [['Lives in the Netherlands', 'Is Muslim', 'Practising Catholic', 'Believes in God'], ['NL'], []],
+    [['Lives in the Netherlands', 'Drives a Tesla', 'Has a Golden Retriever', 'Cycles to work', 'Owns a flat'], ['NL'], []],
+    [['Lives in the Netherlands', 'Nurse at Philips', 'Works from home', 'Expecting a baby in March', 'Trip to Lisbon next week'], ['NL'], []],
+    [['Lives in the Netherlands', 'Moved to the United Kingdom in 2020', 'Lives with two cats'], ['NL'], []],
   ])('%j', (statements, countries, blocs) => {
     expect(countryOnlyHome(statements)).toEqual({ countries, blocs });
   });
@@ -208,6 +212,13 @@ describe('countryOnlyHome', () => {
     [['Lives in the Netherlands', 'Woont in Den Haag']],
     [['Lives in the Netherlands', 'Based in Amsterdam']],
     [['Lives in the Netherlands', 'habite à lyon']],
+    [['Lives in the Netherlands', 'renting near utrecht']],
+    [['Lives in the Netherlands', 'Vivo a Roma']],
+    [['Lives in the Netherlands', 'Bor i Stockholm']],
+    [['Lives in the Netherlands', 'Kommt aus Köln']],
+    [['Lives in the Netherlands', 'Mieszkam w Krakowie']],
+    [['Lives in the Netherlands', "Ankara'da yaşıyorum"]],
+    [['Lives in the Netherlands', 'दिल्ली में रहता हूँ']],
     [['Works in the Netherlands']],
     [[]],
   ])('%j gives none', (statements) => {

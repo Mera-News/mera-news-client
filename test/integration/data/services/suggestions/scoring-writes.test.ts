@@ -13,6 +13,7 @@ import {
   saveScoringResult,
 } from '@/lib/database/services/article-suggestion-scoring-writes';
 import { clearNoteHolds, isNoteHeld } from '@/lib/feed-ordering/note-hold';
+import { getScoredSuggestionsWithoutReasons } from '@/lib/database/services/article-suggestion-reads';
 import { addFact } from '@/lib/database/services/fact-service';
 import { deleteSuggestionsByServerIds } from '@/lib/database/services/article-suggestion-lifecycle';
 import { FOREIGN, GROUNDED, HOUR, T0, article, freezeClock, row, seed, toComplete, toExcluded, toReasonPending, withVintage } from './support';
@@ -243,6 +244,41 @@ describe('a note that calls a town the reader never named their home', () => {
     expect(await snapshot('ede')).toMatchObject({ ...fixed, rawScore: 0.6 });
     expect(await snapshot('late')).toMatchObject({ ...fixed, rawScore: 0.6 });
     expect(await snapshot('copy')).toMatchObject(fixed);
+  });
+
+  describe('when the note cannot lose the claim', () => {
+    const DROPPED = 'As a resident of Ede, you should follow the arrest of a man who planned an attack.';
+    const scoreOnly = { status: 'complete', reason: '', relevance: 0.6 };
+    const owedNotes = async () => (await getScoredSuggestionsWithoutReasons()).map((s) => s.id);
+    afterEach(() => clearNoteHolds());
+
+    it('finishes the row with its score and no note, so no sweep asks again', async () => {
+      await addFact('Lives in the Netherlands');
+      await seed([ede, { ...ede, _id: 'late' }]);
+
+      await saveScoringResult('ede', { relevance: 0.8, rawScore: 0.85, reason: DROPPED, reasonSkipped: false });
+      await saveScoringResult('late', { relevance: 0.8, rawScore: 0.85, reason: '', reasonSkipped: false });
+      expect(await owedNotes()).toEqual(['late']);
+      await saveReason('late', DROPPED);
+
+      expect(await snapshot('ede')).toMatchObject({ ...scoreOnly, rawScore: 0.6 });
+      expect(await snapshot('late')).toMatchObject({ ...scoreOnly, rawScore: 0.6 });
+      expect(await owedNotes()).toEqual([]);
+    });
+
+    it('lets a rejected copy ask for its own note once', async () => {
+      await addFact('Lives in the Netherlands');
+      await seed([{ ...ede, _id: 'copy' }]);
+
+      expect(await batchPropagateScores([{ id: 'copy', relevance: 0.8, reason: DROPPED }])).toEqual(['copy']);
+      expect(await owedNotes()).toEqual(['copy']);
+      expect(isNoteHeld('copy')).toBe(true);
+      await saveReason('copy', DROPPED);
+
+      expect(await snapshot('copy')).toMatchObject(scoreOnly);
+      expect(await owedNotes()).toEqual([]);
+      expect(isNoteHeld('copy')).toBe(false);
+    });
   });
 
   it('never raises a lower score', async () => {
