@@ -295,7 +295,11 @@ async function finishRegenerate(
   // A thin answer must not thin the feed: below the kind's floor the old topics stay.
   if (wanted.length < (reworded ? 1 : Math.ceil(topicCountRange(skillId).min / 2))) {
     await noteRegenerateFailure(factId);
-    if (reworded) await markTopicGenerationSettled([factId]);
+    if (reworded) {
+      await markTopicGenerationSettled([factId]);
+      // Settled anew: a host waiting for this fact's news needs a sync that starts after this.
+      followWithFeedSync();
+    }
     return { topics: [], outcome: 'nothing-new' };
   }
   if (home !== undefined) await stampTopicHome(factId, home);
@@ -306,7 +310,7 @@ async function finishRegenerate(
   logger.info('[topic-gen] regenerated', { factId, minted: fresh.length, retired });
   useFloatingChatStore.getState().notifyFactMutation();
   if (reworded && fresh.length > 0) reopenFirstRun();
-  if (fresh.length > 0) followWithFeedSync();
+  if (fresh.length > 0 || reworded) followWithFeedSync();
   await afterFactRegenerated();
   return { topics: fresh, outcome: fresh.length > 0 ? 'added' : 'nothing-new' };
 }

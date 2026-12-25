@@ -649,6 +649,20 @@ describe('a fact reworded in place', () => {
     expect(await factVersion(fact.id)).toBe(0);
   });
 
+  it.each([
+    ['nothing usable', '[]'],
+    ['only topics it already has', '["Fado concerts"]'],
+  ])('follows a feed sync when the answer is %s, since the fact was settled anew', async (_, answer) => {
+    const fact = await oldInstallFact();
+    await reword(fact.id, 'Porto');
+    reply(answer);
+    const trigger = jest.spyOn(AppScheduler, 'trigger').mockResolvedValue('ran' as never);
+    useForYouStore.setState({ lastProcessingRunFinishedAt: Date.now() });
+    await runJobs();
+    expect(trigger).toHaveBeenCalledWith('feed-sync', undefined, { bypassDebounce: true });
+    trigger.mockRestore();
+  });
+
   it('twice in a row waits on one run, made with the last words', async () => {
     const fact = await oldInstallFact();
     await reword(fact.id, 'Porto');
