@@ -16,7 +16,7 @@ import { useForYouStore } from '@/lib/stores/for-you-store';
 
 import { MAX_HINT_HEADLINES, MAX_TODAY_HEADLINES } from '../onboarding-ai/prompts';
 import { useHeadlineGroup } from './news-fetch';
-import { buildOnboardingNewsGroups, titleOf, type NewsGroupInput, type OnboardingNewsGroup } from './news-groups';
+import { buildOnboardingNewsGroups, titleOf, withShown, type NewsGroupInput, type OnboardingNewsGroup, type ShownFollows } from './news-groups';
 import { isCountryRow, isCountryStepFact } from './progress';
 
 const TICK_MS = 1_000;
@@ -28,6 +28,7 @@ type Answers = Pick<NewsGroupInput, 'facts' | 'stories'> & {
     at: number;
 };
 
+const NONE_SHOWN: ShownFollows = new Map();
 const NO_ANSWERS: Answers = { country: null, facts: [], stories: [], at: 0 };
 
 function countryOf(locations: readonly LocationModel[]): Answers['country'] {
@@ -103,6 +104,7 @@ export function useOnboardingNews(): {
     const country = useHeadlineGroup(answers.country?.code ?? null, answers.country !== null, MAX_TODAY_HEADLINES);
     const [clock, setClock] = useState(() => Date.now());
     const syncedFrom = useSyncedFrom();
+    const [shown, setShown] = useState(NONE_SHOWN);
     // An answer saved since the last tick must not read as being in the future.
     const now = Math.max(clock, answers.at);
 
@@ -118,9 +120,13 @@ export function useOnboardingNews(): {
                 stories: answers.stories,
                 now,
                 syncedFrom,
+                shown,
             }),
-        [world.status, world.articles, country.status, country.articles, answers, suggestions, now, syncedFrom],
+        [world.status, world.articles, country.status, country.articles, answers, suggestions, now, syncedFrom, shown],
     );
+    // Taken during render, as useSyncedFrom does: the rebuild it causes draws the same rows, so it settles at once.
+    const nowShown = withShown(shown, groups);
+    if (nowShown !== shown) setShown(nowShown);
 
     const moving = isMoving(groups);
     useEffect(() => {
