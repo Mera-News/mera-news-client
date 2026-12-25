@@ -567,7 +567,7 @@ async function fetchTopicIdsPersona(
   // Invert per-topic results → per-article matched topics.
   for (const tr of res.topicResults ?? []) {
     if (freeTopicTexts.has(normalizeTopicText(tr.topicText))) {
-      ctx.log(`followed story "${tr.topicText}": server returned ${tr.articleIds?.length ?? 0} ids`);
+      ctx.log(`followed story ${textToTopicId.get(tr.topicText) ?? '?'}: server returned ${tr.articleIds?.length ?? 0} ids`);
     }
     const topicId = textToTopicId.get(tr.topicText) ?? null;
     const metaByArticle = new Map(
