@@ -486,6 +486,11 @@ export function narratesProcess(text: string): boolean {
   return PROCESS_NARRATION.test(unconditional);
 }
 
+/** Ends on the route's own holding line ("Altona. One moment."): fine while the turn runs, never its last words. */
+export function endsOnHoldingLine(text: string): boolean {
+  return /\bone moment[.!…]*\s*$/i.test(text ?? '');
+}
+
 /**
  * A plain yes typed in answer to Mera's last question.
  *

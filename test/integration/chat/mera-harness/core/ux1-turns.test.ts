@@ -913,7 +913,8 @@ describe('a question turn is never left on its acknowledgement', () => {
     // moment." and then nothing. The question leg never called webSearch and
     // never wrote a word, so the turn walked to the cap with an empty reply.
     // It now gets one closing leg; when that is silent too, the cap's own
-    // sentence is what the box shows (no second line repeating it).
+    // sentence is what the box shows (no second line repeating it), and the
+    // holding line goes with it: beside that box it read as still working.
     const webSearch = jest.fn(async () => ({ searched: true, results: [] }));
     const h = harness(
       [
@@ -923,7 +924,7 @@ describe('a question turn is never left on its acknowledgement', () => {
       { webSearch },
     );
     const out = await runAgentTurn({ state: createAgentState(NOBODY), userMessage: 'what is porto santo', deps: h.deps });
-    expect(out.acknowledgement).toBe("Got it, you're asking about Porto Santo. One moment.");
+    expect(out.acknowledgement).toBe('');
     expect(out.closingLegFired).toBe(true);
     expect(out.reply).toBe('');
     expect(out.terminalReason).toBe('leg-cap');

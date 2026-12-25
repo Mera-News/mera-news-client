@@ -24,6 +24,7 @@ import {
   leaksInternals,
   namesNoStory,
   narratesProcess,
+  endsOnHoldingLine,
   trailingQuestion,
   withoutTurnClaims,
 } from './prose';
@@ -116,6 +117,33 @@ const CLOSING_LINE_NOTE =
   'You offered the card above. Nothing is saved until the user taps it. '
   + 'Write ONE short, plain sentence back to the user. Do not repeat the card or explain how you filed it. '
   + 'Do not ask a question. Do not call a tool.';
+
+/** The last step of a question turn: no tools, so what was found becomes the answer. */
+const ANSWER_NOW_NOTE =
+  'This is your last step and you cannot look anything up again. Answer their question now from the results above. '
+  + 'If the results do not settle it, say so plainly and give the closest thing they do say. Do not call a tool.';
+
+const MONTHS = 'January February March April May June July August September October November December'.split(' ');
+/** The local day in words, `ahead` days from now: the model takes the year from memory unless it is spelled out. */
+function dayInWords(ms: number, ahead = 0): string {
+  const d = new Date(ms);
+  d.setDate(d.getDate() + ahead);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+/** Every day by name: given only the first and last, the model read 31 December as outside 28 December to 3 January. */
+function nextWeek(ms: number): string {
+  const toMonday = 7 - ((new Date(ms).getDay() + 6) % 7);
+  return `Next week is ${[0, 1, 2, 3, 4, 5, 6].map((n) => dayInWords(ms, toMonday + n)).join(', ')}.`;
+}
+const searchDateNote = (ms: number): string =>
+  `, that is ${dayInWords(ms)}. ${nextWeek(ms)} For anything about now, soon or a coming date, put its month and year in the search.`;
+/** After the results, where it is read last: old pages call days gone by "planned", and the model repeated that. */
+function resultsDateNote(ms: number): string {
+  const today = dayInWords(ms);
+  return `Today is ${today}. ${nextWeek(ms)} Check every date in the results against today before you answer. `
+    + `What ended before ${today} is over: leave it out, or say it has ended, even where a result calls it planned. `
+    + `What falls after ${today} is still to come. If no result is about the time they ask about, say you found nothing for it.`;
+}
 
 /** The tool-free leg after an offer that was already a card on screen. */
 const WAITING_CARD_NOTE =
@@ -1025,6 +1053,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   /** Pushed AFTER the tool results on the closing leg, so the last thing the
    *  model reads is the instruction and not the staged save's JSON. */
   let closingNote: string | null = null;
+  /** One more last step for a question turn whose last step said nothing. */
+  let answerNowReasked = false;
   /** One re-ask for an about-mera leg that answered without the reference text. */
   let explainReasked = false;
   /** Prose written AFTER a skill loaded. The route leg's acknowledgement does
@@ -1197,6 +1227,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
   let placeCandidates: Place[] = resumedSkill && turn.confirmedPlace ? [turn.confirmedPlace] : [];
   let similarFactCount: number | null = null;
   const toolResultsThisTurn: { name: string; result: unknown }[] = [];
+  const lookedUp = () => toolResultsThisTurn.some((tr) => tr.name !== 'load_skill');
   if (moreOptionsMode && params.moreOptions?.web) toolResultsThisTurn.push({ name: 'webSearch', result: params.moreOptions.web });
   /**
    * Continuation calls already made this turn, keyed name+arguments.
@@ -1353,6 +1384,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       // makes every correct refusal look broken.
       terminalReason =
         proposedSomething || answeredTheUser || noOfferIsTheAnswer
+        // A question with results in hand owes an answer or the plain "couldn't": never the step limit.
+        || (skillLoaded === QUESTION_SKILL && lookedUp())
           ? 'settled'
           : forcedProposal
             ? 'no-proposal'
@@ -1406,9 +1439,12 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           }]
         : []),
       // TODAY, on the follow leg (a scope never names an ended year or season) and on a fact leg
-      // (an end day is written as a date).
-      ...(skillLoaded === FOLLOW_STORY_SKILL || isFactSkill(skillLoaded)
-        ? [{ role: 'user' as const, content: `Today: ${localDayOf((deps.now ?? Date.now)())}` }]
+      // (an end day is written as a date), and on a question leg (what is still on).
+      ...(skillLoaded === FOLLOW_STORY_SKILL || skillLoaded === QUESTION_SKILL || isFactSkill(skillLoaded)
+        ? [{
+            role: 'user' as const,
+            content: `Today: ${localDayOf((deps.now ?? Date.now)())}${skillLoaded === QUESTION_SKILL ? searchDateNote((deps.now ?? Date.now)()) : ''}`,
+          }]
         : []),
       // THE USER'S FILTERS, on legs that can stage a card only:
       // `retire_suppression` must name a real id, and nothing else needs them.
@@ -1503,6 +1539,12 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     // Once the reference text is in, every later leg of the turn is the answer.
     const answerLegNow = skillLoaded === 'conversation/about-mera' && explainedFrom(toolResultsThisTurn);
     if (answerLegNow) messages.push({ role: 'user', content: aboutMeraAnswerNote(userMessage, state.persona.languageName) });
+    const answerNow = skillLoaded === QUESTION_SKILL && lookedUp()
+      && index >= maxLegsThisTurn + formatRetries - 1;
+    if (skillLoaded === QUESTION_SKILL && toolResultsThisTurn.some((tr) => tr.name === 'webSearch')) {
+      messages.push({ role: 'user', content: resultsDateNote((deps.now ?? Date.now)()) });
+    }
+    if (answerNow) messages.push({ role: 'user', content: ANSWER_NOW_NOTE });
     // The subject to ask about is the loop's, from Known Facts, never the model's pick.
     if (skillLoaded === 'conversation/profile-setup') messages.push({ role: 'user', content: profileSetupNote(state.persona.facts) });
     if (answer) messages.push({ role: 'user', content: ANSWERED_NOTE });
@@ -1516,7 +1558,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       ? (deps.tools.proposeTrack ? [PROPOSE_TRACK_TOOL] : [])
       : followLegsLeft > 0
         ? [PROPOSE_TRACK_TOOL]
-      : closingLegNow || answerLegNow ? [] : toolsForLeg({
+      : closingLegNow || answerLegNow || answerNow ? [] : toolsForLeg({
       skillLoaded,
       forcingProposal: forcingProposalNow,
       wideRouteLeg: !enforceRoute,
@@ -1574,7 +1616,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
       onDelta: index === 0 && !resumedSkill ? params.onDelta : undefined,
       streamToUser: index === 0 && !resumedSkill,
     });
-    const result = (closingLegNow || answerLegNow) && called.toolCalls.length > 0
+    const result = (closingLegNow || answerLegNow || answerNow) && called.toolCalls.length > 0
       ? {
           ...called,
           toolCalls: [],
@@ -1582,7 +1624,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
           // holding line (under 200 characters), not an answer: staging shipped
           // "I'll pull Mera's reference..." and an echo of the question that way.
           // A longer text beside the call is the answer and stays.
-          content: answerLegNow && called.content.trim().length < 200 ? '' : called.content,
+          content: (answerLegNow || answerNow) && called.content.trim().length < 200 ? '' : called.content,
         }
       : called;
 
@@ -1618,6 +1660,8 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
         // began, and when every later leg was silent it used to ship as the
         // whole reply.
         acknowledgement = cleaned;
+      } else if (skillLoaded === QUESTION_SKILL && cleaned.length < 200 && result.toolCalls.some((c) => c.name === 'webSearch')) {
+        // The skill's holding line, in any language: the answer comes on the next leg.
       } else {
         reply = cleaned;
         // AN ANSWER, as distinct from the acknowledgement. Narration of the
@@ -2914,6 +2958,10 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     // The answer stands without a closing line: what follows it is a card or nothing.
     if (answer && (proposedSomething || noOfferIsTheAnswer)) break;
     if (!legText.trim() && !settleOnProse) {
+      if (answerNow && !answerNowReasked) {
+        answerNowReasked = true;
+        maxLegsThisTurn++;
+      }
       // A leg that acted and said nothing owes the user a closing sentence, and
       // is given exactly ONE leg to write it. Unbounded, this is how a finished
       // turn walks to the cap: the proposal lands, the leg is silent, the loop
@@ -3008,7 +3056,7 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     // PROCESS NARRATION, checked after the leak test and before the save
     // claim. On a facts turn that has offered nothing, the fix is the offer
     // itself, not better wording: the forced leg runs instead of a re-ask.
-    if (!leaksInternals(finalReply) && narratesProcess(finalReply)) {
+    if (!leaksInternals(finalReply) && (narratesProcess(finalReply) || endsOnHoldingLine(finalReply))) {
       if (isFactSkill(skillLoaded) && !proposedSomething && !forcingProposalNow && !noOfferIsTheAnswer) {
         forcingProposalNow = true;
         forcedProposal = true;
@@ -3632,6 +3680,10 @@ export async function runAgentTurn(params: RunAgentTurnParams): Promise<AgentTur
     !appliedCleanly && (proposedSomething || renderableTerminal !== null || cleanProse(reply).trim())
     && (claimsSaveHappened(ackText) || claimsChangeHappened(ackText) || claimsFactChange(ackText))
   ) {
+    acknowledgement = '';
+  }
+  // "One moment." beside a card, chips or the box that says why the turn ended reads as still working.
+  if (endsOnHoldingLine(ackText) && !cleanProse(reply).trim() && terminalReason !== 'transport-error') {
     acknowledgement = '';
   }
 
