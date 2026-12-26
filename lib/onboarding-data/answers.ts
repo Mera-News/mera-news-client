@@ -25,26 +25,27 @@ import { useAppLanguageStore } from '@/lib/stores/app-language-store';
 import { deleteTrackedStoryById, trackStoryWithProposal } from '@/lib/tracking/track-actions';
 
 import { kickOnboardingFeedSync } from './background';
-import { NEWS_ROLE, isOwnCountryRow } from '@/lib/algorithms/place-order';
+import { NEWS_ROLE, isNewsRow, isOwnCountryRow } from '@/lib/algorithms/place-order';
 import { countryFactStatement, isCountryRow } from './progress';
 import { writeSlot } from './slots';
 
 /**
- * The country the reader wants news from, alpha-2: the location row only, never a home. A change
- * removes the earlier row first: `addUserLocation` only merges. An older build's home row for the same
- * country is left as it is.
+ * The country the reader wants news from, alpha-2: a location row only, never a home. A change removes
+ * the earlier news row. An older build's home row is never removed or rewritten: for the same country
+ * it stands for the answer, so no news row is added beside it.
  */
 export async function saveOnboardingCountry(alpha2: string): Promise<void> {
     const code = alpha2.trim().toUpperCase();
     const rows = (await getAllLocations()).filter(isCountryRow);
-    if (!(rows.length === 1 && rows[0].countryCode.toUpperCase() === code)) {
-        for (const row of rows) {
-            await deleteUserLocation(row);
-            // A corrected answer is not a removed place: facts may still bring that country back.
-            await setPlaceRemoved(row.countryCode, null, false);
-        }
-        await addUserLocation({ countryCode: code, role: NEWS_ROLE });
+    const here = rows.filter((row) => row.countryCode.toUpperCase() === code);
+    for (const row of rows.filter(isNewsRow)) {
+        if (here.includes(row)) continue;
+        await deleteUserLocation(row);
+        // A corrected answer is not a removed place: facts may still bring that country back.
+        await setPlaceRemoved(row.countryCode, null, false);
     }
+    // `addUserLocation` merges by country, so beside a home row it would turn the home into news.
+    if (here.length === 0) await addUserLocation({ countryCode: code, role: NEWS_ROLE });
     // A place alone drives a sync: the country's headlines start downloading and being read now.
     kickOnboardingFeedSync();
 }

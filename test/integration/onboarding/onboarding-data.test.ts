@@ -65,6 +65,18 @@ describe('country', () => {
     expect((await counts()).country).toBe('NL');
   });
 
+  it('a news answer never deletes or rewrites a home row an older build wrote', async () => {
+    const home = await seedOlderPlace({ countryCode: 'IN', city: null, role: 'place' });
+    await saveOnboardingCountry('NL');
+    await saveOnboardingCountry('IN');
+    await saveOnboardingCountry('BE');
+
+    const rows = (await getAllLocations()).map((l) => [l.countryCode, l.role]).sort();
+    expect(rows).toEqual([['BE', 'news'], ['IN', 'place']]);
+    expect((await getAllLocations()).map((l) => l.id)).toContain(home.id);
+    expect((await counts()).country).toBe('BE');
+  });
+
   it('a home row an older build wrote still writes the home fact, and a new country replaces it', async () => {
     await seedOlderPlace({ countryCode: 'NL', city: null, role: 'place' });
     await saveOnboardingCountry('NL');
