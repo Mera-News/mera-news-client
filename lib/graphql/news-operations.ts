@@ -22,6 +22,7 @@ export const NEWS_OPERATION_NAMES: readonly string[] = [
   'GetArticlesForTopicsByIdsLegacy',
   'GetArticlesForTopicsByIdsScored',
   'GetCanonicalTopics',
+  'GetHeadlineTitles',
   'GetNewsClusterForArticle',
   'GetRecentArticleCount',
   'GetRelatedArticlesPage',

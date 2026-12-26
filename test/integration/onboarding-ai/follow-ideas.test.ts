@@ -158,6 +158,14 @@ it("shows the world's checked stories when today's were not named, and keeps nei
   expect((await suggest())?.complete).toBe(true);
 });
 
+it.each([['failed', 'no'], ['empty', { national: [], small: [] }]])("asks for today's stories once more after a %s answer", async (_what, first) => {
+  serve({ world: 'no' });
+  let n = 0;
+  server.use(...mockGateway((call) => JSON.stringify(!String(call.messages[1].content).startsWith('Country:') ? 'no' : n++ === 0 ? first : TODAY)));
+  expect(await ask()).toEqual(['ASML export rules', 'Meta glasses ban', 'Bruna bookshops funding', 'Feyenoord coach search']);
+  expect(n).toBe(2);
+});
+
 it('leaves the feed status alone when the check fails: it is no feed sync', async () => {
   const query = jest.spyOn(platform('apollo-client').apolloClient, 'query');
   serve({ found: null });

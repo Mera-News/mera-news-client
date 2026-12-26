@@ -216,6 +216,7 @@ export interface PlatformHost {
    *   `context.expectedErrorCodes`, which gets a breadcrumb only;
    * - unless the operation sets `context.noSyncStatus`, report a failure to the feed's sync status
    *   while the app is in the foreground;
+   * - show and report nothing for an operation that sets `context.bestEffort`: the reader never asked for it;
    * - report a 401 to the host's session breaker (the same signal as `auth.recordAuthFailure`).
    */
   apolloClient: ApolloClient;

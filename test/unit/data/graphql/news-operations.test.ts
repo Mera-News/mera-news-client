@@ -75,6 +75,7 @@ describe('the operation classes', () => {
       'GetArticlesForTopicsByIdsLegacy',
       'GetArticlesForTopicsByIdsScored',
       'GetCanonicalTopics',
+      'GetHeadlineTitles',
       'GetNewsClusterForArticle',
       'GetRecentArticleCount',
       'GetRelatedArticlesPage',

@@ -163,18 +163,24 @@ export async function suggestFollowIdeas(
 ): Promise<FollowIdeas | null> {
   const world = warmWorldStories(opts.language);
   const today = new Date().toISOString().slice(0, 10);
-  const value = await runTask({ task: 'follow-today', country: input.country.name, headlines: input.headlines, world: input.world, today }, opts);
+  const sent = Math.min(input.headlines.length, MAX_TODAY_HEADLINES) + Math.min(input.world?.length ?? 0, MAX_HINT_HEADLINES);
+  const ask = async (): Promise<TodayStories | null> => {
+    const value = await runTask({ task: 'follow-today', country: input.country.name, headlines: input.headlines, world: input.world, today }, opts);
+    const found = value === null ? null : todayStories(value, sent, opts.language);
+    return found && found.national.length + found.small.length > 0 ? found : null;
+  };
+  // Nothing stands in for a missing answer, so a failed or an empty one is asked once more.
+  const stories = (await ask()) ?? (await ask());
   const wait = new Promise<undefined>((resolve) => {
     setTimeout(resolve, WORLD_WAIT_MS);
   });
   const checked = await Promise.race([world.live, wait]);
-  if (value === null) {
+  if (!stories) {
     const none = { national: [], small: [] };
     return checked ? { rows: mix(checked, none, input.country.name), complete: false } : null;
   }
   const big = checked ?? (await uncheckedStories(world));
-  const sent = Math.min(input.headlines.length, MAX_TODAY_HEADLINES) + Math.min(input.world?.length ?? 0, MAX_HINT_HEADLINES);
-  return { rows: mix(big, todayStories(value, sent, opts.language), input.country.name), complete: !!checked };
+  return { rows: mix(big, stories, input.country.name), complete: !!checked };
 }
 
 /** Tests: forget the named stories. */

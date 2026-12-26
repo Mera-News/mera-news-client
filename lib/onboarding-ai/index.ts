@@ -2,14 +2,18 @@
 // returns null when skipped or unreachable, so a screen falls back to what it has.
 import { comparableStatement } from '../mera-harness/core/prose';
 import type { Place } from '../mera-harness';
-import { searchNews } from '../news-search/search-news-service';
+import { isOnDeviceMode } from '../llm/on-device-gate';
 import { lookupPlace } from '../place-service';
 import { allLatin, cleanModelText, isNonLatin, namesKept, records, text } from './clean';
-import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_HEADLINES, MAX_FOLLOW_OPTIONS, MAX_FOLLOW_SEARCHES, MAX_HINTS, MAX_PLACES, MAX_TODAY_TOPICS, type FactKind } from './prompts';
+import { aboutTyped, headlineShows, narrowPool, sameFollow, type PoolHeadline } from './follow-match';
+import { followPool } from './follow-pool';
+import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_HEADLINES, MAX_FOLLOW_OPTIONS, MAX_HINTS, MAX_PLACES, MAX_TODAY_TOPICS, type FactKind } from './prompts';
 import { runTask, type OnboardingCallOptions } from './run';
 
 export { cleanModelText } from './clean';
 export type { OnboardingCallOptions } from './run';
+export { namesFromPool, type PoolHeadline } from './follow-match';
+export { followPool } from './follow-pool';
 export { suggestFollowIdeas, warmWorldStories, type FollowIdea, type FollowIdeas } from './follow-ideas';
 
 /** `name` is English, for prompts; `code` is ISO alpha-2, for place lookups. */
@@ -111,36 +115,31 @@ export async function suggestFollowHints(input: HotInput, opts: OnboardingCallOp
 /** A dated search stops matching when the year turns; the prompt's rule alone did not hold it. */
 const undated = (v: unknown) => text(text(v).replace(/\b(19|20)\d{2}\b/g, ''));
 
-/** How long a suggestion waits for the news search. */
-const NEWS_WAIT_MS = 2500;
-
-/** Headlines Mera has on each search, the best of every search first; null when none of them answered. */
-async function headlinesOn(searches: readonly string[]): Promise<string[] | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), NEWS_WAIT_MS);
-  });
-  // A failure here is no failed feed sync.
-  const found = await Promise.all(searches.map((s) => Promise.race([searchNews(s, undefined, { noSyncStatus: true }), late])));
-  clearTimeout(timer);
-  const lists = found.flatMap((r) => (r?.ok ? [r.hits.map((h) => text(h.title_en)).filter(Boolean)] : []));
-  if (lists.length === 0) return null;
-  const longest = Math.max(...lists.map((l) => l.length));
-  const ranked = Array.from({ length: longest }, (_, i) => lists.flatMap((l) => l[i] ?? [])).flat();
-  return [...new Set(ranked)].slice(0, MAX_FOLLOW_HEADLINES);
+/** Headlines Mera reads and what each row must show for itself. */
+interface Asked {
+  typed: string;
+  /** The typed text is a published headline, and the first of `sent`. */
+  headline: boolean;
+  country: string;
+  picked: readonly string[];
+  sent: readonly PoolHeadline[];
 }
 
 // The typed text is not taken: a model row equal to it replaces the reader's own row.
-function followRows(value: unknown, picked: readonly string[], headlines: number): FollowSuggestion[] {
+function followRows(value: unknown, { typed, headline, country, picked, sent }: Asked): FollowSuggestion[] {
   const taken = new Set(picked.map(norm));
+  const said = (value as { meant?: unknown } | null)?.meant;
+  const meant = (Array.isArray(said) ? said : []).map(undated).filter(Boolean);
   const rows: FollowSuggestion[] = [];
   for (const r of records(value, 'options')) {
     const label = text(r.label);
     const search = undated(r.search);
     // A story no headline shows is from the model's memory: a follow of it would find nothing.
-    const n = Number(r.headline);
-    if (!Number.isInteger(n) || n < 1 || n > headlines) continue;
+    const h = sent[Number(r.headline) - 1];
+    if (!h || !headlineShows(search, h.en, country)) continue;
+    if (!headline && !aboutTyped(typed, meant, h, search)) continue;
     if (!label || !search || taken.has(norm(label)) || taken.has(norm(search))) continue;
+    if (rows.some((o) => sameFollow(o.search, search, headline ? [] : [typed, ...meant]))) continue;
     taken.add(norm(label)).add(norm(search));
     rows.push({ label, search });
     if (rows.length === MAX_FOLLOW_OPTIONS) break;
@@ -148,46 +147,61 @@ function followRows(value: unknown, picked: readonly string[], headlines: number
   return rows;
 }
 
+/** The longest a reader waits for suggestions; after it their own words stand alone. */
+export const FOLLOW_WAIT_MS = 6_000;
+
 /**
  * Story options for what the reader has typed: the typed text first, unless Mera has a row for the same
- * words. Mera names what the words mean, searches its own news for that, and offers only stories those
- * headlines show, so a pick has news behind it. Null when the model or the news search did not answer.
+ * words. Every other row names a story from the headlines already on the phone (`followPool`), so a pick
+ * has news behind it, and what is typed goes to no news server. `headline` says the text is itself a
+ * published headline (a story followed from its article). Null when the headlines or the model did not answer in time.
  */
 export async function completeFollow(
-  input: { typed: string; country: OnboardingCountry; picked: readonly string[] },
+  input: { typed: string; country: OnboardingCountry; picked: readonly string[]; headline?: true },
   opts: OnboardingCallOptions,
 ): Promise<FollowSuggestion[] | null> {
   const typed = input.typed.trim();
-  if (!typed) return null;
-  const own: FollowSuggestion = { label: typed, search: typed, own: true };
-  const meaning = await runTask({ task: 'follow-search', country: input.country.name, typed }, opts);
-  if (meaning === null) return null;
-  const said = (meaning as { searches?: unknown }).searches;
-  // What the reader is typing never goes to the server as it is, only what it was taken to mean.
-  const meant = [...new Map((Array.isArray(said) ? said : []).map(undated).map((s) => [norm(s), s])).values()]
-    .filter((s) => s && norm(s) !== norm(typed))
-    .slice(0, MAX_FOLLOW_SEARCHES);
-  if (meant.length === 0) return [own];
-  const headlines = await headlinesOn(meant);
-  if (headlines === null) return null;
-  if (headlines.length === 0) return [own];
-  const ask = () => runTask({ task: 'follow-complete', country: input.country.name, typed, meant, headlines, picked: input.picked }, opts);
-  const value = await ask();
-  if (value === null) return null;
-  let rows = followRows(value, input.picked, headlines.length);
-  // The model fails the language a whole answer at a time (a story known by an English name came back
-  // all English on 1 to 3 of 15 Hindi calls even with the rule last), so one more ask is the lever.
-  const nonLatin = isNonLatin(opts.language);
-  if (nonLatin && rows.length > 0 && rows.every((r) => allLatin(r.label))) {
-    const again = await ask();
-    if (again !== null) rows = followRows(again, input.picked, headlines.length);
+  if (!typed || opts.signal?.aborted) return null;
+  const late = new AbortController();
+  const stop = () => late.abort();
+  opts.signal?.addEventListener('abort', stop, { once: true });
+  const timer = setTimeout(stop, FOLLOW_WAIT_MS);
+  try {
+    const gone = new Promise<null>((resolve) => late.signal.addEventListener('abort', () => resolve(null), { once: true }));
+    const pool = await Promise.race([followPool(input.country.code, opts.language), gone]);
+    if (late.signal.aborted || (!pool && !input.headline)) return null;
+    const device = await isOnDeviceMode();
+    const own: FollowSuggestion = { label: typed, search: typed, own: true };
+    // The phone's model has no room for the pool, so the phone picks out what could fit.
+    const found = device ? narrowPool(typed, pool ?? [], MAX_FOLLOW_HEADLINES.device) : (pool ?? []);
+    const sent = input.headline ? [{ title: typed, en: typed }, ...found] : found;
+    if (sent.length === 0) return [own];
+    const asked: Asked = { typed, headline: !!input.headline, country: input.country.name, picked: input.picked, sent };
+    const ask = () =>
+      runTask(
+        { task: 'follow-complete', country: input.country.name, typed, headlines: sent.map((h) => h.en), picked: input.picked },
+        { ...opts, signal: late.signal },
+      );
+    const value = await ask();
+    if (value === null) return null;
+    let rows = followRows(value, asked);
+    // The model fails the language a whole answer at a time (a story known by an English name came back
+    // all English on 1 to 3 of 15 Hindi calls even with the rule last), so one more ask is the lever.
+    const nonLatin = isNonLatin(opts.language);
+    if (nonLatin && rows.length > 0 && rows.every((r) => allLatin(r.label))) {
+      const again = await ask();
+      if (again !== null) rows = followRows(again, asked);
+    }
+    // A mixed answer (seen on device, through the router) keeps only its rows in the reader's script.
+    const inScript = nonLatin ? rows.filter((r) => !allLatin(r.label)) : rows;
+    const mera = inScript.length > 0 ? inScript : rows;
+    // Mera's row for the same words wins; otherwise the reader's own words lead.
+    if (mera.some((r) => norm(r.label) === norm(typed))) return mera;
+    return [own, ...mera];
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener('abort', stop);
   }
-  // A mixed answer (seen on device, through the router) keeps only its rows in the reader's script.
-  const inScript = nonLatin ? rows.filter((r) => !allLatin(r.label)) : rows;
-  const mera = inScript.length > 0 ? inScript : rows;
-  // Mera's row for the same words wins; otherwise the reader's own words lead.
-  if (mera.some((r) => norm(r.label) === norm(typed))) return mera;
-  return [own, ...mera];
 }
 
 /** Endings for "I ...", in the reader's language. */

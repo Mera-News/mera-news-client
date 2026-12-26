@@ -7,7 +7,7 @@ import type { JsonSchema } from '../mera-protocol-toolkit/core/structured-json';
 import { IDENTITY_LINE } from '../mera-harness/core/identity';
 import { asUntrusted } from '../news-harness/prompts/untrusted-text';
 
-export type OnboardingTask = 'follow-hints' | 'follow-world' | 'follow-today' | 'follow-search' | 'follow-complete' | 'fact-hints' | 'places' | 'clean-fact';
+export type OnboardingTask = 'follow-hints' | 'follow-world' | 'follow-today' | 'follow-complete' | 'fact-hints' | 'places' | 'clean-fact';
 export type PromptBase = 'cloud' | 'device';
 
 /** The word cap on a follow suggestion's name, the same figure the follow card uses. */
@@ -16,9 +16,9 @@ export const MAX_HINTS = 5;
 /** Topics the follow hints task returns: the "big today" chips. */
 export const MAX_TODAY_TOPICS = 10;
 export const MAX_FOLLOW_OPTIONS = 8;
-/** News searches for what a reader typed, and the headlines of them the follow-complete call reads. */
-export const MAX_FOLLOW_SEARCHES = 3;
-export const MAX_FOLLOW_HEADLINES = 75;
+/** Headlines the follow-complete call reads, and how much of each. The phone's model has 4,096 tokens for everything. */
+export const MAX_FOLLOW_HEADLINES: Record<PromptBase, number> = { cloud: 600, device: 25 };
+const FOLLOW_HEADLINE_CHARS: Record<PromptBase, number> = { cloud: 120, device: 100 };
 export const MAX_PLACES = 5;
 export const MAX_FACT_VERSIONS = 3;
 /** Headlines given to the follow hints call, per list (the country's, then the world's). */
@@ -43,8 +43,7 @@ export type OnboardingPromptInput =
   | { task: 'follow-hints'; country: string; headlines: readonly string[]; world?: readonly string[] }
   | { task: 'follow-world'; today: string }
   | { task: 'follow-today'; country: string; headlines: readonly string[]; world?: readonly string[]; today: string }
-  | { task: 'follow-search'; country: string; typed: string }
-  | { task: 'follow-complete'; country: string; typed: string; meant: readonly string[]; headlines: readonly string[]; picked: readonly string[] }
+  | { task: 'follow-complete'; country: string; typed: string; headlines: readonly string[]; picked: readonly string[] }
   | { task: 'fact-hints'; country: string; place?: string | null }
   | { task: 'places'; country: string; typed: string }
   | { task: 'clean-fact'; country: string; newsOnly?: boolean; typed: string; place?: string | null };
@@ -92,7 +91,6 @@ export const ONBOARDING_SCHEMAS: Record<OnboardingTask, JsonSchema> = {
     properties: { national: picks(3, 'Stories the whole country talks about'), small: picks(5, 'Smaller, surprising stories') },
     required: ['national', 'small'],
   },
-  'follow-search': wrap('searches', list(str('One English news search'), MAX_FOLLOW_SEARCHES, 'Most likely first')),
   'follow-complete': wrap('options', list({
     type: 'object',
     properties: {
@@ -131,14 +129,14 @@ function system(task: OnboardingTask, base: PromptBase, languageName: string): s
 
 const line = (label: string, value: string, max = 120) => `${label}: ${asUntrusted(value, max)}`;
 
-function message(input: OnboardingPromptInput, languageName: string): string {
+function message(input: OnboardingPromptInput, base: PromptBase, languageName: string): string {
   // The world's stories are the same for every country, so no country or headline goes in: near one, the
   // model named only what the headlines held.
   if (input.task === 'follow-world') return `Today: ${input.today}`;
   const news = input.task === 'clean-fact' && input.newsOnly;
   const lines = [line(news ? 'News asked for from (not said to live there)' : 'Country', input.country, 80)];
   // Numbered through both lists, so a story's number says which headline and which list it came from.
-  const numbered = (list: readonly string[], from: number) => list.map((h, i) => `${from + i + 1}. ${asUntrusted(h, 160)}`);
+  const numbered = (list: readonly string[], from: number, max = 160) => list.map((h, i) => `${from + i + 1}. ${asUntrusted(h, max)}`);
   switch (input.task) {
     case 'follow-hints': {
       const country = input.headlines.slice(0, MAX_HINT_HEADLINES);
@@ -157,15 +155,11 @@ function message(input: OnboardingPromptInput, languageName: string): string {
       if (languageName !== 'English') lines.push(`Write every text in ${languageName}, even for a story best known by an English name.`);
       break;
     }
-    case 'follow-search':
-      lines.push(line('Typed so far', input.typed));
-      break;
     case 'follow-complete':
+      // The headlines first: they are the same at every pause, so a server can reuse its reading of them.
+      lines.push('Headlines:', ...numbered(input.headlines.slice(0, MAX_FOLLOW_HEADLINES[base]), 0, FOLLOW_HEADLINE_CHARS[base]));
       if (input.picked.length > 0) lines.push(line('Already picked', input.picked.join('; '), 400));
-      lines.push('Headlines:', ...numbered(input.headlines.slice(0, MAX_FOLLOW_HEADLINES), 0));
       lines.push(line('Typed so far', input.typed));
-      // Without it "starm" was read as any headline with a starter in it.
-      lines.push(line('Most likely meant', input.meant.join('; '), 200));
       // English headlines pulled a whole answer's labels into English; the last line holds them.
       lines.push(`The headlines are in English; write every label in ${languageName}${languageName === 'English' ? '' : ', translated'}, even for a story best known by an English name. Every search stays in English.`);
       break;
@@ -187,5 +181,5 @@ function message(input: OnboardingPromptInput, languageName: string): string {
 
 /** The system prompt, message and reply schema for one onboarding call. `languageName` is the reader's language in English. */
 export function buildOnboardingPrompt(input: OnboardingPromptInput, base: PromptBase, languageName: string): OnboardingPrompt {
-  return { system: system(input.task, base, languageName), prompt: message(input, languageName), schema: ONBOARDING_SCHEMAS[input.task] };
+  return { system: system(input.task, base, languageName), prompt: message(input, base, languageName), schema: ONBOARDING_SCHEMAS[input.task] };
 }

@@ -269,6 +269,7 @@ const worldHeadlines = (c: Ctx) => {
 };
 ops.push({ kind: 'query', name: 'GetWorldHeadlines', resolve: worldHeadlines });
 ops.push({ kind: 'query', name: 'GetWorldHeadlinesCounted', resolve: worldHeadlines });
+ops.push({ kind: 'query', name: 'GetHeadlineTitles', resolve: worldHeadlines });
 // The server orders by language; the mock ignores it.
 ops.push({ kind: 'query', name: 'GetWorldHeadlinesForLanguage', resolve: worldHeadlines });
 ops.push({ kind: 'query', name: 'GetWorldHeadlinesForReader', resolve: worldHeadlines });

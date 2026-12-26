@@ -277,6 +277,21 @@ ${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}    }
   }
 `;
 
+// Titles alone, so a whole list costs what a page of full articles does.
+const GET_HEADLINE_TITLES = gql`
+  query GetHeadlineTitles($countryCode: String, $first: Int, $windowHours: Int, $language: String) {
+    worldHeadlines(countryCode: $countryCode, first: $first, windowHours: $windowHours, language: $language) {
+      headlines {
+        article {
+          title
+          title_en_internal_only
+          original_language_code
+        }
+      }
+    }
+  }
+`;
+
 const GET_WORLD_HEADLINES_FOR_READER = gql`
   query GetWorldHeadlinesForReader($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String, $countries: [String!]) {
     worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language, countries: $countries) {
@@ -859,6 +874,9 @@ const GET_ARTICLES_FOR_PLACE = gql`
     }
   }
 `;
+
+/** What a list of titles holds of each story. */
+export type HeadlineTitle = Pick<NewsArticle, 'title' | 'title_en_internal_only' | 'original_language_code'>;
 
 export type PlacedArticle = NewsArticle & { placeLevel: 'CITY' | 'REGION' };
 
@@ -1512,7 +1530,7 @@ export class ArticleService {
      */
     static async getArticlesForPlace(
         place: ExplorePlace,
-        options?: { first?: number; after?: string }
+        options?: { first?: number; after?: string; bestEffort?: true }
     ): Promise<{ articles: PlacedArticle[]; pageInfo: CursorPageInfo }> {
         const first = options?.first ?? 20;
         try {
@@ -1527,7 +1545,7 @@ export class ArticleService {
                 },
                 fetchPolicy: 'no-cache',
                 // A server without town news is that tab's error alone: no failed sync, no report.
-                context: { noSyncStatus: true, expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
+                context: { noSyncStatus: true, bestEffort: options?.bestEffort, expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
             });
             const page = data?.articlesForPlace;
             const articles: PlacedArticle[] = [];
@@ -1624,6 +1642,27 @@ export class ArticleService {
             canonicalTopicsCache = pending;
         }
         return canonicalTopicsCache;
+    }
+
+    /** Every headline title of a country (alpha-3, null for the world). It takes nothing from the daily reading. */
+    static async getHeadlineTitles(countryCode: string | null, options: { first: number; windowHours: number; language: string }): Promise<HeadlineTitle[]> {
+        try {
+            const { data } = await client.query<{ worldHeadlines: { headlines: { article: HeadlineTitle }[] } }>({
+                query: GET_HEADLINE_TITLES,
+                variables: { countryCode, ...options, language: newsLanguage(options.language) },
+                fetchPolicy: 'no-cache',
+                context: { noSyncStatus: true, bestEffort: true, expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'] },
+            });
+            return (data?.worldHeadlines?.headlines ?? []).map((h) => h.article);
+        } catch (error) {
+            const codes = graphQLErrorCodes(error);
+            // A server or pod from before this document: a page of whole articles, so a shorter one.
+            if (codes.includes('GRAPHQL_VALIDATION_FAILED') || codes.includes('NOT_ALLOWED')) {
+                return (await this.getWorldHeadlines(countryCode, { ...options, first: 50 })).headlines.map((h) => h.article);
+            }
+            this.reportQueryError('getHeadlineTitles', error);
+            throw error;
+        }
     }
 
     /**

@@ -24,7 +24,7 @@ const HINT_TOKENS = 160;
 const TODAY_TOKENS = 400;
 const REPLY_TOKENS = 1000;
 /** Tasks that stay open to readers without Mera AI access. */
-const FOLLOW_TASKS: ReadonlySet<OnboardingPromptInput['task']> = new Set(['follow-hints', 'follow-world', 'follow-today', 'follow-search', 'follow-complete']);
+const FOLLOW_TASKS: ReadonlySet<OnboardingPromptInput['task']> = new Set(['follow-hints', 'follow-world', 'follow-today', 'follow-complete']);
 
 
 /** The cloud reply is read loosely on the kind, which the caller maps to generic. */
@@ -51,6 +51,8 @@ function cloudSchema(task: OnboardingPromptInput['task']): JsonSchema {
     const loose = JSON.parse(JSON.stringify(schema)) as { properties: { options: { items: { required: string[]; properties: Record<string, unknown> } } } };
     loose.properties.options.items.required = ['label', 'search'];
     delete loose.properties.options.items.properties.headline;
+    // What the words were taken to mean; the phone's prompt asks for it no more than its schema does.
+    (loose.properties as Record<string, unknown>).meant = { type: 'array', items: { type: 'string' } };
     return loose as unknown as JsonSchema;
   }
   if (task !== 'clean-fact') return schema;
@@ -96,7 +98,7 @@ export async function runTask(input: OnboardingPromptInput, opts: OnboardingCall
   const timer = setTimeout(stop, OVERALL_TIMEOUT_MS);
   try {
     const { system, prompt, schema } = buildOnboardingPrompt(input, device ? 'device' : 'cloud', promptLanguageName(opts.language));
-    const maxTokens = input.task === 'follow-hints' ? TODAY_TOKENS : input.task === 'fact-hints' || input.task === 'follow-search' ? HINT_TOKENS : REPLY_TOKENS;
+    const maxTokens = input.task === 'follow-hints' ? TODAY_TOKENS : input.task === 'fact-hints' ? HINT_TOKENS : REPLY_TOKENS;
     // The same names every time, so the news check's searches are ones the server already knows.
     const temperature = input.task === 'follow-world' ? 0 : 0.3;
     let value: unknown;
