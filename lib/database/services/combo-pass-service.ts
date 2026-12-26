@@ -53,12 +53,27 @@ const PROCESSING_MODE_KEY = 'mera_processing_mode';
 /** Epoch ms until which the end-of-pass refresh keeps suggestions whose topic text left the persona. */
 export const PRUNE_HOLD_UNTIL_KEY = 'prune_hold_until';
 
+/** The hold's length while the combo pass it was set for is still to drain. */
+const PRUNE_HOLD_PASS_KEY = 'prune_hold_pass';
+
 export async function holdOrphanPrune(forMs: number): Promise<void> {
   await setSetting(PRUNE_HOLD_UNTIL_KEY, String(Date.now() + forMs));
+  await setSetting(PRUNE_HOLD_PASS_KEY, String(forMs));
 }
 
+/** A regeneration's pass can be deferred past the hold, so the hold restarts when the pass runs. */
+async function renewPassHold(): Promise<void> {
+  const forMs = Number((await getSetting(PRUNE_HOLD_PASS_KEY)) ?? 0);
+  if (forMs > 0) await holdOrphanPrune(forMs);
+}
+
+/** Held for a time, and for as long as this device's topics are behind the current generation. */
 async function pruneHeld(): Promise<boolean> {
-  return Number((await getSetting(PRUNE_HOLD_UNTIL_KEY)) ?? 0) > Date.now();
+  if (Number((await getSetting(PRUNE_HOLD_UNTIL_KEY)) ?? 0) > Date.now()) return true;
+  // Lazy: the regeneration service imports this module.
+  const { readTopicGenerationVersion, TOPIC_GENERATION_VERSION } =
+    require('./topic-regeneration-service') as typeof import('./topic-regeneration-service');
+  return (await readTopicGenerationVersion()) < TOPIC_GENERATION_VERSION;
 }
 
 export const COMBO_JOB_TYPE = 'topic_combo' as const;
@@ -382,6 +397,7 @@ export async function applyComboTopicsForFact(
           .fetch()
       : [];
   const guarded = new Set(trackedRows.map((r) => r.topicId ?? '').filter(Boolean));
+  await renewPassHold();
   const held = await pruneHeld();
   const toRetire = stale.filter((t) => held || guarded.has(t.id));
   const toDestroy = stale.filter((t) => !held && !guarded.has(t.id));
@@ -572,6 +588,7 @@ export function runEndOfPassRefresh(): Promise<void> {
 export async function finishComboPassIfDrained(): Promise<boolean> {
   if ((await countActiveComboJobs()) > 0) return false;
   await runEndOfPassRefresh();
+  await setSetting(PRUNE_HOLD_PASS_KEY, '0');
   return true;
 }
 

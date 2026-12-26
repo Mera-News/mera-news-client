@@ -14,6 +14,8 @@ import {
   dropPendingComboJobs,
   enqueueComboPass,
   finishComboPassIfDrained,
+  holdOrphanPrune,
+  PRUNE_HOLD_UNTIL_KEY,
   isComboPending,
   markComboPending,
   observeActiveComboJobCount,
@@ -24,6 +26,7 @@ import {
 } from '@/lib/database/services/combo-pass-service';
 import { enqueueJob, recoverCrashedJobs } from '@/lib/database/services/inference-job-service';
 import { setSetting } from '@/lib/database/services/setting-service';
+import { TOPIC_GENERATION_VERSION, TOPIC_GENERATION_VERSION_KEY } from '@/lib/database/services/topic-regeneration-service';
 import { deleteTopicWithDecline, recordDecline } from '@/lib/database/services/topic-decline-service';
 import { createTopics, getByFact } from '@/lib/database/services/topic-service';
 import { trackStory } from '@/lib/database/services/tracked-story-service';
@@ -70,7 +73,9 @@ beforeAll(() => {
   });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // A device whose topics are up to date: behind it, the pass keeps every row.
+  await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
   resetTopicsMemory();
   AppScheduler.dispose(); // forgets the trigger debounce
   feedSync.started = 0;
@@ -526,6 +531,27 @@ describe('applyComboTopicsForFact', () => {
     expect((await getByFact(fact.id)).map((t) => t.text)).toEqual(['Isolated one']);
     expect(await metadataOf(fact.id)).toEqual({ topics: ['Isolated one'], topicGenError: ['x'] });
     expect(await suggestionIds()).toEqual(['s-isolated']);
+  });
+
+  it.each([
+    ['the device is behind the topic generation version (a chat edit during a regeneration)', async () => {
+      await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION - 1));
+    }],
+    ["the regeneration's own pass runs after its 48 h hold ran out", async () => {
+      await holdOrphanPrune(48 * 60 * 60 * 1000);
+      await setSetting(PRUNE_HOLD_UNTIL_KEY, '1');
+    }],
+  ])('keeps every stored article when %s', async (_name, arrange) => {
+    const { fact, jobId } = await world();
+    const [old] = await createTopics([{ factId: fact.id, text: 'Old combo', weight: 0.5, provenance: 'combo' }]);
+    await seedSuggestion('s-old', old);
+    await arrange();
+
+    const res = await applyComboTopicsForFact(fact.id, [], jobId);
+    await finishComboPassIfDrained();
+
+    expect(res).toMatchObject({ retired: 1, destroyed: 0 });
+    expect(await suggestionIds()).toEqual(['s-old']);
   });
 
   it('RETIRES, never destroys, a stale combo row a tracked story points at', async () => {

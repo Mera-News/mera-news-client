@@ -15,6 +15,8 @@
 // Every seeded fact sits in Portugal unless a test says otherwise, so the pairing rule lets them combine.
 import { addFact, deleteFact, getFacts, setFactTopicsAuto } from '@/lib/database/services/fact-service';
 import { enqueueComboPass } from '@/lib/database/services/combo-pass-service';
+import { setSetting } from '@/lib/database/services/setting-service';
+import { TOPIC_GENERATION_VERSION, TOPIC_GENERATION_VERSION_KEY } from '@/lib/database/services/topic-regeneration-service';
 import { createTopics, getByFact, retire } from '@/lib/database/services/topic-service';
 import { applyPersonaAction } from '@/lib/database/services/persona-action-executor';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
@@ -27,6 +29,8 @@ import { cleanup, driveDone, jobRow, leaveRunning, prepare, spendAttempts, tick,
 
 beforeEach(async () => {
   await prepare();
+  // A device whose topics are up to date: behind it, the pass keeps every row.
+  await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
 });
 afterEach(cleanup);
 
