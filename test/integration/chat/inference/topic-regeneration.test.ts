@@ -32,7 +32,9 @@ import { testHost } from '@/test/helpers/platform-host';
 import { installLlama } from '@/test/integration/chat/_helpers';
 import { bareRow, idsInDb } from '@/test/integration/data/services/suggestions/support';
 import { exportDevice, importInto } from '@/test/integration/data/backup/support';
-import { cleanup, driveDone, driveUntil, enqueueJob, jobRows, prepare } from './kit';
+import { handleTopicComboJob } from '@/lib/inference/handlers/topic-combo-handler';
+import { seedSuggestion } from '@/test/integration/data/services/topics/support';
+import { cleanup, driveDone, driveUntil, enqueueJob, jobRows, leaveRunning, prepare } from './kit';
 
 beforeEach(async () => {
   useMeraProtocolStore.getState().setModelState('downloaded');
@@ -523,6 +525,22 @@ describe('a regenerate run', () => {
     await runJobs();
     expect(await state(fact.id)).toEqual(before);
     expect(await version()).toBeNull();
+  });
+
+  it('the combo pass that follows retires the old combo topics, so no stored article goes', async () => {
+    const fact = await oldInstallFact();
+    const old = (await getByFact(fact.id)).find((t) => t.provenance === 'combo')!;
+    await seedSuggestion('s-old-combo', old);
+    await sweep();
+    reply('["Portugal cost of living", "Lisbon rent prices", "Lisbon football", "Portugal energy prices", "Lisbon transport disruption", "Portugal data breaches", "Portugal interest rates"]');
+    await runJobs();
+
+    const [job] = await jobRows('topic_combo');
+    await leaveRunning(job.id);
+    await driveDone(handleTopicComboJob(job.payload as unknown as { factId: string; passId: string }, { jobId: job.id }));
+
+    expect(await state(fact.id)).toContain('Portugal tax changes|combo|retired');
+    expect(await idsInDb()).toEqual(['s-old-combo']);
   });
 
   it('mints the new topics, retires the old fact-made ones, keeps the reader\'s own and declines, then stamps', async () => {

@@ -32,6 +32,8 @@ import type TopicModel from '../models/Topic';
 import type FactModel from '../models/Fact';
 import type SettingModel from '../models/Setting';
 import type TrackedStoryModel from '../models/TrackedStory';
+import type PersonaChangeLogModel from '../models/PersonaChangeLog';
+import { ACTION_NAMES } from '../../news-harness/persona-management/action-names';
 import { ProcessingMode } from '../../generated/graphql-types';
 import { DEFAULT_HARNESS_CONFIG } from '../../news-harness/core/config';
 import { getFacts, isFactTopicsAuto } from './fact-service';
@@ -281,6 +283,23 @@ export function observeActiveComboJobCount() {
 
 // ── The per-fact diff ──────────────────────────────────────────────────────
 
+/** Topic ids some logged action retired. */
+async function loggedRetireTargets(): Promise<Set<string>> {
+  const rows = await database
+    .get<PersonaChangeLogModel>('persona_change_log')
+    .query(Q.where('action_type', ACTION_NAMES.RETIRE_TOPIC))
+    .fetch();
+  return new Set(
+    rows.map((r) => {
+      try {
+        return String((JSON.parse(r.actionJson) as { targetId?: unknown }).targetId);
+      } catch {
+        return '';
+      }
+    }),
+  );
+}
+
 /**
  * Write one fact's combination topics as a DIFF against that fact's
  * `provenance: 'combo'` rows, in one write that also marks `jobId` done.
@@ -291,9 +310,13 @@ export function observeActiveComboJobCount() {
  *   text is never re-minted (it is in the existing-text veto, and was declined).
  * - A stale combo row a `tracked_stories.topic_id` points at is RETIRED, never
  *   destroyed: the FK would dangle and that story would stop matching forever.
+ * - While the prune hold is on every stale row is retired: its id stays alive,
+ *   so no purge takes the articles it found.
+ * - A retired row the model returns again comes back, unless it was declined,
+ *   turned down, or retired by a logged `retire_topic` (the reader's or Mera's).
  * - A stale combo row the user suppressed or down-ranked (weight < 0) is left:
  *   destroying it would erase the user's own filter.
- * - Every other stale combo row is destroyed; new texts are inserted after the
+ * - Outside the hold every other stale combo row is destroyed; new texts are inserted after the
  *   FULL declined list and every normalized text on the device veto them.
  * - `fact.metadata.topics` is pruned and appended in the same batch.
  * - Non-combo rows are never read into the diff, so never touched.
@@ -359,8 +382,9 @@ export async function applyComboTopicsForFact(
           .fetch()
       : [];
   const guarded = new Set(trackedRows.map((r) => r.topicId ?? '').filter(Boolean));
-  const toRetire = stale.filter((t) => guarded.has(t.id));
-  const toDestroy = stale.filter((t) => !guarded.has(t.id));
+  const held = await pruneHeld();
+  const toRetire = stale.filter((t) => held || guarded.has(t.id));
+  const toDestroy = stale.filter((t) => !held && !guarded.has(t.id));
 
   const [declined, existing] = await Promise.all([
     getAllDeclinedNormalizedTexts(),
@@ -370,6 +394,12 @@ export async function applyComboTopicsForFact(
   const toInsert = returned.filter(
     (r) => !keptKeys.has(r.key) && !declined.has(r.key) && !existing.has(r.key),
   );
+
+  const wasRetired = kept.filter(
+    (t) => t.status === 'retired' && !declined.has(t.normalizedText) && !(t.weight < 0),
+  );
+  const retiredOnPurpose = wasRetired.length > 0 ? await loggedRetireTargets() : new Set<string>();
+  const revived = wasRetired.filter((t) => !retiredOnPurpose.has(t.id));
 
   result.kept = kept.length;
   result.inserted = toInsert.length;
@@ -391,7 +421,7 @@ export async function applyComboTopicsForFact(
   const before = Array.isArray(current.topics) ? current.topics : [];
   const nextTopics = before.filter((t) => !dropKeys.has(normalizeTopicText(t)));
   const seen = new Set(nextTopics.map((t) => normalizeTopicText(t)));
-  for (const r of toInsert) {
+  for (const r of [...toInsert, ...revived.map((t) => ({ text: t.text, key: t.normalizedText }))]) {
     if (seen.has(r.key)) continue;
     seen.add(r.key);
     nextTopics.push(r.text);
@@ -440,6 +470,12 @@ export async function applyComboTopicsForFact(
     await database.batch([
       ...creates,
       ...retires,
+      ...revived.map((t) =>
+        t.prepareUpdate((row) => {
+          row.status = 'active';
+          row.updatedAt = now;
+        }),
+      ),
       ...toDestroy.map((t) => t.prepareDestroyPermanently()),
       ...factUpdate,
       ...markDone(result),

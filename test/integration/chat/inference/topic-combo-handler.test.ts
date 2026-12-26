@@ -15,7 +15,8 @@
 // Every seeded fact sits in Portugal unless a test says otherwise, so the pairing rule lets them combine.
 import { addFact, deleteFact, getFacts, setFactTopicsAuto } from '@/lib/database/services/fact-service';
 import { enqueueComboPass } from '@/lib/database/services/combo-pass-service';
-import { createTopics, getByFact } from '@/lib/database/services/topic-service';
+import { createTopics, getByFact, retire } from '@/lib/database/services/topic-service';
+import { applyPersonaAction } from '@/lib/database/services/persona-action-executor';
 import { recordDecline } from '@/lib/database/services/topic-decline-service';
 import { handleTopicComboJob } from '@/lib/inference/handlers/topic-combo-handler';
 import { isDeferrableError } from '@/lib/inference/job-defer';
@@ -136,6 +137,28 @@ describe('one batched call', () => {
     expect(prompt).toContain('Neighbour 5');
     expect(prompt).not.toContain('Neighbour 4;');
     expect(prompt.match(/Neighbour \d+/g)).toHaveLength(25);
+  });
+});
+
+describe('a combination the model returns again', () => {
+  it('keeps the active row, brings a retired one back, and leaves one the reader removed', async () => {
+    const [, parents] = await seed([PORTO, PARENTS]);
+    const rows = await createTopics(
+      ['Porto elder care', 'Porto ferry fares', 'Porto care homes'].map((text) => ({
+        factId: parents.id, text, weight: 0.5, provenance: 'combo' as const,
+      })),
+    );
+    await retire(rows[1].id);
+    await applyPersonaAction({ action_type: 'retire_topic', topicId: rows[2].id }, 'user');
+    answers({ [PARENTS]: rows.map((r) => r.text) });
+    const { jobOf } = await queuePass([parents.id]);
+
+    await runHead(jobOf(parents.id), parents.id);
+
+    expect((await getByFact(parents.id)).map((t) => `${t.id}|${t.status}`).sort()).toEqual(
+      [`${rows[0].id}|active`, `${rows[1].id}|active`, `${rows[2].id}|retired`].sort(),
+    );
+    expect((await getFacts()).find((f) => f.id === parents.id)?.metadata?.topics).toContain('Porto ferry fares');
   });
 });
 

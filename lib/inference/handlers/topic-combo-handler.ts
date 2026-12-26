@@ -31,7 +31,7 @@ import {
   releaseComboJobs,
 } from '../../database/services/combo-pass-service';
 import { getFacts, isFactTopicsAuto } from '../../database/services/fact-service';
-import { getAllNormalizedTexts, normalizeTopicText } from '../../database/services/topic-service';
+import { getAllNormalizedTexts, getByFact, normalizeTopicText } from '../../database/services/topic-service';
 import { getAllDeclinedNormalizedTexts } from '../../database/services/topic-decline-service';
 import { cloudBatchComplete } from '../../llm/cloudComplete';
 import { ProcessingMode } from '../../generated/graphql-types';
@@ -135,7 +135,8 @@ export async function handleTopicComboJob(
 
     // Every topic on the device and every declined text, then each accepted
     // text as it lands, so two facts in one batch cannot mint near twins.
-    const seen = new Set<string>([...(await getAllNormalizedTexts()), ...(await getAllDeclinedNormalizedTexts())]);
+    const declined = await getAllDeclinedNormalizedTexts();
+    const seen = new Set<string>([...(await getAllNormalizedTexts()), ...declined]);
     let headError: string | null = null;
 
     for (const w of work) {
@@ -155,7 +156,12 @@ export async function handleTopicComboJob(
       // Every combination topic names its own fact: the prompt says
       // so, and this drops the ones that still do not.
       const aboutFact = parseTopicsFromOutput(result!.output, statement).filter((t) => namesFact(t, statement));
-      const texts = planTopupTopicRows(seen, capitalizePlaceNames(aboutFact, describeFactPlaces(byId.get(w.factId)!)), normalizeTopicText)
+      // The fact's own combinations are not duplicates: a returned one keeps (or revives) its row.
+      const taken = new Set(seen);
+      for (const t of await getByFact(w.factId)) {
+        if (t.provenance === 'combo' && !t.pendingDeleteAt && !declined.has(t.normalizedText)) taken.delete(t.normalizedText);
+      }
+      const texts = planTopupTopicRows(taken, capitalizePlaceNames(aboutFact, describeFactPlaces(byId.get(w.factId)!)), normalizeTopicText)
         .map((row) => row.text)
         .slice(0, COMBO_PASS_MAX_TOPICS);
       for (const t of texts) seen.add(normalizeTopicText(t));
