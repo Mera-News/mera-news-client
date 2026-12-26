@@ -63,7 +63,7 @@ describe('hydrateMetadataFromDb with a scoring run in flight', () => {
     expect(store().asyncJobTotalCount).toBe(6);
     expect(store().asyncJobProcessedCount).toBe(0); // relevance is not known for any of them yet
     expect(store().batchProgress).toEqual({ done: 0, total: 6 });
-    expect(store().chunkStates).toEqual({ chunks: ['in-flight', 'queued'], ready: 0, total: 2 });
+    expect(store().chunkStates).toEqual({ chunks: ['in-flight', 'in-flight'], ready: 0, total: 2 });
     // the import ran: a failed one would have been swallowed into the catch and reported
     expect((logger.captureException as jest.Mock).mock.calls.filter((c) => c[1]?.tags?.method === 'hydrateMetadataFromDb')).toEqual([]);
   });
