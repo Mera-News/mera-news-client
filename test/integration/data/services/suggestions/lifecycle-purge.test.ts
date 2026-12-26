@@ -24,6 +24,7 @@ import database from '@/lib/database';
 import { recordOpen } from '@/lib/database/services/story-impression-service';
 import { setSetting } from '@/lib/database/services/setting-service';
 import logger from '@/lib/logger';
+import { useFeedOrderStore } from '@/lib/stores/feed-order-store';
 import { useForYouStore } from '@/lib/stores/for-you-store';
 import {
   DAY,
@@ -502,5 +503,43 @@ describe('the purge through its callers', () => {
     await deleteFact(B.fact.id);
 
     expect(await idsInDb()).toEqual(['both']);
+  });
+});
+
+// A purge only notes what it destroyed: the Feed drops those cards when it is off screen.
+describe('the cards of purged rows', () => {
+  const card = (id: string, memberIds = [id]) =>
+    ({ id, memberIds, suggestion: { _id: id, articleId: id } }) as never;
+
+  it('stay until dropped, then only cards with every article destroyed go, from the order and the store', async () => {
+    const A = await interest('fact A', ['x']);
+    const B = await interest('fact B', ['y']);
+    await seed(['a1', 'a2', 'a3'].map((id) => article(id)), {
+      topics: { a1: [matched(A.topics[0])], a2: [matched(B.topics[0])], a3: [matched(A.topics[0])] },
+    });
+    useForYouStore.setState({ suggestions: [] });
+    useFeedOrderStore.getState().reset();
+    await useForYouStore.getState().hydrateSuggestionsFromDb();
+    useFeedOrderStore.setState({
+      hydrated: true,
+      order: ['a1', 'a2', 'a3'],
+      itemsById: { a1: card('a1'), a2: card('a2'), a3: card('a3', ['a3', 'a2']) },
+      cardStates: { a2: { state: 'viewed', at: T0 } },
+    });
+
+    await deleteFact(A.fact.id);
+
+    const store = () => useForYouStore.getState().suggestions.map((r) => r.articleId).sort();
+    expect(useFeedOrderStore.getState().order).toEqual(['a1', 'a2', 'a3']);
+    expect(store()).toEqual(['a1', 'a2', 'a3']);
+
+    useFeedOrderStore.getState().dropPurged();
+
+    // a3's card also holds an article another fact keeps.
+    expect(useFeedOrderStore.getState().order).toEqual(['a2', 'a3']);
+    expect(store()).toEqual(['a2']);
+    expect(useFeedOrderStore.getState().cardStates.a2?.state).toBe('viewed');
+    expect(useFeedOrderStore.getState().purgedPending.size).toBe(0);
+    expect([...useFeedOrderStore.getState().purgedGone].sort()).toEqual(['a1', 'a3']);
   });
 });
