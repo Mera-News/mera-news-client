@@ -247,6 +247,14 @@ export async function purgeSuggestionsForDeadTopics(
         ...doomedJoins.map((j) => j.prepareDestroyPermanently()),
       ]);
     });
+    // Nothing stored is left (the last fact took it all), so the screens must not go on holding it.
+    // A partial purge leaves them alone: the next sync reloads them, and no card changes under a finger.
+    if ((await articleSuggestionsCol.query().fetchCount()) === 0) {
+      // Lazy: the store imports this module.
+      const { useForYouStore } =
+        require('../../stores/for-you-store') as typeof import('../../stores/for-you-store');
+      useForYouStore.setState({ suggestions: [], relevantArticleCount: 0, unscoredCount: 0 });
+    }
     return doomed.length;
   } catch (error) {
     logger.captureException(error, {

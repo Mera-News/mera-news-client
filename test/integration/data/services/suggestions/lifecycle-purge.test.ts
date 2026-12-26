@@ -24,6 +24,7 @@ import database from '@/lib/database';
 import { recordOpen } from '@/lib/database/services/story-impression-service';
 import { setSetting } from '@/lib/database/services/setting-service';
 import logger from '@/lib/logger';
+import { useForYouStore } from '@/lib/stores/for-you-store';
 import {
   DAY,
   HOUR,
@@ -361,6 +362,17 @@ describe('purgeSuggestionsForDeadTopics', () => {
 
     expect(await purgeSuggestionsForDeadTopics(new Set(['t-live']))).toBe(1);
     expect(await idsInDb()).toEqual([]);
+  });
+
+  it('empties the open store only when the purge leaves nothing stored', async () => {
+    await seed([article('a'), article('b')], { topics: { a: [one('t-a')], b: [one('t-b')] } });
+    await useForYouStore.getState().hydrateSuggestionsFromDb();
+
+    await purgeSuggestionsForDeadTopics(new Set(['t-b']));
+    expect(useForYouStore.getState().suggestions).toHaveLength(2);
+
+    await purgeSuggestionsForDeadTopics(new Set());
+    expect(useForYouStore.getState().suggestions).toEqual([]);
   });
 
   it('KEEPS a row while even one matched topic still exists', async () => {
