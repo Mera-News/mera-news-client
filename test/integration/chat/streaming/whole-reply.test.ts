@@ -1,15 +1,17 @@
 // Article chat on RedPill. Every piece of a streamed RedPill reply costs a secp256k1 step, slow in JS,
 // so without the host's own secp256k1 the reply is asked for whole: one envelope, one step. Decided
 // for each profile tried, never once per chat.
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { setNativeSecp256k1 } from '@/lib/e2ee/e2ee-crypto';
 import { CallerAbortError, cloudChatStream, type SseEvent } from '@/lib/llm/cloudComplete';
+import { CHAT_REASONING_HEADROOM_TOKENS } from '@/lib/llm/constants';
 import { applyRoutingTable, isProfileMarked } from '@/lib/llm/router';
 import type { ProfileId } from '@/lib/llm/profiles';
 import { gatewayCalls, http, HttpResponse, mockGateway, server, setAppState } from '@/test/helpers';
 import { useStrictClock } from '@/test/integration/chat/_helpers';
 import { serveRedPill } from '@/test/integration/chat/transport/transport-kit';
 import { redpillAttestationBody, sealForClientV2 } from '@/test/mock-backend/gateway/crypto';
-import { advanceUntil, CHAT_URL, drive, installChatHooks, MESSAGES, textOf } from './support';
+import { advanceUntil, captureChatBodies, CHAT_URL, drive, installChatHooks, MESSAGES, textOf } from './support';
 
 installChatHooks();
 
@@ -129,6 +131,19 @@ describe('which attempts come whole', () => {
     expect(textOf(events)).toBe('from near');
   });
 
+  it.each([
+    ['is off for a whole RedPill reply', GEMMA, false, false, 1024],
+    ['stays on once RedPill streams', GEMMA, true, true, 1024 + CHAT_REASONING_HEADROOM_TOKENS],
+    ['stays on for NEAR', 'near/qwen3.8-27b' as const, false, true, 1024 + CHAT_REASONING_HEADROOM_TOKENS],
+  ])('thinking %s', async (_name, profile, native, thinks, maxTokens) => {
+    order(profile);
+    serveRedPill(() => 'ok');
+    if (native) setNativeSecp256k1((s, p) => secp256k1.getSharedSecret(s, p, false));
+    const bodies = captureChatBodies();
+    await drive(chat({ enableThinking: true }).done);
+    expect(bodies.map((b) => JSON.parse(b))).toMatchObject([{ chat_template_kwargs: { enable_thinking: thinks }, max_tokens: maxTokens }]);
+  });
+
   it('a caller that asks for a plain stream keeps it on RedPill', async () => {
     order(GEMMA);
     serveRedPill(() => 'ok');
@@ -167,20 +182,15 @@ describe('waiting for a whole reply', () => {
     expect(isProfileMarked(GEMMA)).toBe(false);
   });
 
-  it('with thinking on it has as long as the gateway itself waits', async () => {
+  it.each([false, true])('past its time the next profile answers, as a stream (thinking asked for: %s)', async (enableThinking) => {
     heldRedPill(after(110_000));
-    const { events, done } = chat({ enableThinking: true });
-    await drive(done);
-    expect(textOf(events)).toBe('a long answer');
-  });
-
-  it('past its time the next profile answers, as a stream', async () => {
-    heldRedPill(after(70_000));
     const seen = watchStream();
-    const { events, done } = chat();
+    const start = Date.now();
+    const { events, done } = chat({ enableThinking });
     await drive(done);
     expect(textOf(events)).toBe('from near');
     expect(seen).toEqual(['redpill whole', 'near streams']);
+    expect(Date.now() - start).toBeLessThan(65_000);
     expect(isProfileMarked(GEMMA)).toBe(true);
   });
 

@@ -1,4 +1,4 @@
-// Which chats ask for a whole reply on RedPill: article chat does, the tutorial help chat streams.
+// The chats outside the agent loop ask for a whole reply on RedPill while the phone has no native secp256k1.
 import { TutorialHelpAgent } from '@/lib/llm/agents/TutorialHelpAgent';
 import { applyRoutingTable } from '@/lib/llm/router';
 import { FIXTURE_ACCOUNT } from '@/test/helpers';
@@ -15,13 +15,13 @@ beforeEach(async () => {
 afterEach(settle);
 
 it.each([
-  ['article chat', () => articleAgent(), false],
-  ['tutorial help', () => new TutorialHelpAgent(FIXTURE_ACCOUNT.userId, 'tutorials/a/b'), true],
-])('%s on RedPill without a native secp256k1: stream %s', async (_name, agent, streams) => {
+  ['article chat', () => articleAgent()],
+  ['tutorial help', () => new TutorialHelpAgent(FIXTURE_ACCOUNT.userId, 'tutorials/a/b')],
+])('%s on RedPill without a native secp256k1 answers whole', async (_name, agent) => {
   const calls = serveRedPill(() => 'Because you follow the housing market in your city.');
   const { engine } = await attachCloud(agent());
   engine.send('Why was this shown to me?');
   await turnDone();
-  expect(calls.map((c) => c.body.stream)).toEqual([streams]);
+  expect(calls.map((c) => c.body.stream)).toEqual([false]);
   expect(assistantTexts().at(-1)?.[1]).toBe('Because you follow the housing market in your city.');
 });

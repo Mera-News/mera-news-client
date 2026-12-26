@@ -129,7 +129,8 @@ export interface CloudChatStreamRequest {
    *  travel inside the content now, so a streamed tool step decrypts every
    *  token of its arguments, which native tool calls never cost.
    *  'when-cheap' streams, except on a profile where opening each piece is slow
-   *  on this host: that attempt then asks for the whole reply (gateway only). */
+   *  on this host: that attempt then asks for the whole reply, with thinking
+   *  off (gateway only). */
   stream?: boolean | 'when-cheap';
   tools?: ToolDefinition[];
   system?: string;

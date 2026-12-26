@@ -472,7 +472,7 @@ export function createCloudEngine(initialAgent: IAgent): ChatEngine {
           messages: [{ role: 'system', content: systemPrompt }, ...windowed],
           tools,
           toolChoice: 'auto',
-          stream: agentRef.current.id.startsWith('article-feedback-') ? 'when-cheap' : true,
+          stream: 'when-cheap',
           route: 'chat-single',
           maxTokens: CHAT_MAX_OUTPUT_TOKENS,
           enableThinking: agentRef.current.chatThinking === true || useChatModeStore.getState().thinking,

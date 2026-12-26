@@ -41,7 +41,6 @@ import {
   newChatTurn,
   RateLimitedError,
   takeStreamHandle,
-  UPSTREAM_ALIGNED_TIMEOUT_MS,
   type ChatTurn,
   type CloudCallOptions,
 } from './gateway-fetch';
@@ -573,8 +572,8 @@ async function* playChatLeg(
   const textTools = (request.tools ?? []) as TextToolDefinition[];
   const resumeOf = ({ turn, streamed }: ChatCtx) => ({ turn, left, streamed });
 
-  // A harness that cannot think is never asked to: Qwen3.6 truncated tool turns with it on.
-  const thinksOn = (profile: Profile) => (request.enableThinking ?? false) && profile.params.thinking;
+  /** This profile answers a 'when-cheap' request whole. */
+  const comesWhole = (profile: Profile) => request.stream === 'when-cheap' && !streamsOn(profile, request.stream);
 
   const buildChatRequest = async (profile: Profile) => {
     // A LOCAL copy: the counter is shared by every attempt of this send.
@@ -609,7 +608,9 @@ async function* playChatLeg(
     const baseHeaders = await getAuthHeaders();
     logger.debug('[chat-timing] jwt fetch (chat)', { ms: Date.now() - jwtStartMs });
 
-    const thinking = thinksOn(profile);
+    // A harness that cannot think is never asked to: Qwen3.6 truncated tool turns with it on.
+    // Nor is a reply that comes whole: nothing shows until it is finished, so the trace is only a longer wait.
+    const thinking = (request.enableThinking ?? false) && profile.params.thinking && !comesWhole(profile);
     const streamed = streamsOn(profile, request.stream);
     const body: Record<string, unknown> = {
       messages,
@@ -673,10 +674,7 @@ async function* playChatLeg(
     streamBody: true,
     lane: 'interactive',
     signal: request.signal,
-    // With thinking on, the trace is in the wait too: as long as the gateway itself waits.
-    ...(request.stream === 'when-cheap' && !streamsOn(profile, request.stream)
-      ? { requestTimeoutMs: thinksOn(profile) ? UPSTREAM_ALIGNED_TIMEOUT_MS : WHOLE_REPLY_DEADLINE_MS }
-      : {}),
+    ...(comesWhole(profile) ? { requestTimeoutMs: WHOLE_REPLY_DEADLINE_MS } : {}),
   });
 
   // The head's failure is what surfaces when every profile failed: a later one must not mask it.
