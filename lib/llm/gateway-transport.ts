@@ -16,6 +16,7 @@ import {
   type SigningAlgo,
 } from '../e2ee/e2ee-service';
 import { getCachedAttestation, invalidateCachedAttestation } from '../e2ee/e2ee-cache';
+import { hasNativeSecp256k1 } from '../e2ee/e2ee-crypto';
 import logger from '../logger';
 import { CHAT_REASONING_HEADROOM_TOKENS } from './constants';
 import { stripLeakedReasoning } from '../algorithms/reasoning-leak';
@@ -40,6 +41,7 @@ import {
   newChatTurn,
   RateLimitedError,
   takeStreamHandle,
+  UPSTREAM_ALIGNED_TIMEOUT_MS,
   type ChatTurn,
   type CloudCallOptions,
 } from './gateway-fetch';
@@ -407,7 +409,22 @@ function mapBatchResults(
 interface ChatAttempt {
   turn: ChatTurn;
   ctx: E2EEContext;
+  streamed: boolean;
 }
+
+/**
+ * Does this attempt ask for its reply piece by piece? Each piece costs one key agreement. On RedPill
+ * that is secp256k1, tens of milliseconds in JS, so a 'when-cheap' reply comes whole there unless the
+ * host lends its own.
+ */
+function streamsOn(profile: Profile, stream: CloudChatStreamRequest['stream']): boolean {
+  if (stream === 'when-cheap') return profile.provider !== 'redpill' || hasNativeSecp256k1();
+  return stream ?? true;
+}
+
+/** How long a whole reply that would have streamed may take. Its headers come only once it is
+ *  finished, so the lane's first-token deadline does not fit; the quick fact check has the same 60s. */
+const WHOLE_REPLY_DEADLINE_MS = 60_000;
 
 /** Was this failure the app leaving? An HTTP answer, a stop and a privacy
  *  refusal are verdicts that stand whether or not the reader stayed. */
@@ -488,7 +505,7 @@ async function* cloudChatStream(
     if (unread) {
       try {
         request.onPhase?.('thinking');
-        const resume = { turn: unread.turn, left, streamed: request.stream !== false };
+        const resume = { turn: unread.turn, left, streamed: unread.streamed };
         const textTools = (request.tools ?? []) as TextToolDefinition[];
         yield* noting(consumeChatResponse(null, unread.ctx, textTools, signal, resume), seen);
         return;
@@ -505,7 +522,7 @@ async function* cloudChatStream(
 }
 
 /** A built chat request's context: the key that opens the reply and the attempt's turn. */
-type ChatCtx = E2EEContext & { turn: ChatTurn };
+type ChatCtx = E2EEContext & { turn: ChatTurn; streamed: boolean };
 
 /**
  * One full send of a leg, profile by profile down its lane (lib/llm/router). A model-class
@@ -554,7 +571,10 @@ async function* playChatLeg(
   // this they would report `securing` again and walk the reader back to
   // "encrypting" at the moment they have been waiting longest.
   const textTools = (request.tools ?? []) as TextToolDefinition[];
-  const resumeOf = (turn: ChatTurn) => ({ turn, left, streamed: request.stream !== false });
+  const resumeOf = ({ turn, streamed }: ChatCtx) => ({ turn, left, streamed });
+
+  // A harness that cannot think is never asked to: Qwen3.6 truncated tool turns with it on.
+  const thinksOn = (profile: Profile) => (request.enableThinking ?? false) && profile.params.thinking;
 
   const buildChatRequest = async (profile: Profile) => {
     // A LOCAL copy: the counter is shared by every attempt of this send.
@@ -589,14 +609,14 @@ async function* playChatLeg(
     const baseHeaders = await getAuthHeaders();
     logger.debug('[chat-timing] jwt fetch (chat)', { ms: Date.now() - jwtStartMs });
 
-    // A harness that cannot think is never asked to: Qwen3.6 truncated tool turns with it on.
-    const thinking = (request.enableThinking ?? false) && profile.params.thinking;
+    const thinking = thinksOn(profile);
+    const streamed = streamsOn(profile, request.stream);
     const body: Record<string, unknown> = {
       messages,
       // Each streamed delta is its own E2EE envelope, so streaming and E2EE
       // coexist — see cloudChatStream's doc comment. A step nobody watches is
       // buffered: one envelope (see `stream` on the request).
-      stream: request.stream ?? true,
+      stream: streamed,
       model: profile.model,
       chat_template_kwargs: { enable_thinking: thinking },
     };
@@ -616,14 +636,14 @@ async function* playChatLeg(
     assertNoCleartextToolFields(body);
 
     const turn = newChatTurn();
-    attempts.push({ turn, ctx: attemptCtx });
+    attempts.push({ turn, ctx: attemptCtx, streamed });
     return {
       init: {
         method: 'POST',
         headers: { ...baseHeaders, ...attemptCtx.headers },
         body: JSON.stringify(body),
       } satisfies RequestInit,
-      ctx: { ...attemptCtx, turn } as ChatCtx,
+      ctx: { ...attemptCtx, turn, streamed } as ChatCtx,
       turn,
     };
   };
@@ -637,18 +657,27 @@ async function* playChatLeg(
   // the headers route below would hold the line on `securing` for the model's
   // entire think time. It says `thinking` once the request is built instead,
   // which can lead the send by up to one grant wait.
-  let sendAnnounced = false;
+  // `thinking` once per leg: a resend after it ranks below `retrying` and could not render anyway.
+  let thought = false;
   const buildAndAnnounce = async (profile: Profile) => {
     const built = await buildChatRequest(profile);
-    if (request.stream === false && !sendAnnounced) {
-      sendAnnounced = true;
+    if (!built.ctx.streamed && !thought) {
+      thought = true;
       phase('thinking');
     }
     return built;
   };
   // `lane: 'interactive'` is hardcoded, not a caller option: cloudChatStream
   // is the only user-facing streaming path in the app.
-  const sendOptions: CloudCallOptions = { streamBody: true, lane: 'interactive', signal: request.signal };
+  const sendOptions = (profile: Profile): CloudCallOptions => ({
+    streamBody: true,
+    lane: 'interactive',
+    signal: request.signal,
+    // With thinking on, the trace is in the wait too: as long as the gateway itself waits.
+    ...(request.stream === 'when-cheap' && !streamsOn(profile, request.stream)
+      ? { requestTimeoutMs: thinksOn(profile) ? UPSTREAM_ALIGNED_TIMEOUT_MS : WHOLE_REPLY_DEADLINE_MS }
+      : {}),
+  });
 
   // The head's failure is what surfaces when every profile failed: a later one must not mask it.
   let first: { leg?: Leg<ChatCtx>; error?: unknown } | null = null;
@@ -656,15 +685,13 @@ async function* playChatLeg(
   // One fresh send on the SAME profile, once per leg, for a stream that died before any text in a
   // way that says nothing about the model (a dropped connection, a corrupt chunk).
   let resentSame = false;
-  // `thinking` once per leg: a resend after it ranks below `retrying` and could not render anyway.
-  let thought = false;
   for (let i = 0; i < chain.length; i++) {
     const profile = chain[i];
     // Dev-only timing: per-request POST→response wall time.
     const postStartMs = Date.now();
     let leg: Leg<ChatCtx>;
     try {
-      const sent = await sendToProfile(CHAT_API, lane, profile, buildAndAnnounce, sendOptions);
+      const sent = await sendToProfile(CHAT_API, lane, profile, buildAndAnnounce, sendOptions(profile));
       leg = sent.leg;
       if (sent.failure && !left()) {
         chatHttpBreadcrumb('cloudChatStream HTTP error (next profile)', leg, '');
@@ -703,12 +730,12 @@ async function* playChatLeg(
     // reasoning at all. Gating on that event froze the line on "encrypted" for
     // the whole window, which is the failure this line exists to remove.
     // A buffered request already said it when it was sent.
-    if (request.stream !== false && !thought) phase('thinking');
+    if (!thought) phase('thinking');
     thought = true;
 
     let textYielded = false;
     try {
-      for await (const event of consumeChatResponse(leg.response, leg.ctx, textTools, request.signal, resumeOf(leg.ctx.turn))) {
+      for await (const event of consumeChatResponse(leg.response, leg.ctx, textTools, request.signal, resumeOf(leg.ctx))) {
         if (event.type === 'text-delta') textYielded = true;
         yield event;
       }
@@ -797,9 +824,9 @@ async function* playChatLeg(
         model: l.profile.model,
         algo: l.ctx.algo,
       });
-      const { leg: fresh } = await sendToProfile(CHAT_API, lane, l.profile, buildChatRequest, sendOptions);
+      const { leg: fresh } = await sendToProfile(CHAT_API, lane, l.profile, buildChatRequest, sendOptions(l.profile));
       if (fresh.response.ok) {
-        yield* consumeChatResponse(fresh.response, fresh.ctx, textTools, request.signal, resumeOf(fresh.ctx.turn));
+        yield* consumeChatResponse(fresh.response, fresh.ctx, textTools, request.signal, resumeOf(fresh.ctx));
         return;
       }
       takeStreamHandle(fresh.response)?.release();

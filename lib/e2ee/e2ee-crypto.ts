@@ -358,6 +358,9 @@ export function setNativeSecp256k1(fn: Secp256k1 | null): void {
   nativeSecp256k1 = fn;
 }
 
+/** True while a host lends its own. Without it every secp256k1 step costs tens of milliseconds. */
+export const hasNativeSecp256k1 = (): boolean => nativeSecp256k1 !== null;
+
 /** Null whenever the host's function cannot answer: JS then does, or gives the verdict on a bad key. */
 function nativePoint(secret: Uint8Array, publicKey: Uint8Array): Uint8Array | null {
   try {

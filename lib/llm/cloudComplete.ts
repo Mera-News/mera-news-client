@@ -127,8 +127,10 @@ export interface CloudChatStreamRequest {
   /** Defaults to TRUE. FALSE for a step nobody watches arrive: the answer is
    *  then ONE envelope, one decrypt, instead of one ECDH per token. Tool calls
    *  travel inside the content now, so a streamed tool step decrypts every
-   *  token of its arguments, which native tool calls never cost. */
-  stream?: boolean;
+   *  token of its arguments, which native tool calls never cost.
+   *  'when-cheap' streams, except on a profile where opening each piece is slow
+   *  on this host: that attempt then asks for the whole reply (gateway only). */
+  stream?: boolean | 'when-cheap';
   tools?: ToolDefinition[];
   system?: string;
   /** Which lane's profiles serve this call. Default 'chat-tools'. */
