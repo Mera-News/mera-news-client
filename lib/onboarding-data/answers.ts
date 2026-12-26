@@ -25,13 +25,14 @@ import { useAppLanguageStore } from '@/lib/stores/app-language-store';
 import { deleteTrackedStoryById, trackStoryWithProposal } from '@/lib/tracking/track-actions';
 
 import { kickOnboardingFeedSync } from './background';
+import { NEWS_ROLE, isOwnCountryRow } from '@/lib/algorithms/place-order';
 import { countryFactStatement, isCountryRow } from './progress';
 import { writeSlot } from './slots';
 
 /**
- * The reader's country, alpha-2: the location row only, no fact. A change removes the earlier row
- * first: `addUserLocation` only merges. The home fact is `saveCountryFact`'s, written once Mera AI
- * access begins.
+ * The country the reader wants news from, alpha-2: the location row only, never a home. A change
+ * removes the earlier row first: `addUserLocation` only merges. An older build's home row for the same
+ * country is left as it is.
  */
 export async function saveOnboardingCountry(alpha2: string): Promise<void> {
     const code = alpha2.trim().toUpperCase();
@@ -42,7 +43,7 @@ export async function saveOnboardingCountry(alpha2: string): Promise<void> {
             // A corrected answer is not a removed place: facts may still bring that country back.
             await setPlaceRemoved(row.countryCode, null, false);
         }
-        await addUserLocation({ countryCode: code });
+        await addUserLocation({ countryCode: code, role: NEWS_ROLE });
     }
     // A place alone drives a sync: the country's headlines start downloading and being read now.
     kickOnboardingFeedSync();
@@ -80,11 +81,12 @@ export function factChoiceFor(
 }
 
 /**
- * The home fact for the country on file: added when no home is on file, replaced when it was the earlier
- * country's. With no `alpha2` it reads the stored country row, and does nothing without one.
+ * The home fact for a country: added when no home is on file, replaced when it was the earlier country's.
+ * With no `alpha2` it reads an older build's home row, and does nothing without one: a news country is
+ * not a home.
  */
 export async function saveCountryFact(alpha2?: string, previousCode: string | null = null): Promise<void> {
-    const code = (alpha2 ?? (await getAllLocations()).find(isCountryRow)?.countryCode ?? '').trim().toUpperCase();
+    const code = (alpha2 ?? (await getAllLocations()).find(isOwnCountryRow)?.countryCode ?? '').trim().toUpperCase();
     if (!code) return;
     const statement = countryFactStatement(code);
     if (!statement) return;

@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { searchSourceCountries } from '@/lib/algorithms/country-search';
 import { commitFactCard, factCardPlan, readReplaceTarget } from '@/lib/chat-session/cards/fact-card-plan';
 import { getFacts } from '@/lib/database/services/fact-service';
+import { ownCountry } from '@/lib/news-harness/persona-management/fact-places';
 import { runGeoDerivationSweep } from '@/lib/database/services/geo-derivation-service';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
 import { getAll as getAllLocations, getRemovedPlaceKeys } from '@/lib/database/services/location-service';
@@ -54,13 +55,23 @@ describe('country', () => {
     expect(await statements()).toEqual([]);
   });
 
-  it('saveCountryFact writes the home fact for the stored country, and a new country replaces it', async () => {
+  it('a news country is a row of its own role and never a home', async () => {
+    await saveOnboardingCountry('NL');
+    await saveCountryFact();
+
+    expect(await statements()).toEqual([]);
+    expect((await getAllLocations()).map((l) => [l.countryCode, l.role])).toEqual([['NL', 'news']]);
+    expect(ownCountry([], await getAllLocations())).toBeNull();
+    expect((await counts()).country).toBe('NL');
+  });
+
+  it('a home row an older build wrote still writes the home fact, and a new country replaces it', async () => {
+    await seedOlderPlace({ countryCode: 'NL', city: null, role: 'place' });
     await saveOnboardingCountry('NL');
     await saveCountryFact();
     expect(await statements()).toEqual(['Lives in the Netherlands']);
 
-    await saveOnboardingCountry('BE');
-    await saveCountryFact(undefined, 'NL');
+    await saveCountryFact('BE', 'NL');
     expect(await statements()).toEqual(['Lives in Belgium']);
   });
 
@@ -88,14 +99,17 @@ describe('country', () => {
     expect((await getAllLocations()).map((l) => [l.id, l.city, l.provenance])).toEqual([[derived.id, null, 'user']]);
   });
 
-  it('counts the residence fact\'s country after the country row was released for its older city row', async () => {
-    await saveOnboardingCountry('NL');
+  it('releases an older home row for its city row, never a news country', async () => {
     const { factId } = await saveOnboardingFact('Lives in Amsterdam', { attribute: CANONICAL_LOCATION_KEY, skillId: 'topics/residence' });
     await seedOlderPlace({ countryCode: 'NL', city: 'Amsterdam', role: 'home', sourceFactId: factId });
+    await seedOlderPlace({ countryCode: 'NL', city: null, role: 'place' });
 
     expect(await releaseCountryRow()).toBe(1);
-
     expect((await counts()).country).toBe('NL');
+
+    await saveOnboardingCountry('BE');
+    await seedOlderPlace({ countryCode: 'BE', city: 'Gent', role: 'home', sourceFactId: factId });
+    expect(await releaseCountryRow()).toBe(0);
   });
 
   it('saveCountryFact does nothing with no country on file', async () => {
@@ -192,7 +206,7 @@ describe('follow label language', () => {
 describe('fact card', () => {
   it('reads a home as a replace of the country fact, and taking it back restores the country fact', async () => {
     await saveOnboardingCountry('NL');
-    await saveCountryFact();
+    await saveCountryFact('NL');
     const facts = (await getFacts()).map((f) => ({ id: f.id, statement: f.statement, attribute: f.questionnaireAttribute ?? null }));
     const countryFact = facts[0];
 

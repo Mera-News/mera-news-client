@@ -6,6 +6,7 @@ import database from '@/lib/database';
 import type InferenceJob from '@/lib/database/models/InferenceJob';
 import { addFact, getFacts, getTopicsStatus, isFactTopicsAuto, patchMetadata, readHomeLine, replaceFact, setFactTopicsAuto } from '@/lib/database/services/fact-service';
 import { saveOnboardingCountry } from '@/lib/onboarding-data/answers';
+import { seedOlderPlace } from '@/test/helpers/older-place';
 import { notifyMeraAiAccessChange } from '@/lib/subscription/ai-access-gate';
 import { isComboPending, runEndOfPassRefresh } from '@/lib/database/services/combo-pass-service';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
@@ -408,11 +409,13 @@ describe('the Home line', () => {
     expect(await readHomeLine(other.id)).toBe('Berlin, Germany');
   });
 
-  it('adds the onboarding country to a residence fact with no places yet', async () => {
+  it('adds an older build\'s home country to a residence fact with no places yet, never a news country', async () => {
     await saveOnboardingCountry('NL');
-    await addFact('Lives in Nieuw-West, Amsterdam');
+    await addFact('Lives in Jordaan, Amsterdam');
+    expect(await readHomeLine((await addFact('Plays go')).id)).toBe('Jordaan, Amsterdam');
+    await seedOlderPlace({ countryCode: 'NL', city: null, role: 'place' });
     const other = await addFact('Plays chess');
-    expect(await readHomeLine(other.id)).toBe('Nieuw-West, Amsterdam, Netherlands');
+    expect(await readHomeLine(other.id)).toBe('Jordaan, Amsterdam, Netherlands');
   });
 });
 

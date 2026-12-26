@@ -21,6 +21,8 @@ export interface UpsertLocationInput {
   pinnedForWeather?: boolean;
   provenance?: LocationProvenance;
   sourceFactId?: string | null;
+  /** Stored on a reader's add or a new row; the neutral place role without it. */
+  role?: LocationRole;
 }
 
 /**
@@ -48,7 +50,7 @@ export async function upsertLocation(input: UpsertLocationInput): Promise<Locati
         if (byUser) {
           // The reader gave this country: the row becomes their own country row.
           l.provenance = 'user';
-          l.role = PLACE_ROLE;
+          l.role = input.role ?? PLACE_ROLE;
           l.city = null;
           l.region = null;
         }
@@ -60,7 +62,7 @@ export async function upsertLocation(input: UpsertLocationInput): Promise<Locati
       l.city = null;
       l.region = null;
       l.countryCode = input.countryCode;
-      l.role = PLACE_ROLE;
+      l.role = input.role ?? PLACE_ROLE;
       l.weight = PLACE_WEIGHT; // a required column nothing reads
       l.validUntil = input.validUntil ?? null;
       l.pinnedForWeather = input.pinnedForWeather ?? false;

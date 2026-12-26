@@ -17,7 +17,8 @@ export type LocationRole =
   | 'family'
   | 'partner_family'
   | 'interest'
-  | 'place';
+  | 'place'
+  | 'news';
 export type LocationProvenance = 'llm' | 'user' | 'feedback' | 'migration';
 
 export default class Location extends Model {

@@ -19,7 +19,7 @@ import { observeActive as observeActivePrefs } from '@/lib/database/services/pub
 import { groupPrefRowsByPublication } from '@/lib/database/services/publisher-source-names';
 import { deleteSetting, getSetting, setSetting } from '@/lib/database/services/setting-service';
 import { homeStatement } from '@/lib/home-statement';
-import { isOwnCountryRow } from '@/lib/algorithms/place-order';
+import { isNewsRow, isOwnCountryRow } from '@/lib/algorithms/place-order';
 import { ownCountry, type OwnCountryFact } from '@/lib/news-harness/persona-management/fact-places';
 import { CANONICAL_LOCATION_KEY } from '@/lib/mera-harness/core/combined-fact';
 import { observeActive as observeActiveStories } from '@/lib/database/services/tracked-story-service';
@@ -50,9 +50,9 @@ export async function clearOnboardingStep(): Promise<void> {
     await deleteSetting(ONBOARDING_STEP_SETTING_KEY);
 }
 
-/** The country step's own row: no city, typed by the reader, never an older family or travel row. */
+/** The country step's row: the news country asked for, or an older build's home country. */
 export function isCountryRow(l: Pick<LocationModel, 'city' | 'provenance' | 'role'>): boolean {
-    return isOwnCountryRow(l);
+    return isNewsRow(l) || isOwnCountryRow(l);
 }
 
 type LocationLike = Pick<LocationModel, 'city' | 'provenance' | 'role' | 'countryCode' | 'sourceFactId'>;
@@ -83,12 +83,13 @@ export function countsOf(
     locations: readonly LocationLike[],
     prefs: readonly PublicationPreferenceModel[],
 ): OnboardingCounts {
-    // The reader's own country: the newest residence fact's, else the country step's row.
-    const country = ownCountry(facts, locations);
+    // The reader's own country: the newest residence fact's, else their own row.
+    const home = ownCountry(facts, locations);
     return {
-        country,
+        // The country asked for news wins: it is what setup and the follow ideas are about.
+        country: locations.find(isNewsRow)?.countryCode ?? home,
         follows: stories.length,
-        facts: facts.filter((f) => !isCountryStepFact(f, country)).length,
+        facts: facts.filter((f) => !isCountryStepFact(f, home)).length,
         sources: preferredSourceGroups(prefs).length,
     };
 }

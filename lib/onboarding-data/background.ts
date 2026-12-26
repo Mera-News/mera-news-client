@@ -14,7 +14,7 @@ import { AppScheduler } from '@/lib/scheduler/AppScheduler';
 import { useNetworkStore } from '@/lib/stores/network-store';
 import { useUserStore } from '@/lib/stores/user-store';
 
-import { isCountryRow } from './progress';
+import { isOwnCountryRow } from '@/lib/algorithms/place-order';
 
 let ownerId: string | null = null;
 let loading: Promise<void> | null = null;
@@ -93,7 +93,7 @@ export async function releaseCountryRow(): Promise<number> {
             .filter((l) => !!l.city && l.sourceFactId != null && placeFactIds.has(l.sourceFactId))
             .map((l) => l.countryCode.toUpperCase()),
     );
-    const stale = locations.filter((l) => isCountryRow(l) && placed.has(l.countryCode.toUpperCase()));
+    const stale = locations.filter((l) => isOwnCountryRow(l) && placed.has(l.countryCode.toUpperCase()));
     for (const row of stale) await deleteUserLocation(row);
     return stale.length;
 }
