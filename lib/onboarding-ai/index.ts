@@ -115,6 +115,7 @@ export async function suggestFollowHints(input: HotInput, opts: OnboardingCallOp
 /** Headlines Mera reads and what each row must show for itself. */
 interface Asked {
   typed: string;
+  language: string;
   /** The typed text is a published headline, and the first of `sent`. */
   headline: boolean;
   country: string;
@@ -123,14 +124,15 @@ interface Asked {
 }
 
 // The typed text is not taken: a model row equal to it replaces the reader's own row.
-function followRows(value: unknown, { typed, headline, country, picked, sent }: Asked): FollowSuggestion[] {
+function followRows(value: unknown, { typed, language, headline, country, picked, sent }: Asked): FollowSuggestion[] {
   const taken = new Set(picked.map(norm));
   const said = (value as { meant?: unknown } | null)?.meant;
   const meant = (Array.isArray(said) ? said : []).map(undated).filter(Boolean);
   const rows: FollowSuggestion[] = [];
   for (const r of records(value, 'options')) {
-    const label = text(r.label);
     const search = undated(r.search);
+    // The headline is checked against the search, so an English reader sees that, not a label of its own.
+    const label = language === 'en' ? search.charAt(0).toUpperCase() + search.slice(1) : text(r.label);
     // A story no headline shows is from the model's memory: a follow of it would find nothing.
     const h = sent[Number(r.headline) - 1];
     if (!h || !headlineShows(search, h.en, country, headline ? '' : typed)) continue;
@@ -173,7 +175,7 @@ export async function completeFollow(
     const found = device ? narrowPool(typed, pool ?? [], MAX_FOLLOW_HEADLINES.device) : (pool ?? []);
     const sent = input.headline ? [{ title: typed, en: typed }, ...found] : found;
     if (sent.length === 0) return [own];
-    const asked: Asked = { typed, headline: !!input.headline, country: input.country.name, picked: input.picked, sent };
+    const asked: Asked = { typed, language: opts.language, headline: !!input.headline, country: input.country.name, picked: input.picked, sent };
     const ask = () =>
       runTask(
         { task: 'follow-complete', country: input.country.name, typed, headlines: sent.map((h) => h.en), picked: input.picked },

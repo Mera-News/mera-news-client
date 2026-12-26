@@ -16,7 +16,9 @@ const fold = (s: string): string =>
 const LETTER = /[\p{L}\p{M}\p{N}]/u;
 /** Scripts written without spaces: a word there starts anywhere. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
-const wordsOf = (s: string): string[] => fold(s).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+/** "U.S." is the word "US". */
+const joined = (s: string): string => s.replace(/(?<!\p{L})(?:\p{L}\.)+\p{L}(?!\p{L})\.?/gu, (m) => m.replace(/\./g, ''));
+const wordsOf = (s: string): string[] => fold(joined(s)).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
 
 /** Words that say nothing about which story is meant. */
 const PLAIN_WORDS = new Set('the and for with from into over after about more new news how why who what this that says crisis row plan plans'.split(' '));
@@ -113,11 +115,11 @@ export function namesFromPool(typed: string, pool: readonly PoolHeadline[]): { l
 /** Words of a search that could only be there because of the story; short ones count in capitals or with a digit (EU, GPT-6). */
 function telling(search: string, country: string): string[] {
   const home = new Set(wordsOf(country));
-  const all = search.split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2 || /^[\p{Lu}\p{N}]{2}$/u.test(w)).map(fold).filter((w) => !PLAIN_WORDS.has(w));
+  const all = joined(search).split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2 || /^[\p{Lu}\p{N}]{2}$/u.test(w)).map(fold).filter((w) => !PLAIN_WORDS.has(w));
   const own = all.filter((w) => !home.has(w));
   return own.length > 0 ? own : all;
 }
-const stem = (w: string): string => w.replace(w.length > 4 ? /(ies|es|s|ing|ed|e)$/u : w.length === 4 ? /s$/u : /$^/u, '');
+const stem = (w: string): string => w.replace(w.length > 4 ? /(ies|es|s|ing|ed|e)$/u : w.length === 4 ? /[se]$/u : /$^/u, '');
 
 const shown = (words: string[], headline: string): boolean[] => {
   const there = new Set(wordsOf(headline).map(stem));
@@ -126,14 +128,17 @@ const shown = (words: string[], headline: string): boolean[] => {
 
 /**
  * Whether a headline carries the story, so the story is no memory of the model's: it holds the whole name, or
- * two telling words of it and one of them beyond what was typed. One shared word is another story.
+ * two telling words of it and one of them beyond what was typed. One shared word is another story, and so is
+ * the rest of a name the reader began ("taylor" on a headline with Taylor Swift).
  */
 export function headlineShows(search: string, headline: string, country: string, typed = ''): boolean {
   const words = [...new Set(telling(search, country))];
   const there = shown(words, headline);
   const held = words.filter((_, i) => there[i]);
   if (held.length === words.length) return words.length > 0;
-  const said = wordsOf(typed);
+  const begun = typedWords(typed);
+  const names = wordsOf(headline).map((w) => nameIn(headline, w)?.words.flatMap(wordsOf) ?? []);
+  const said = [...wordsOf(typed), ...names.filter((name) => name.some((w) => begun.some((t) => w.startsWith(t)))).flat()];
   return held.length > 1 && held.some((w) => !said.some((t) => w.startsWith(t) || stem(w) === stem(t)));
 }
 

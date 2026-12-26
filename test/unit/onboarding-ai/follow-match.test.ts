@@ -45,6 +45,11 @@ describe('headlineShows', () => {
     ['Pokémon cards', 'Pokemon card theft in Osaka', true],
     ['Feyenoord', 'Feyenoord names a coach', true],
     ['Netherlands', 'Netherlands beat Spain', true],
+    ['US tariffs', 'U.S. tariffs on steel double', true],
+    ['U.S. tariffs', 'US tariffs on steel double', true],
+    ['UK visa rule', 'New U.K. visa rules start', true],
+    ['wage rate', 'Wages and rates climb', true],
+    ['vote rules', 'Rule change before the vote', true],
     // One shared word is not the story.
     ['Glastonbury Tickets', 'Supermoon over Glastonbury Tor', false],
     ['Glastonbury Festival', 'Film festival opens in Venice', false],
@@ -58,6 +63,11 @@ describe('headlineShows', () => {
     ['junior doctors', 'junior doctors pay', 'Junior doctors sing carols', false],
     ['junior doctors', 'junior doctors carols', 'Junior doctors sing carols', true],
     ['glastonbury fest', 'Glastonbury Festival', 'Film festival opens in Venice', false],
+    // The rest of the name typed is no more than what was typed, on either side of it.
+    ['taylor', 'Taylor Swift Tickets', 'Taylor Swift gets engaged', false],
+    ['swift', 'Taylor Swift Tickets', 'Fans greet Taylor Swift outside a hotel', false],
+    ['taylor', 'Taylor Swift', 'Taylor Swift gets engaged', true],
+    ['taylor', 'Taylor Swift engagement', 'Taylor Swift gets an engagement ring', true],
     ['glastonbury t', 'Glastonbury Tor', 'Supermoon over Glastonbury Tor', true],
   ])('typed "%s", %s by "%s": %s', (typed, search, headline, shown) => expect(headlineShows(search, headline, 'Netherlands', typed)).toBe(shown));
 });
