@@ -92,3 +92,10 @@ describe('onboarding prompts', () => {
     expect(none.prompt).not.toContain('Already picked');
   });
 });
+
+it('a country only asked for news is never put as where the reader lives', () => {
+  const typed = 'work as a nurse';
+  const { prompt } = buildOnboardingPrompt({ task: 'clean-fact', country: 'Germany', newsOnly: true, typed }, 'cloud', 'English');
+  expect(prompt).toContain('News asked for from (not said to live there): Germany');
+  expect(prompt).not.toMatch(/^Country:/m);
+});

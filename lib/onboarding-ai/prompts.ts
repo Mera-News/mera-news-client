@@ -44,7 +44,7 @@ export type OnboardingPromptInput =
   | { task: 'follow-complete'; country: string; typed: string; picked: readonly string[]; today: string }
   | { task: 'fact-hints'; country: string; place?: string | null }
   | { task: 'places'; country: string; typed: string }
-  | { task: 'clean-fact'; country: string; typed: string; place?: string | null };
+  | { task: 'clean-fact'; country: string; newsOnly?: boolean; typed: string; place?: string | null };
 
 const str = (description: string): JsonSchema => ({ type: 'string', description });
 const list = (items: JsonSchema, maxItems: number, description: string): JsonSchema => ({ type: 'array', items, maxItems, description });
@@ -130,7 +130,8 @@ function message(input: OnboardingPromptInput, languageName: string): string {
   // The world's stories are the same for every country, so no country or headline goes in: near one, the
   // model named only what the headlines held.
   if (input.task === 'follow-world') return `Today: ${input.today}`;
-  const lines = [line('Country', input.country, 80)];
+  const news = input.task === 'clean-fact' && input.newsOnly;
+  const lines = [line(news ? 'News asked for from (not said to live there)' : 'Country', input.country, 80)];
   // Numbered through both lists, so a story's number says which headline and which list it came from.
   const numbered = (list: readonly string[], from: number) => list.map((h, i) => `${from + i + 1}. ${asUntrusted(h, 160)}`);
   switch (input.task) {

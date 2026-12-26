@@ -15,6 +15,8 @@ export { suggestFollowIdeas, warmWorldStories, type FollowIdea, type FollowIdeas
 export interface OnboardingCountry {
   code: string;
   name: string;
+  /** Picked for its news; the reader has not said they live there. */
+  newsOnly?: boolean;
 }
 
 export interface FollowSuggestion {
@@ -207,7 +209,7 @@ export async function cleanFact(
 ): Promise<FactVersion[] | null> {
   const typed = input.typed.trim();
   if (!typed) return null;
-  const value = await runTask({ task: 'clean-fact', country: input.country.name, typed, place: input.place }, opts);
+  const value = await runTask({ task: 'clean-fact', country: input.country.name, newsOnly: input.country.newsOnly, typed, place: input.place }, opts);
   if (value === null) return null;
   const seen = new Set<string>();
   const parts = new Map<number, FactVersion[]>();
