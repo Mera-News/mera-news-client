@@ -4,7 +4,7 @@ import { comparableStatement } from '../mera-harness/core/prose';
 import type { Place } from '../mera-harness';
 import { isOnDeviceMode } from '../llm/on-device-gate';
 import { lookupPlace } from '../place-service';
-import { allLatin, cleanModelText, isNonLatin, namesKept, records, text } from './clean';
+import { allLatin, cleanModelText, isNonLatin, namesKept, records, text, undated } from './clean';
 import { aboutTyped, headlineShows, narrowPool, sameFollow, type PoolHeadline } from './follow-match';
 import { followPool } from './follow-pool';
 import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_HEADLINES, MAX_FOLLOW_OPTIONS, MAX_HINTS, MAX_PLACES, MAX_TODAY_TOPICS, type FactKind } from './prompts';
@@ -112,9 +112,6 @@ export async function suggestFollowHints(input: HotInput, opts: OnboardingCallOp
   return stories && stories.map((s) => s.label);
 }
 
-/** A dated search stops matching when the year turns; the prompt's rule alone did not hold it. */
-const undated = (v: unknown) => text(text(v).replace(/\b(19|20)\d{2}\b/g, ''));
-
 /** Headlines Mera reads and what each row must show for itself. */
 interface Asked {
   typed: string;
@@ -136,7 +133,7 @@ function followRows(value: unknown, { typed, headline, country, picked, sent }: 
     const search = undated(r.search);
     // A story no headline shows is from the model's memory: a follow of it would find nothing.
     const h = sent[Number(r.headline) - 1];
-    if (!h || !headlineShows(search, h.en, country)) continue;
+    if (!h || !headlineShows(search, h.en, country, headline ? '' : typed)) continue;
     if (!headline && !aboutTyped(typed, meant, h, search)) continue;
     if (!label || !search || taken.has(norm(label)) || taken.has(norm(search))) continue;
     if (rows.some((o) => sameFollow(o.search, search, headline ? [] : [typed, ...meant]))) continue;
@@ -168,7 +165,7 @@ export async function completeFollow(
   const timer = setTimeout(stop, FOLLOW_WAIT_MS);
   try {
     const gone = new Promise<null>((resolve) => late.signal.addEventListener('abort', () => resolve(null), { once: true }));
-    const pool = await Promise.race([followPool(input.country.code, opts.language), gone]);
+    const pool = await Promise.race([followPool(input.country.code, opts.language, !input.headline), gone]);
     if (late.signal.aborted || (!pool && !input.headline)) return null;
     const device = await isOnDeviceMode();
     const own: FollowSuggestion = { label: typed, search: typed, own: true };

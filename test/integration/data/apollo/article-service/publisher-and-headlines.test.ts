@@ -11,6 +11,7 @@ import {
     server,
     useFakeClock,
 } from '@/test/helpers';
+import { platform } from '@/lib/platform';
 import { articleFixtures } from '@/test/mock-backend/fixtures/articles';
 import {
     breakerFailures,
@@ -472,5 +473,25 @@ describe('getWorldHeadlines: publisher counts', () => {
         expect(await opNames(sent)).toEqual(['GetWorldHeadlinesCounted', 'GetWorldHeadlinesForLanguage', 'GetWorldHeadlinesForLanguage']);
         expect(first.headlines.length).toBeGreaterThan(0);
         expectNoServiceCapture(logs.capture);
+    });
+});
+
+// The titles a typed suggestion comes from, fetched as a page opens: the reader asked for nothing.
+describe('getHeadlineTitles on a server from before it', () => {
+    beforeEach(__resetWorldTopicsSupport);
+
+    it.each([
+        ['a page of whole articles', [], ['GetWorldHeadlinesForLanguage']],
+        ['the country page, step by step', ['GetWorldHeadlinesForLanguage', 'GetWorldHeadlines', 'GetTopHeadlinesForCountryWindowed'], ['GetTopHeadlinesForCountry']],
+    ])('gives %s, and every step of it stays in the background', async (_, refused, last) => {
+        const query = jest.spyOn(platform('apollo-client').apolloClient, 'query');
+        const sent = recordOps();
+        server.use(...['GetHeadlineTitles', ...refused].map(validationFailed));
+        const titles = await ArticleService.getHeadlineTitles('NLD', { first: 200, windowHours: 48, language: 'en' });
+        expect(titles.length).toBeGreaterThan(0);
+        expect(await opNames(sent)).toEqual(['GetHeadlineTitles', ...refused, ...last]);
+        // Without both flags the host shows the reader a network message.
+        expect(query.mock.calls.map(([q]) => q.context)).toEqual(query.mock.calls.map(() => expect.objectContaining({ bestEffort: true, noSyncStatus: true })));
+        query.mockRestore();
     });
 });

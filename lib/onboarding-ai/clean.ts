@@ -54,3 +54,5 @@ export const records = (value: unknown, key: string): Record<string, unknown>[] 
   return Array.isArray(list) ? list.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object') : [];
 };
 export const text = (v: unknown): string => (typeof v === 'string' ? cleanModelText(v) : '');
+/** A dated search stops matching when the year turns; the prompt's rule alone did not hold it. */
+export const undated = (v: unknown): string => text(text(v).replace(/\b(19|20)\d{2}\b/g, ''));

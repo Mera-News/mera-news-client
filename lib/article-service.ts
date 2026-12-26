@@ -981,6 +981,9 @@ function newsLanguage(code: string | null | undefined): string | undefined {
     return base && /^[a-z]{2,3}$/.test(base) ? base : undefined;
 }
 
+/** The query context of a read the reader never asked for, so its failure shows nothing. */
+const background = (options?: { bestEffort?: true }) => (options?.bestEffort ? { noSyncStatus: true, bestEffort: true } : {});
+
 /** True once the server rejected `clusterMembershipsForArticles`: no refresh this session. */
 let clusterMembershipsUnsupported = false;
 
@@ -1569,7 +1572,7 @@ export class ArticleService {
      */
     static async getTopHeadlinesForCountry(
         countryCode: string | null | undefined,
-        options: { first?: number; after?: string; windowHours?: number }
+        options: { first?: number; after?: string; windowHours?: number; bestEffort?: true }
     ): Promise<TopHeadlinesForCountryResponse> {
         try {
             const variables = {
@@ -1583,7 +1586,7 @@ export class ArticleService {
                         query: GET_TOP_HEADLINES_FOR_COUNTRY_WINDOWED,
                         variables: { ...variables, windowHours: options.windowHours },
                         fetchPolicy: 'no-cache',
-                        context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'BAD_WINDOW'] },
+                        context: { ...background(options), expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'BAD_WINDOW'] },
                     });
                     if (data?.topHeadlinesForCountry) return data.topHeadlinesForCountry;
                 } catch (error) {
@@ -1604,6 +1607,7 @@ export class ArticleService {
                 query: GET_TOP_HEADLINES_FOR_COUNTRY,
                 variables,
                 fetchPolicy: 'no-cache',
+                context: background(options),
             });
 
             return data?.topHeadlinesForCountry || {
@@ -1658,7 +1662,7 @@ export class ArticleService {
             const codes = graphQLErrorCodes(error);
             // A server or pod from before this document: a page of whole articles, so a shorter one.
             if (codes.includes('GRAPHQL_VALIDATION_FAILED') || codes.includes('NOT_ALLOWED')) {
-                return (await this.getWorldHeadlines(countryCode, { ...options, first: 50 })).headlines.map((h) => h.article);
+                return (await this.getWorldHeadlines(countryCode, { ...options, first: 50, bestEffort: true })).headlines.map((h) => h.article);
             }
             this.reportQueryError('getHeadlineTitles', error);
             throw error;
@@ -1684,6 +1688,8 @@ export class ArticleService {
             counted?: boolean;
             /** The reader's countries, alpha-3: a story prefers a well-scored copy from one of them. */
             countries?: readonly string[] | null;
+            /** Fetched ahead of the reader: a failure is shown and reported nowhere. */
+            bestEffort?: true;
         }
     ): Promise<WorldHeadlinesPage> {
         const language = newsLanguage(options.language);
@@ -1701,7 +1707,7 @@ export class ArticleService {
                     query: GET_WORLD_HEADLINES_COUNTED,
                     variables: { ...variables, language: language ?? undefined },
                     fetchPolicy: 'no-cache',
-                    context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'] },
+                    context: { ...background(options), expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'] },
                 });
                 if (data?.worldHeadlines) return { ...data.worldHeadlines, facets: [], topicsSupported: true };
             } catch (error) {
@@ -1720,7 +1726,7 @@ export class ArticleService {
                     query: GET_WORLD_HEADLINES_FOR_READER,
                     variables: { ...variables, language, countries },
                     fetchPolicy: 'no-cache',
-                    context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
+                    context: { ...background(options), expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
                 });
                 if (data?.worldHeadlines) return { ...data.worldHeadlines, topicsSupported: true };
             } catch (error) {
@@ -1738,7 +1744,7 @@ export class ArticleService {
                     query: GET_WORLD_HEADLINES_FOR_LANGUAGE,
                     variables: { ...variables, language },
                     fetchPolicy: 'no-cache',
-                    context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
+                    context: { ...background(options), expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
                 });
                 if (data?.worldHeadlines) return { ...data.worldHeadlines, topicsSupported: true };
             } catch (error) {
@@ -1756,7 +1762,7 @@ export class ArticleService {
                     query: GET_WORLD_HEADLINES,
                     variables,
                     fetchPolicy: 'no-cache',
-                    context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
+                    context: { ...background(options), expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
                 });
                 if (data?.worldHeadlines) return { ...data.worldHeadlines, topicsSupported: true };
             } catch (error) {

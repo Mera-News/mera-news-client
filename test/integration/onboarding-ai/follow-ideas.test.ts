@@ -24,7 +24,14 @@ const TODAY = {
 /** Articles the news search finds for each name; a name not listed is over. */
 const LIVE: Record<string, number> = { 'Russia Ukraine war': 20, 'Israel Gaza war': 20, 'Sudan civil war': 20, 'Epstein files': 11, 'US China trade war': 20, 'Trump hush money trial': 1 };
 
-const HEADLINES = Array.from({ length: 6 }, (_, i) => `Headline ${i + 1}`);
+const HEADLINES = [
+  'ASML hit by new export rules',
+  'Bruna bookshops win funding for another year',
+  'Ban on Meta glasses takes effect',
+  'Feyenoord begins search for a new coach',
+  'Rents rise again',
+  'Rail strike ends',
+];
 const searched: { text: string; strictMatch?: boolean }[][] = [];
 
 /** `today` and `world` are the two replies; `found` null leaves the news search failing. */
@@ -50,8 +57,8 @@ function serve({ today = TODAY as unknown, world = WORLD as unknown, found = LIV
     mockGql('GetArticleIdsForPersona', slow),
   );
 }
-const suggest = (language = 'en', country = 'Netherlands') =>
-  run(suggestFollowIdeas({ country: { name: country }, headlines: HEADLINES }, { language }));
+const suggest = (language = 'en', country = 'Netherlands', headlines = HEADLINES) =>
+  run(suggestFollowIdeas({ country: { name: country }, headlines }, { language }));
 const ask = async (language = 'en', country = 'Netherlands') => (await suggest(language, country))?.rows.map((r) => r.label) ?? null;
 
 beforeEach(async () => {
@@ -96,7 +103,8 @@ it.each([
   ['a search the news index cannot read', pick(5, 'реформа пенсий')],
 ])('never offers %s', async (_what, row) => {
   serve({ today: { national: [], small: [row, ...TODAY.small] } });
-  const rows = await ask();
+  // Its headline holds every word of it, so the headline check is not what drops it.
+  const rows = (await suggest('en', 'Netherlands', HEADLINES.with(4, row.search)))?.rows.map((r) => r.label);
   expect(rows).toContain('Meta glasses ban');
   expect(rows).not.toContain(row.search);
 });
@@ -107,8 +115,8 @@ it('keeps a product story the model says is over in days', async () => {
 });
 
 it('keeps a story named after a public person, and reads its kind in any case', async () => {
-  serve({ today: { national: [], small: [pick(3, 'Sam Altman oversight plan', { kind: 'Politics', person: 'public' })] } });
-  expect((await ask())?.[1]).toBe('Sam Altman oversight plan');
+  serve({ today: { national: [], small: [pick(1, 'Sam Altman oversight plan', { kind: 'Politics', person: 'public' })] } });
+  expect((await suggest('en', 'Netherlands', ['Plan for oversight of Sam Altman']))?.rows[1].label).toBe('Sam Altman oversight plan');
 });
 
 it('gives an English reader the English name, also when the model adds one in another language', async () => {
@@ -118,7 +126,8 @@ it('gives an English reader the English name, also when the model adds one in an
 
 it("keeps two stories that share only the reader's own country", async () => {
   serve({ today: { national: [pick(1, 'India online harms draft'), pick(2, 'India railway plan')], small: [] } });
-  expect(await ask('en', 'India')).toEqual(expect.arrayContaining(['India online harms draft', 'India railway plan']));
+  const answer = await suggest('en', 'India', ['India drafts online harms law', 'Railway plan for India unveiled']);
+  expect(answer?.rows.map((r) => r.label)).toEqual(expect.arrayContaining(['India online harms draft', 'India railway plan']));
 });
 
 it("shows the reader's language, searches in English without a year, and leaves out a name not in their script", async () => {
@@ -126,22 +135,30 @@ it("shows the reader's language, searches in English without a year, and leaves 
     world: { wars: [name('Russia Ukraine war', 'रूस यूक्रेन युद्ध'), name('Israel Gaza war', 'Israel Gaza war')], affairs: [], disputes: [] },
     today: { national: [pick(1, 'minimum wage rise 2027', { text: 'न्यूनतम वेतन 2027' })], small: [] },
   });
-  expect((await suggest('hi', 'India'))?.rows).toEqual([
+  expect((await suggest('hi', 'India', ['Minimum wage to rise']))?.rows).toEqual([
     { label: 'रूस यूक्रेन युद्ध', search: 'Russia Ukraine war' },
     { label: 'न्यूनतम वेतन 2027', search: 'minimum wage rise' },
   ]);
 });
 
-const UNCHECKED = ['Russia Ukraine war', 'Meta glasses ban', 'Israel Gaza war', 'Feyenoord coach search', 'ASML export rules', 'Bruna bookshops funding'];
+it('drops a story its headline does not hold, however well known', async () => {
+  serve({ today: { national: [pick(5, 'Glastonbury Tickets'), pick(6, 'rail pay talks')], small: TODAY.small } });
+  const rows = await ask();
+  expect(rows).toContain('Meta glasses ban');
+  expect(rows).not.toContain('Glastonbury Tickets');
+  // One shared word is not the story.
+  expect(rows).not.toContain('rail pay talks');
+});
+
 it.each([
   ['fails', { found: null }],
   ['finds nothing at all', { found: {} }],
   ['is too slow', { searchMs: WORLD_WAIT_MS * 5 }],
-])("when the news search %s, shows today's rows with the two best known wars and no unchecked affair", async (_what, over) => {
+])("when the news search %s, shows today's rows alone: no war from memory", async (_what, over) => {
   serve(over);
   const { live } = warmWorldStories('en');
   const answer = await suggest();
-  expect(answer?.rows.map((r) => r.label)).toEqual(UNCHECKED);
+  expect(answer?.rows.map((r) => r.label)).toEqual(['ASML export rules', 'Meta glasses ban', 'Bruna bookshops funding', 'Feyenoord coach search']);
   // Not worth keeping: the next ask may have the checked stories.
   expect(answer?.complete).toBe(false);
   // A search still open would answer the next test's identical one.
@@ -181,7 +198,7 @@ it("shows today's rows when the world's stories were not named, and nothing when
   expect(await ask()).toEqual(['ASML export rules', 'Meta glasses ban', 'Bruna bookshops funding', 'Feyenoord coach search']);
   serve({ world: 'no', today: 'no' });
   expect(await ask()).toBeNull();
-  // Two unchecked wars alone are no list.
+  // Named, but never found in the news.
   serve({ found: null, today: 'no' });
   expect(await ask()).toBeNull();
 });

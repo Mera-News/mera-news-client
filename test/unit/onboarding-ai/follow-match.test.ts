@@ -19,7 +19,14 @@ describe('namesFromPool', () => {
     ['nothing inside a word', 'tonbury', pool('Supermoon over Glastonbury Tor'), []],
     ['nothing for a word every headline has', 'the', pool('Off to the Maldives'), []],
     ['nothing below three letters', 'gl', pool('Supermoon over Glastonbury Tor'), []],
-  ])('gives %s', (_, typed, headlines, names) => expect(namesFromPool(typed, headlines)).toEqual(names));
+  ])('gives %s', (_, typed, headlines, names) => expect(namesFromPool(typed, headlines).map((n) => n.label)).toEqual(names));
+
+  it.each([
+    ['its English name', 'trum', pool(['Rechter steunt Trump opnieuw', 'Judge backs Trump again']), [{ label: 'Trump', search: 'Trump' }]],
+    ['the name as written, never a whole headline, when English spells it differently', 'oekra', pool(['Bestand in Oekraïne houdt stand', 'Truce in Ukraine holds']), [{ label: 'Oekraïne', search: 'Oekraïne' }]],
+    ['the English spelling once a headline has it', 'pokem', pool(['Pokémon-kaarten gestolen', 'Cards stolen'], ['Pokémon-kaarten duurder', 'Pokemon cards dearer']), [{ label: 'Pokémon-kaarten', search: 'Pokemon' }]],
+    ['no year', 'eurovis', pool('Vienna hosts Eurovision 2027 final'), [{ label: 'Eurovision 2027', search: 'Eurovision' }]],
+  ])('searches for %s', (_, typed, headlines, names) => expect(namesFromPool(typed, headlines)).toEqual(names));
 });
 
 it('narrows the pool to the headlines holding a typed word, most words first, in either language', () => {
@@ -32,15 +39,27 @@ it('narrows the pool to the headlines holding a typed word, most words first, in
 describe('headlineShows', () => {
   it.each([
     ['Glastonbury Tor', 'Supermoon over Glastonbury Tor', true],
-    ['rent caps Netherlands', 'Rents rise again', true],
-    ['EU budget', 'Leaders split over EU spending', true],
-    ['GPT-6 release', 'OpenAI delays GPT-6', true],
-    ['Pokémon cards', 'Pokemon theft in Osaka', true],
+    ['rent caps Netherlands', 'Judges cap rents again', true],
+    ['EU budget', 'Leaders split over EU budget', true],
+    ['GPT-6 release', 'OpenAI delays GPT-6 release', true],
+    ['Pokémon cards', 'Pokemon card theft in Osaka', true],
+    ['Feyenoord', 'Feyenoord names a coach', true],
+    ['Netherlands', 'Netherlands beat Spain', true],
+    // One shared word is not the story.
+    ['Glastonbury Tickets', 'Supermoon over Glastonbury Tor', false],
+    ['Glastonbury Festival', 'Film festival opens in Venice', false],
     ['Glastonbury Tickets', 'Rents rise again', false],
     ['Netherlands rail strike', 'Netherlands beat Spain', false],
     ['war in Sudan', 'Prices in Spain', false],
-    ['Netherlands', 'Netherlands beat Spain', true],
   ])('%s by "%s": %s', (search, headline, shown) => expect(headlineShows(search, headline, 'Netherlands')).toBe(shown));
+
+  it.each([
+    // The typed words alone show nothing about the rest of the name.
+    ['junior doctors', 'junior doctors pay', 'Junior doctors sing carols', false],
+    ['junior doctors', 'junior doctors carols', 'Junior doctors sing carols', true],
+    ['glastonbury fest', 'Glastonbury Festival', 'Film festival opens in Venice', false],
+    ['glastonbury t', 'Glastonbury Tor', 'Supermoon over Glastonbury Tor', true],
+  ])('typed "%s", %s by "%s": %s', (typed, search, headline, shown) => expect(headlineShows(search, headline, 'Netherlands', typed)).toBe(shown));
 });
 
 it.each([

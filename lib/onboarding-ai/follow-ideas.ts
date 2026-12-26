@@ -3,7 +3,8 @@
 // news keeps only those still in the news; the other picks from today's headlines, which are Mera's own.
 import { ArticleService } from '../article-service';
 import { followSearchText } from '../tracking/follow-search-text';
-import { allLatin, isNonLatin, records, text } from './clean';
+import { allLatin, isNonLatin, records, text, undated } from './clean';
+import { headlineShows } from './follow-match';
 import { MAX_HINT_HEADLINES, MAX_TODAY_HEADLINES, STORY_KINDS } from './prompts';
 import { runTask, type OnboardingCallOptions } from './run';
 
@@ -41,8 +42,7 @@ const VIOLENT = /\b(murders?|manslaughter|killings?|rapes?|stabbings?|robbery|ro
 
 /** One readable, followable name, or null: never a bare word or "<place> news", never outside the reader's script. */
 function idea(r: Record<string, unknown>, language: string): FollowIdea | null {
-  // A dated search stops matching when the year turns.
-  const search = text(text(r.search).replace(/\b(19|20)\d{2}\b/g, ''));
+  const search = undated(r.search);
   const label = (language !== 'en' && text(r.text)) || search;
   if (!allLatin(search) || search.split(' ').length < 2 || followSearchText(search) !== search) return null;
   if (isNonLatin(language) && allLatin(label)) return null;
@@ -53,7 +53,7 @@ const ideas = (list: Record<string, unknown>[], language: string): FollowIdea[] 
 
 // ── The world's stories ───────────────────────────────────────────────────────
 
-type World = { named: Promise<WorldStories | null>; live: Promise<WorldStories | null> };
+type World = { live: Promise<WorldStories | null> };
 /** Per day and language for the process: every country shares it. A failure is asked again. */
 const worlds = new Map<string, World>();
 
@@ -84,18 +84,12 @@ export function warmWorldStories(language: string): World {
           disputes: ideas(records(value, 'disputes'), language),
         });
   const live = named.then((all) => all && stillNews(all, language)).catch(() => null);
-  const world = { named, live };
+  const world = { live };
   worlds.set(key, world);
   void live.then((ok) => {
     if (!ok) worlds.delete(key);
   });
   return world;
-}
-
-/** Without the check, only the two best known wars: an unchecked affair names a person. */
-async function uncheckedStories(world: World): Promise<WorldStories> {
-  const named = await Promise.race([world.named, Promise.resolve(null)]);
-  return { wars: named?.wars.slice(0, 2) ?? [], affairs: [], disputes: [] };
 }
 
 // ── The mix ───────────────────────────────────────────────────────────────────
@@ -139,14 +133,15 @@ function mix(world: WorldStories, today: TodayStories, country: string): FollowI
   return out.slice(0, MAX_ROWS);
 }
 
-/** Stories from a headline sent, with news still to come. */
-function todayStories(value: unknown, headlines: number, language: string): TodayStories {
+/** Stories a headline sent carries, with news still to come. */
+function todayStories(value: unknown, headlines: readonly string[], country: string, language: string): TodayStories {
   const seen = new Set<number>();
   const word = (v: unknown) => text(v).toLowerCase();
   const open = (key: string) =>
     ideas(records(value, key).filter((r) => {
       const n = Number(r.headline);
-      if (!Number.isInteger(n) || n < 1 || n > headlines || seen.has(n)) return false;
+      if (!Number.isInteger(n) || n < 1 || n > headlines.length || seen.has(n)) return false;
+      if (!headlineShows(undated(r.search), headlines[n - 1], country)) return false;
       seen.add(n);
       const kind = word(r.kind);
       if (!OPEN_KINDS.has(kind) || word(r.person) === 'private' || VIOLENT.test(text(r.search))) return false;
@@ -163,10 +158,10 @@ export async function suggestFollowIdeas(
 ): Promise<FollowIdeas | null> {
   const world = warmWorldStories(opts.language);
   const today = new Date().toISOString().slice(0, 10);
-  const sent = Math.min(input.headlines.length, MAX_TODAY_HEADLINES) + Math.min(input.world?.length ?? 0, MAX_HINT_HEADLINES);
+  const sent = [...input.headlines.slice(0, MAX_TODAY_HEADLINES), ...(input.world ?? []).slice(0, MAX_HINT_HEADLINES)];
   const ask = async (): Promise<TodayStories | null> => {
     const value = await runTask({ task: 'follow-today', country: input.country.name, headlines: input.headlines, world: input.world, today }, opts);
-    const found = value === null ? null : todayStories(value, sent, opts.language);
+    const found = value === null ? null : todayStories(value, sent, input.country.name, opts.language);
     return found && found.national.length + found.small.length > 0 ? found : null;
   };
   // Nothing stands in for a missing answer, so a failed or an empty one is asked once more.
@@ -175,12 +170,10 @@ export async function suggestFollowIdeas(
     setTimeout(resolve, WORLD_WAIT_MS);
   });
   const checked = await Promise.race([world.live, wait]);
-  if (!stories) {
-    const none = { national: [], small: [] };
-    return checked ? { rows: mix(checked, none, input.country.name), complete: false } : null;
-  }
-  const big = checked ?? (await uncheckedStories(world));
-  return { rows: mix(big, stories, input.country.name), complete: !!checked };
+  if (!stories && !checked) return null;
+  // A half that is late, failed or empty adds nothing: what was only named has no news behind it.
+  const rows = mix(checked ?? { wars: [], affairs: [], disputes: [] }, stories ?? { national: [], small: [] }, input.country.name);
+  return { rows, complete: !!checked && !!stories };
 }
 
 /** Tests: forget the named stories. */

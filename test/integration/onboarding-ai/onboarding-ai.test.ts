@@ -9,12 +9,15 @@ import {
   suggestHotStories,
   suggestPlaces,
 } from '@/lib/onboarding-ai';
-import { resetFollowPool } from '@/lib/onboarding-ai/follow-pool';
+import { addBrowsePlace } from '@/lib/explore/browse-places';
+import logger from '@/lib/logger';
+import { resetWorldStories, suggestFollowIdeas } from '@/lib/onboarding-ai/follow-ideas';
+import { followPool, resetFollowPool } from '@/lib/onboarding-ai/follow-pool';
 import { ProcessingMode } from '@/lib/generated/graphql-types';
 import { useChatReadiness } from '@/lib/llm/prewarm';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
 import { useNetworkStore } from '@/lib/stores/network-store';
-import { authState, gatewayCalls, mockGateway, mockGql, mockGqlError, server } from '@/test/helpers';
+import { authState, gatewayCalls, mockGateway, mockGql, mockGqlError, sentryCalls, server } from '@/test/helpers';
 import { installLlama, llamaCalls } from '@/test/integration/chat/_helpers';
 import { fakeClock, resetTransport, run } from '@/test/integration/chat/transport/transport-kit';
 
@@ -59,7 +62,7 @@ beforeEach(async () => {
   useChatReadiness.setState({ status: 'idle' });
   asked.length = 0;
   resetFollowPool();
-  server.use(news(['Rents rise again', 'Mortgage rates fall', 'Rail strike halts trains']));
+  server.use(news(['Judges cap rents again', 'Mortgage rates fall', 'Rail strike halts trains']));
 });
 
 describe('cleanModelText', () => {
@@ -172,12 +175,14 @@ describe('cloud mode', () => {
 
   it('offers only stories a headline on the phone holds: no number, a number of nothing, or a headline without a word of it drops the row', async () => {
     server.use(
-      news(['Supermoon over Glastonbury Tor', 'Rents rise again'], ['Band splits up']),
+      news(['Supermoon over Glastonbury Tor', 'Rents rise again'], ['Band splits up', 'Film festival opens in Venice']),
       ...follow(
         [
           { headline: 1, label: 'Glastonbury Tor', search: 'Glastonbury Tor' },
           { headline: 2, label: 'Glastonbury Tickets', search: 'Glastonbury tickets' },
-          { headline: 4, label: 'Glastonbury Lineup', search: 'Glastonbury lineup' },
+          { headline: 1, label: 'Glastonbury Tickets', search: 'Glastonbury tickets' },
+          { headline: 4, label: 'Glastonbury Festival', search: 'Glastonbury Festival' },
+          { headline: 5, label: 'Glastonbury Lineup', search: 'Glastonbury lineup' },
           { headline: 0, label: 'Glastonbury Weather', search: 'Glastonbury weather' },
           { label: 'Glastonbury Mud', search: 'Glastonbury mud' },
         ],
@@ -190,12 +195,12 @@ describe('cloud mode', () => {
       { label: 'Glastonbury Tor', search: 'Glastonbury Tor' },
     ]);
     // The country's headlines, then the world's.
-    expect(String(gatewayCalls('chat')[0].messages[1].content)).toContain('Headlines:\n1. Supermoon over Glastonbury Tor\n2. Rents rise again\n3. Band splits up\n');
+    expect(String(gatewayCalls('chat')[0].messages[1].content)).toContain('Headlines:\n1. Supermoon over Glastonbury Tor\n2. Rents rise again\n3. Band splits up\n4. Film festival opens in Venice\n');
   });
 
   it('drops a story that is not about the typed words, and a second name for one story', async () => {
     server.use(
-      news(['Ferry sinks off Crete', 'Harbour bridge closed for repairs', 'Harbour bridge repairs take longer', 'Port of Piraeus sold']),
+      news(['Ferry sinks off Crete', 'Harbour bridge closed for repairs', 'Harbour bridge repairs take longer', 'Port of Piraeus up for sale']),
       ...follow([
         { headline: 1, label: 'Crete ferry disaster', search: 'Crete ferry disaster' },
         { headline: 2, label: 'Harbour bridge repairs', search: 'harbour bridge repairs' },
@@ -234,8 +239,48 @@ describe('cloud mode', () => {
     server.use(news(null), ...follow([{ headline: 1, label: 'Rent Caps', search: 'rent caps' }], ['rents']));
     expect(await complete({ typed: 'housing', country: NL, picked: [] }, OPTS)).toBeNull();
     expect(gatewayCalls('chat')).toHaveLength(0);
-    server.use(news(['Rents rise again']));
+    server.use(news(['Judges cap rents again']));
     expect((await complete({ typed: 'housing', country: NL, picked: [] }, OPTS))?.map((r) => r.label)).toEqual(['housing', 'Rent Caps']);
+  });
+
+  it('asks for failing headlines once more while the reader types, then only when a field opens again', async () => {
+    server.use(news(null), ...follow([]));
+    for (const typed of ['hou', 'hous', 'housi', 'housin']) expect(await complete({ typed, country: NL, picked: [] }, OPTS)).toBeNull();
+    // The country's and the world's list, twice.
+    expect(asked).toHaveLength(4);
+    server.use(news(['Rents rise again']));
+    expect(await run(followPool('NL', 'en'), 60_000, 5)).toHaveLength(1);
+    await complete({ typed: 'housing', country: NL, picked: [] }, OPTS);
+    expect(asked).toHaveLength(6);
+  });
+
+  it('never logs what was typed, a headline, a story or a town, whatever goes wrong', async () => {
+    const spies = [
+      ...(['debug', 'info', 'warn', 'error', 'captureException', 'captureMessage', 'addBreadcrumb'] as const).map((m) => jest.spyOn(logger, m)),
+      ...(['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => jest.spyOn(console, m).mockImplementation(() => undefined)),
+    ];
+    await addBrowsePlace({ countryCode: 'NL', region: 'Zzregion', city: 'Zztown', normalized: 'zztown' });
+    const ask = async () => {
+      await complete({ typed: 'zztyped words', country: NL, picked: ['zzpicked story'] }, OPTS);
+      await complete({ typed: 'Zzheadline of an article', headline: true, country: NL, picked: [] }, OPTS);
+      await run(suggestFollowIdeas({ country: NL, headlines: ['Zzheadline today'] }, OPTS));
+    };
+    const good = () => follow([{ headline: 1, label: 'Zzstory', search: 'zzheadline zzstory' }], ['zzmeant']);
+    for (const handlers of [
+      () => [news(['Zzheadline one', 'Zztyped words here']), ...good()],
+      () => [news(null), mockGql('GetArticlesForPlace', () => { throw new Error('down'); }), ...good()],
+      () => [news(['Zzheadline one']), ...mockGateway(() => 'zzanswer that is not JSON')],
+      () => [news(['Zzheadline one']), ...mockGateway(() => { throw new Error('gateway down'); })],
+    ]) {
+      resetFollowPool();
+      resetWorldStories();
+      server.use(...handlers());
+      await ask();
+    }
+    const said = JSON.stringify([...spies.map((s) => s.mock.calls), sentryCalls]);
+    for (const outcome of ['ok', 'unreadable', 'failed']) expect(said).toContain(`"outcome":"${outcome}"`);
+    expect(said).not.toMatch(/zz/i);
+    spies.forEach((s) => s.mockRestore());
   });
 
   it('a pod from before the list of titles serves its whole articles', async () => {
@@ -248,7 +293,7 @@ describe('cloud mode', () => {
     const english = { meant: ['space'], options: [{ headline: 1, label: 'ISRO Gaganyaan Mission', search: 'ISRO space mission' }] };
     const hindi = { meant: ['space'], options: [{ headline: 1, label: 'इसरो गगनयान मिशन', search: 'ISRO space mission' }] };
     let n = 0;
-    server.use(news(['ISRO tests its capsule']), ...mockGateway(() => JSON.stringify(n++ === 0 ? english : hindi)));
+    server.use(news(['ISRO readies Gaganyaan mission']), ...mockGateway(() => JSON.stringify(n++ === 0 ? english : hindi)));
     const rows = await complete({ typed: 'अंतरिक्ष', country: NL, picked: [] }, { language: 'hi' });
     expect(rows?.map((r) => r.label)).toEqual(['अंतरिक्ष', 'इसरो गगनयान मिशन']);
     expect(gatewayCalls('chat')).toHaveLength(2);
@@ -266,7 +311,7 @@ describe('cloud mode', () => {
   });
 
   it('keeps the second answer as it is, and never asks again for a Latin-script reader', async () => {
-    server.use(news(['ISRO tests its capsule']), ...follow([{ headline: 1, label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }]));
+    server.use(news(['ISRO readies Gaganyaan mission']), ...follow([{ headline: 1, label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }]));
     const hi = await complete({ typed: 'isro', country: NL, picked: [] }, { language: 'hi' });
     expect(hi?.map((r) => r.label)).toEqual(['isro', 'ISRO Gaganyaan Mission']);
     expect(gatewayCalls('chat')).toHaveLength(2);

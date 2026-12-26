@@ -1,4 +1,5 @@
 // Matching what a reader types against the headlines on the phone. Pure: nothing here asks anyone.
+import { undated } from './clean';
 
 export interface PoolHeadline {
   /** As shown to the reader, in their language where the news has it. */
@@ -63,18 +64,24 @@ function nameIn(headline: string, typed: string): { words: string[]; inside: boo
   return { words: name, inside: !titled && /[^:.!?|–—-]\s$/u.test(whole.slice(0, at)) };
 }
 
-/** Names the headlines themselves finish the typed words with, the most used first: shown at once, before Mera answers. */
-export function namesFromPool(typed: string, pool: readonly PoolHeadline[]): string[] {
+/**
+ * Names the headlines themselves finish the typed words with, the most used first: shown at once, before Mera
+ * answers. `search` is undated and, where the English title has the name too, in English, as Mera's own rows are.
+ * shortcut: "Oekraïne" keeps its own spelling, as a whole English title would follow one story ("Pope prays
+ * for Gaza, Sudan and Ukraine"); upgrade if follows of such names find too little.
+ */
+export function namesFromPool(typed: string, pool: readonly PoolHeadline[]): { label: string; search: string }[] {
   const part = fold(typed.trim().replace(/\s+/g, ' '));
   if (part.length < 3 || PLAIN_WORDS.has(part) || UNSPACED.test(part)) return [];
-  const seen = new Map<string, { name: string; first: string; times: number }>();
+  const seen = new Map<string, { name: string; search: string; first: string; times: number }>();
   // A short start ("form") begins too many plain words, so its word must be a name: a capital inside a
   // sentence somewhere, and never without one.
   const names = new Set<string>();
   const plain = new Set<string>();
   let whole = false;
   for (const h of pool) {
-    const found = nameIn(h.title, part) ?? nameIn(h.en, part);
+    const english = nameIn(h.en, part);
+    const found = nameIn(h.title, part) ?? english;
     if (!found) continue;
     const { words, inside } = found;
     const [name, first] = [words.join(' '), fold(words[0])];
@@ -82,17 +89,21 @@ export function namesFromPool(typed: string, pool: readonly PoolHeadline[]): str
     else if (inside) names.add(first);
     if (fold(name) === part) whole = true;
     const known = seen.get(fold(name));
-    if (known) known.times++;
-    else seen.set(fold(name), { name, first, times: 1 });
+    const search = undated(english ? english.words.join(' ') : name) || name;
+    if (!known) seen.set(fold(name), { name, search, first, times: 1 });
+    else {
+      known.times++;
+      if (english) known.search = search;
+    }
   }
-  const out: string[] = [];
+  const out: { label: string; search: string }[] = [];
   // "Ukraine" and "Ukrainian" are one name to follow.
   const root = (s: string) => fold(s).slice(0, Math.max(5, part.length + 1));
-  for (const { name, first } of [...seen.values()].sort((a, b) => b.times - a.times)) {
+  for (const { name, search, first } of [...seen.values()].sort((a, b) => b.times - a.times)) {
     if (part.length < 5 && (plain.has(first) || !names.has(first))) continue;
     // Typed in full already: "Trumps" and "Swifts" finish nothing, "Boxing Day" does.
     if (fold(name) === part || (whole && !fold(name).startsWith(`${part} `))) continue;
-    if (out.length < MAX_NAMES && !out.some((o) => root(o) === root(name))) out.push(name);
+    if (out.length < MAX_NAMES && !out.some((o) => root(o.label) === root(name))) out.push({ label: name, search });
   }
   return out;
 }
@@ -106,16 +117,24 @@ function telling(search: string, country: string): string[] {
   const own = all.filter((w) => !home.has(w));
   return own.length > 0 ? own : all;
 }
-const stem = (w: string): string => (w.length > 4 ? w.replace(/(ies|es|s|ing|ed|e)$/u, '') : w);
+const stem = (w: string): string => w.replace(w.length > 4 ? /(ies|es|s|ing|ed|e)$/u : w.length === 4 ? /s$/u : /$^/u, '');
 
 const shown = (words: string[], headline: string): boolean[] => {
   const there = new Set(wordsOf(headline).map(stem));
   return words.map((w) => there.has(stem(w)));
 };
 
-/** Whether a headline holds a telling word of the story, so the story is no memory of the model's. */
-export function headlineShows(search: string, headline: string, country: string): boolean {
-  return shown(telling(search, country), headline).some(Boolean);
+/**
+ * Whether a headline carries the story, so the story is no memory of the model's: it holds the whole name, or
+ * two telling words of it and one of them beyond what was typed. One shared word is another story.
+ */
+export function headlineShows(search: string, headline: string, country: string, typed = ''): boolean {
+  const words = [...new Set(telling(search, country))];
+  const there = shown(words, headline);
+  const held = words.filter((_, i) => there[i]);
+  if (held.length === words.length) return words.length > 0;
+  const said = wordsOf(typed);
+  return held.length > 1 && held.some((w) => !said.some((t) => w.startsWith(t) || stem(w) === stem(t)));
 }
 
 /**
