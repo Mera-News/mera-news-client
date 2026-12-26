@@ -1,5 +1,6 @@
 // One request per place page, holding the three place fields and the page; a failure names no place.
 import { ArticleService } from '@/lib/article-service';
+import { platform } from '@/lib/platform';
 import logger from '@/lib/logger';
 import { graphql, HttpResponse, sentryCalls, server } from '@/test/helpers';
 import { failOp, recordOps, resetServiceState, sentOf, spyLogger } from './kit';
@@ -51,6 +52,14 @@ it('sends the normalized town, the region and the country, and the page', async 
     expect(ops.map((o) => o.op)).toEqual(['GetArticlesForPlace', 'GetArticlesForPlace']);
     expect(ops[0].variables).toEqual({ countryCode: 'NL', region: 'Zzregion', city: 'zztown', first: 20 });
     expect(ops[1].variables).toEqual({ countryCode: 'NL', region: null, city: 'zztown', first: 5, after: 'c1' });
+});
+
+it('a server with no town news is no failed sync and no error report', async () => {
+    const query = jest.spyOn(platform('apollo-client').apolloClient, 'query');
+    answer([], []);
+    await ArticleService.getArticlesForPlace(PLACE);
+    expect(query.mock.calls[0][0].context).toEqual({ noSyncStatus: true, expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] });
+    query.mockRestore();
 });
 
 it('pairs each article with its level, in order', async () => {

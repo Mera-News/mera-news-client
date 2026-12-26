@@ -1526,6 +1526,8 @@ export class ArticleService {
                     after: options?.after,
                 },
                 fetchPolicy: 'no-cache',
+                // A server without town news is that tab's error alone: no failed sync, no report.
+                context: { noSyncStatus: true, expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
             });
             const page = data?.articlesForPlace;
             const articles: PlacedArticle[] = [];
