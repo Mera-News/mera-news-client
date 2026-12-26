@@ -3,6 +3,7 @@
 // Split out of core.ts; the loop calls these from its save and delete legs.
 
 import { comparableStatement } from './prose';
+import { LIVES_IN } from '../../algorithms/lives-in';
 import { isLocationKey, isRelationalStatement, mayReplace } from './fact-subject';
 import {
   CANONICAL_LOCATION_KEY,
@@ -148,7 +149,7 @@ export function withExactKey(entry: Record<string, unknown>): Record<string, unk
     // is its own fact (see addExpatStatus).
     return { ...entry, statement: toOriginStatement(statement), questionnaire_attribute: ORIGIN_KEY };
   }
-  if ((isLocationKey(attribute) || (looseHome && /^lives in\b/i.test(statement.trim())))
+  if ((isLocationKey(attribute) || (looseHome && LIVES_IN.test(statement)))
       && !isRelationalStatement(statement)) {
     return { ...entry, questionnaire_attribute: CANONICAL_LOCATION_KEY };
   }
@@ -160,7 +161,7 @@ export function withExactKey(entry: Record<string, unknown>): Record<string, unk
 export function isHomeEntry(entry: Record<string, unknown>): boolean {
   const attribute = typeof entry.questionnaire_attribute === 'string' ? entry.questionnaire_attribute : null;
   if (attribute) return isLocationKey(attribute);
-  return /^lives in\b/i.test(String(entry.statement ?? '').trim());
+  return LIVES_IN.test(String(entry.statement ?? ''));
 }
 
 /** "Lives in Porto, Porto, Portugal" gives "Lives in Porto, Portugal": a rung
@@ -207,7 +208,7 @@ export function currentHomeFact(
   facts: AgentPersonaFact[],
   statement: string,
 ): AgentPersonaFact | null {
-  const isResidenceStatement = (s: string) => /^(?:lives|living|based|resides?)\s+in\b/i.test(s.trim());
+  const isResidenceStatement = (s: string) => LIVES_IN.test(s) || /^(?:living|based|resides?)\s+in\b/i.test(s.trim());
   return (
     facts.find(
       (f) =>
@@ -229,7 +230,7 @@ export function placeRungs(statement: string): number {
 /** The statement says where the user lives ("Lives in ...", "Moved to ..."),
  *  as opposed to a commute, an office or a tenancy filed under a home key. */
 export function statesHome(statement: string): boolean {
-  return /^(?:lives|living|based|resides?|moved|relocated)\b/i.test((statement ?? '').trim());
+  return LIVES_IN.test(statement ?? '') || /^(?:lives|living|based|resides?|moved|relocated)\b/i.test((statement ?? '').trim());
 }
 
 /** A home written as a bare place ("Manhattan, New York") gets its verb back: the model copied a chip. */
@@ -250,7 +251,7 @@ const BLOC_RUNG = /^(?:eu|european union|europe|asia|africa|americas?|north amer
 
 function homeRungs(statement: string): string[] {
   return statement
-    .replace(/^(?:lives|living|based|resides?|moved|relocated)\s+(?:in|to)\s+/i, '')
+    .replace(/^(?:(?:i\s+)?lives?|living|based|resides?|moved|relocated)\s+(?:in|to)\s+/i, '')
     .split(',')
     .map((r) => r.trim().toLowerCase())
     .filter((r) => r && !BLOC_RUNG.test(r));

@@ -21,6 +21,7 @@ import countries from 'i18n-iso-countries';
 import enCountryNames from 'i18n-iso-countries/langs/en.json';
 import type { Bloc } from '../../mera-harness/core/types';
 import { getCountryName } from '../../algorithms/country-utils';
+import { LIVES_IN } from '../../algorithms/lives-in';
 import { isOwnCountryRow } from '../../algorithms/place-order';
 import { resolveCountryCode } from './persona-migration';
 import { CANONICAL_LOCATION_KEY } from '../../mera-harness/core/combined-fact';
@@ -387,7 +388,7 @@ export function homeLineFor(factId: string, facts: readonly HomeLineFact[], home
     .filter((f) => f.isResidence)
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
     .map((f) => {
-      const place = f.statement.trim().replace(/^lives?\s+in\s+/i, '').replace(/[.\s]+$/, '');
+      const place = f.statement.trim().replace(LIVES_IN, '').trim().replace(/[.\s]+$/, '');
       if (countriesNamedIn(place).length > 0) return place;
       const country = ownPlaceCountry(f.places) ?? homeCountry;
       return country ? `${place}, ${countryName(country)}` : place;
@@ -558,10 +559,8 @@ export interface OwnCountryPlace {
   readonly sourceFactId?: string | null;
 }
 
-const LIVES_IN_RE = /^\s*lives in\b/i;
-
 function isResidenceFact(f: OwnCountryFact): boolean {
-  return f.questionnaireAttribute === CANONICAL_LOCATION_KEY || LIVES_IN_RE.test(f.statement ?? '');
+  return f.questionnaireAttribute === CANONICAL_LOCATION_KEY || LIVES_IN.test(f.statement ?? '');
 }
 
 /** The country a statement names, by the geo sweep's text rules (no model).

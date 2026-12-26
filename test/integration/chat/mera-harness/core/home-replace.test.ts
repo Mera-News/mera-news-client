@@ -2,7 +2,7 @@
 // home key, or the same home written again, never becomes a replace card.
 
 import { createAgentState, runAgentTurn, type AgentPersona } from '@/lib/mera-harness/core/core';
-import { sameHome } from '@/lib/mera-harness/core/fact-normalise';
+import { currentHomeFact, isHomeEntry, sameHome, statesHome, withExactKey, withHomeVerb } from '@/lib/mera-harness/core/fact-normalise';
 import type { AgentDeps, AgentModelResult, Place } from '@/lib/mera-harness/core/types';
 
 const HOME_KEY = 'location: neighborhood/area, city, and country (preserve specifics)';
@@ -102,4 +102,23 @@ it('a commute written as "Lives in" is not offered as the home', async () => {
 it('"my office is still in Haarlem" is not a home either', async () => {
   const { saved } = await offer('My office is still in Haarlem', { statement: 'Lives in Haarlem, North Holland, Netherlands', questionnaire_attribute: HOME_KEY });
   expect(saved).toHaveLength(0);
+});
+
+describe('a home in the reader\'s own words', () => {
+  const own = 'I live in the Netherlands';
+
+  it('is a home, asks to replace the one on file, and can be replaced', () => {
+    expect(isHomeEntry({ statement: own, questionnaire_attribute: '' })).toBe(true);
+    expect(withExactKey({ statement: own, questionnaire_attribute: '' }).questionnaire_attribute).toBe(HOME_KEY);
+    expect(statesHome(own)).toBe(true);
+    expect(withHomeVerb(own, [{ locality: 'the Netherlands' } as Place])).toBe(own);
+    expect(currentHomeFact(PERSONA.facts, own)?.id).toBe('f1');
+    expect(currentHomeFact([{ id: 'f2', statement: own }], 'Lives in Haarlem, Netherlands')?.id).toBe('f2');
+    expect(sameHome('I live in Amsterdam, Netherlands', 'Lives in Amsterdam, Netherlands')).toBe(true);
+  });
+
+  it.each(['My parents live in Porto', 'I am visiting Porto in May', 'I lived in Porto as a child'])('%s is no home', (statement) => {
+    expect(isHomeEntry({ statement, questionnaire_attribute: '' })).toBe(false);
+    expect(statesHome(statement)).toBe(false);
+  });
 });

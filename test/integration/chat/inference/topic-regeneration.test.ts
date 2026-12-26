@@ -466,6 +466,20 @@ describe('a home change the write skipped', () => {
     }
   });
 
+  it("a saved \"I live in\" home is seen on the next start: each other fact regenerates once", async () => {
+    await setSetting(TOPIC_GENERATION_VERSION_KEY, String(TOPIC_GENERATION_VERSION));
+    const commute = await addFact('Cycles to work', { topic_skill: ['topics/interest'], topic_home: [''] }, undefined, { topicsStatus: 'done' });
+    await createTopics([{ factId: commute.id, text: 'Cycling news', weight: 1, provenance: 'llm' }]);
+    // Written while the wording did not count as a home, so nothing was queued for it.
+    await addFact('I live in Graca, Lisbon, Portugal', undefined, undefined, { topicsStatus: 'done' });
+    reply(TOPICS);
+    await driveDone(catchUpTopicRegeneration());
+    expect(await regenFor()).toEqual([commute.id]);
+    await runJobs();
+    expect((await getFacts()).find((f) => f.id === commute.id)?.metadata?.topic_home).toEqual(['Graca, Lisbon, Portugal']);
+    expect(await driveDone(regenerateForHomeChange())).toBe(0);
+  });
+
   it('two home writes in a row queue each fact once', async () => {
     const { commute } = await stampedInstall();
     await driveDone(patchMetadata(commute.id, { topic_home: ['Somewhere else'] }));

@@ -5,6 +5,7 @@
 
 import { isOriginStatement, isExpatStatement } from './combined-fact';
 import { attributeKey, isLocationKey, isRelationalStatement } from './fact-subject';
+import { LIVES_IN } from '../../algorithms/lives-in';
 import type { AgentPersonaFact } from './core';
 
 export type ProfileSubject = 'home' | 'work' | 'family' | 'origin' | 'interest';
@@ -16,7 +17,7 @@ const ORIGIN_KEYS = new Set(['background', 'nationality', 'passport_countries', 
 function subjectOf(fact: AgentPersonaFact): ProfileSubject | null {
   const key = attributeKey(fact.attribute);
   const statement = (fact.statement ?? '').trim();
-  if (isLocationKey(fact.attribute) || (/^lives\s+in\b/i.test(statement) && !isRelationalStatement(statement))) return 'home';
+  if (isLocationKey(fact.attribute) || (LIVES_IN.test(statement) && !isRelationalStatement(statement))) return 'home';
   if (WORK_KEYS.has(key) || /^(works|studies|retired|self-employed)\b/i.test(statement)) return 'work';
   if (ORIGIN_KEYS.has(key) || isOriginStatement(statement) || isExpatStatement(statement)) return 'origin';
   if (FAMILY_KEYS.has(key) || isRelationalStatement(statement)) return 'family';

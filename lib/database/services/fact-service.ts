@@ -5,6 +5,7 @@ import type { Observable } from 'rxjs';
 import { map, distinctUntilChanged } from 'rxjs/operators';
 import database from '../index';
 import logger from '../../logger';
+import { LIVES_IN } from '../../algorithms/lives-in';
 import type FactModel from '../models/Fact';
 import type { FactTopicsStatus } from '../models/Fact';
 import type TopicModel from '../models/Topic';
@@ -828,7 +829,7 @@ export const FACT_TOPIC_HOME = 'topic_home';
 /** Whether a fact says where the reader lives. Its wording only: the residence skill also files a
  *  place travelled to every day, which is not home. */
 export function isResidenceFact(fact: Pick<Fact, 'statement'>): boolean {
-  return /^\s*lives?\s+in\b/i.test(fact.statement);
+  return LIVES_IN.test(fact.statement);
 }
 
 /** The Home line for one fact's topic call, read now: residence statements, the reader's own country. */

@@ -39,6 +39,7 @@ import { readOwnCountry } from '../database/services/location-service';
 import { useAppLanguageStore } from '../stores/app-language-store';
 import { promptLanguageName } from '../supported-languages';
 import { canonicalizeLanguageCode } from '../algorithms/language-codes';
+import { LIVES_IN } from '../algorithms/lives-in';
 import { withReaderPhrase } from '../news-harness/on-device/follow-story/reader-phrase';
 import type { AgentPersona } from '@/lib/mera-harness';
 import { describeFactPlaces, factPlaceParts } from '../news-harness/persona-management/fact-places';
@@ -338,7 +339,8 @@ function isOwnHomeFact(f: { statement: string; questionnaireAttribute?: string |
   if (isRelationalStatement(f.statement)) return false;
   return (
     isLocationKey(f.questionnaireAttribute)
-    || /^(?:lives|living|based|resides?)\s+in\b/i.test(f.statement.trim())
+    || LIVES_IN.test(f.statement)
+    || /^(?:living|based|resides?)\s+in\b/i.test(f.statement.trim())
   );
 }
 
