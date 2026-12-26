@@ -138,7 +138,7 @@ describe('cloud mode', () => {
     const rows = await complete({ typed: 'housing', country: NL, picked: [] }, OPTS);
     expect(rows).toEqual([
       { label: 'housing', search: 'housing', own: true },
-      { label: 'Rent caps Netherlands', search: 'rent caps Netherlands' },
+      { label: 'Rent Caps', search: 'rent caps Netherlands' },
     ]);
   });
 
@@ -167,9 +167,9 @@ describe('cloud mode', () => {
     ], ['housing crisis', 'mortgage']));
     const rows = await complete({ typed: 'housing crisis', country: NL, picked: ['Rail Strikes'] }, OPTS);
     expect(rows).toEqual([
-      { label: 'Housing crisis', search: 'housing crisis' },
+      { label: 'Housing Crisis', search: 'housing crisis' },
       { label: 'Rents Netherlands', search: 'rents Netherlands' },
-      { label: 'Mortgage rates', search: 'mortgage rates' },
+      { label: 'Mortgages', search: 'mortgage rates' },
     ]);
   });
 
@@ -198,12 +198,19 @@ describe('cloud mode', () => {
     expect(String(gatewayCalls('chat')[0].messages[1].content)).toContain('Headlines:\n1. Supermoon over Glastonbury Tor\n2. Rents rise again\n3. Band splits up\n4. Film festival opens in Venice\n');
   });
 
-  it('shows an English reader the checked words, never a label the headline does not hold; other readers keep the name in their language', async () => {
+  it('shows an English reader the name Mera gave when the headline holds it, else the checked words; other readers keep the name in their language', async () => {
     const options = [{ headline: 1, label: 'Glastonbury Tickets', search: 'Glastonbury' }];
     server.use(news(['Supermoon rises over Glastonbury Tor']), ...follow(options, ['Glastonbury']));
     const rows = await complete({ typed: 'glasto', country: NL, picked: [] }, OPTS);
     expect(rows).toEqual([{ label: 'glasto', search: 'glasto', own: true }, { label: 'Glastonbury', search: 'Glastonbury' }]);
-    server.use(...follow([{ headline: 1, label: 'Supermaan Glastonbury', search: 'Glastonbury supermoon' }], ['Glastonbury']));
+    resetFollowPool();
+    server.use(
+      news(['Donald Trump discusses Home Alone 2 and Iran in chats with children and military']),
+      ...follow([{ headline: 1, label: 'Trump chats with children', search: 'Donald Trump' }], ['Donald Trump']),
+    );
+    expect((await complete({ typed: 'trump', country: NL, picked: [] }, OPTS))?.[1]).toEqual({ label: 'Trump chats with children', search: 'Donald Trump' });
+    resetFollowPool();
+    server.use(news(['Supermoon rises over Glastonbury Tor']), ...follow([{ headline: 1, label: 'Supermaan Glastonbury', search: 'Glastonbury supermoon' }], ['Glastonbury']));
     const dutch = await complete({ typed: 'glasto', country: NL, picked: [] }, { language: 'nl' });
     expect(dutch?.[1]).toEqual({ label: 'Supermaan Glastonbury', search: 'Glastonbury supermoon' });
   });
@@ -220,7 +227,7 @@ describe('cloud mode', () => {
       ], ['harbour']),
     );
     const rows = await complete({ typed: 'haven', country: NL, picked: [] }, OPTS);
-    expect(rows?.map((r) => r.label)).toEqual(['haven', 'Harbour bridge repairs', 'Piraeus harbour sale']);
+    expect(rows?.map((r) => r.label)).toEqual(['haven', 'Harbour bridge repairs', 'Piraeus sale']);
   });
 
   it("names the stories of an article's own headline, with or without the pool", async () => {
@@ -230,7 +237,7 @@ describe('cloud mode', () => {
       resetFollowPool();
       server.use(lists, ...follow(options, ['rent caps']));
       const rows = await complete({ typed, headline: true, country: NL, picked: [] }, OPTS);
-      expect(rows?.map((r) => r.label)).toEqual([typed, 'Rent caps']);
+      expect(rows?.map((r) => r.label)).toEqual([typed, 'Rent Caps']);
     }
   });
 
@@ -250,7 +257,7 @@ describe('cloud mode', () => {
     expect(await complete({ typed: 'housing', country: NL, picked: [] }, OPTS)).toBeNull();
     expect(gatewayCalls('chat')).toHaveLength(0);
     server.use(news(['Judges cap rents again']));
-    expect((await complete({ typed: 'housing', country: NL, picked: [] }, OPTS))?.map((r) => r.label)).toEqual(['housing', 'Rent caps']);
+    expect((await complete({ typed: 'housing', country: NL, picked: [] }, OPTS))?.map((r) => r.label)).toEqual(['housing', 'Rent Caps']);
   });
 
   it('asks for failing headlines once more while the reader types, then only when a field opens again', async () => {

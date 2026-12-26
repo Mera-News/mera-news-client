@@ -131,12 +131,15 @@ function followRows(value: unknown, { typed, language, headline, country, picked
   const rows: FollowSuggestion[] = [];
   for (const r of records(value, 'options')) {
     const search = undated(r.search);
-    // The headline is checked against the search, so an English reader sees that, not a label of its own.
-    const label = language === 'en' ? search.charAt(0).toUpperCase() + search.slice(1) : text(r.label);
     // A story no headline shows is from the model's memory: a follow of it would find nothing.
     const h = sent[Number(r.headline) - 1];
-    if (!h || !headlineShows(search, h.en, country, headline ? '' : typed)) continue;
+    if (!h) continue;
+    const holds = (name: string) => headlineShows(name, h.en, country, headline ? '' : typed);
+    if (!holds(search)) continue;
     if (!headline && !aboutTyped(typed, meant, h, search)) continue;
+    // An English label the headline does not hold ("Glastonbury Tickets") gives way to the search it does hold.
+    const named = text(r.label);
+    const label = language !== 'en' || holds(named) ? named : search.charAt(0).toUpperCase() + search.slice(1);
     if (!label || !search || taken.has(norm(label)) || taken.has(norm(search))) continue;
     if (rows.some((o) => sameFollow(o.search, search, headline ? [] : [typed, ...meant]))) continue;
     taken.add(norm(label)).add(norm(search));

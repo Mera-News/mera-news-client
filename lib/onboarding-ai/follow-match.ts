@@ -130,6 +130,7 @@ const shown = (words: string[], headline: string): boolean[] => {
  * Whether a headline carries the story, so the story is no memory of the model's: it holds the whole name, or
  * two telling words of it and one of them beyond what was typed. One shared word is another story, and so is
  * the rest of a name the reader began ("taylor" on a headline with Taylor Swift).
+ * shortcut: a Title Case headline hides where the name ends, so "Taylor Swift Tickets" passes there; upgrade if such rows show up.
  */
 export function headlineShows(search: string, headline: string, country: string, typed = ''): boolean {
   const words = [...new Set(telling(search, country))];
