@@ -126,9 +126,10 @@ describe('lanes', () => {
     await pass(0);
     expect(background).toHaveLength(GATEWAY_BURST - INTERACTIVE_RESERVE);
 
-    const turn = queue('chat', 'interactive', INTERACTIVE_RESERVE);
+    // The three model calls of a usual turn, whatever the reserve is set to.
+    const turn = queue('chat', 'interactive', 3);
     await pass(0);
-    expect(turn).toHaveLength(INTERACTIVE_RESERVE);
+    expect(turn).toHaveLength(3);
   });
 
   it('a queued interactive caller goes ahead of queued background ones, and waits one refill at most', async () => {
