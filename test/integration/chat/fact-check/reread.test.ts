@@ -6,7 +6,6 @@
 import { upsertFactCheck } from '@/lib/database/services/fact-check-record-service';
 import {
   ASKED_POLL_CEILING_MS,
-  ASKED_POLL_INTERVAL_MS,
   reconcileAskedFactChecks,
   requestFactCheck,
   stopAskedFactCheckPollerForTest,
@@ -149,7 +148,7 @@ describe('reconcileAskedFactChecks', () => {
 });
 
 describe('ensureAskedFactCheckPoller', () => {
-  /** The ask that arms the poller. Awaited without advancing the clock: the 6s cadence counts from it. */
+  /** The ask that arms the poller. Awaited without advancing the clock: the cadence counts from it. */
   async function firstAsk(id: string) {
     await requestFactCheck(id, id);
   }
@@ -157,32 +156,49 @@ describe('ensureAskedFactCheckPoller', () => {
 
   beforeEach(() => useStrictClock(Date.now()));
 
-  it('re-reads the asked check every 6s, through the read-only operation', async () => {
+  /** When each read is due, in ms after the ask: every 2s for 30s, then every 6s. */
+  const DUE = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 36, 42].map((s) => s * 1000);
+  /** Walks the clock to each due time, checking that nothing is read 1ms early. */
+  async function walk(wire: ReturnType<typeof serveChecks>, due: number[]) {
+    let at = 0;
+    for (let k = 0; k < due.length; k++) {
+      await advanceAnd(due[k] - at - 1);
+      expect(rereads(wire)).toBe(k);
+      await advanceAnd(1, () => rereads(wire) === k + 1);
+      at = due[k];
+    }
+  }
+
+  it('re-reads every 2s for the first 30s, then every 6s, through the read-only operation', async () => {
     const wire = serveChecks({ ask: () => pendingRow(), reread: () => pendingRow() });
     await firstAsk('a1');
     expect(opsOf(wire, ASK_OP)).toEqual(['a1']);
-    expect(rereads(wire)).toBe(0);
 
-    await advanceAnd(ASKED_POLL_INTERVAL_MS - 1);
-    expect(rereads(wire)).toBe(0);
+    await walk(wire, DUE);
 
-    await advanceAnd(1, () => rereads(wire) === 1);
-    await advanceAnd(ASKED_POLL_INTERVAL_MS, () => rereads(wire) === 2);
-
-    expect(opsOf(wire, REREAD_OP)).toEqual(['a1', 'a1']);
     // The billed operation was only ever the first ask.
     expect(opsOf(wire, ASK_OP)).toEqual(['a1']);
+  });
+
+  it('a long suspension makes one late read, not one per missed interval', async () => {
+    const wire = serveChecks({ ask: () => pendingRow(), reread: () => pendingRow() });
+    await firstAsk('a1');
+
+    jest.setSystemTime(Date.now() + 60_000);
+    await advanceAnd(2_000, () => rereads(wire) === 1);
+    await advanceAnd(5_999);
+    expect(rereads(wire)).toBe(1);
   });
 
   it('stops at the 10 minute ceiling and reads nothing after it', async () => {
     const wire = serveChecks({ ask: () => pendingRow(), reread: () => pendingRow() });
     await firstAsk('a1');
 
-    const ticks = ASKED_POLL_CEILING_MS / ASKED_POLL_INTERVAL_MS;
-    for (let k = 1; k <= ticks; k++) await advanceAnd(ASKED_POLL_INTERVAL_MS, () => rereads(wire) === k);
+    const ticks = 15 + (ASKED_POLL_CEILING_MS - 30_000) / 6_000;
+    for (let k = 1; k <= ticks; k++) await advanceAnd(k <= 15 ? 2_000 : 6_000, () => rereads(wire) === k);
     expect(rereads(wire)).toBe(ticks);
 
-    await advanceAnd(5 * ASKED_POLL_INTERVAL_MS);
+    await advanceAnd(30_000);
     expect(rereads(wire)).toBe(ticks);
     // The ask is still on the list: the foreground task takes over from here.
     expect(await askedIds()).toEqual(['a1']);
@@ -192,8 +208,8 @@ describe('ensureAskedFactCheckPoller', () => {
     const wire = serveChecks({ ask: () => pendingRow(), reread: (_id, n) => (n >= 3 ? checkRow() : pendingRow()) });
     await firstAsk('a1');
 
-    for (let k = 1; k <= 3; k++) await advanceAnd(ASKED_POLL_INTERVAL_MS, () => rereads(wire) === k);
-    await advanceAnd(10 * ASKED_POLL_INTERVAL_MS);
+    for (let k = 1; k <= 3; k++) await advanceAnd(2_000, () => rereads(wire) === k);
+    await advanceAnd(60_000);
 
     expect(rereads(wire)).toBe(3);
     expect(await askedIds()).toEqual([]);
@@ -205,8 +221,8 @@ describe('ensureAskedFactCheckPoller', () => {
     await firstAsk('a1');
     await firstAsk('a2');
 
-    await advanceAnd(ASKED_POLL_INTERVAL_MS, () => rereads(wire) === 2);
-    await advanceAnd(ASKED_POLL_INTERVAL_MS, () => rereads(wire) === 4);
+    await advanceAnd(2_000, () => rereads(wire) === 2);
+    await advanceAnd(2_000, () => rereads(wire) === 4);
 
     expect(opsOf(wire, REREAD_OP)).toEqual(['a1', 'a2', 'a1', 'a2']);
   });

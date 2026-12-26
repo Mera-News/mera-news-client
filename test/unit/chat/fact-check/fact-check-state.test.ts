@@ -15,6 +15,7 @@ import {
     normalizeVerdict,
     POLL_CEILING_MS,
     POLL_INTERVAL_MS,
+    pollDelayMs,
     PROGRESS_DELAY_MS,
     recheckState,
     shouldShowProgress,
@@ -255,6 +256,11 @@ describe('timing constants', () => {
         // A whole-number poll count keeps "stop cleanly at the ceiling"
         // exact rather than landing mid-interval.
         expect(POLL_CEILING_MS % POLL_INTERVAL_MS).toBe(0);
+    });
+
+    it('asks every 2s for the first 30s, then at the usual interval', () => {
+        expect([0, 28_000, 29_999].map(pollDelayMs)).toEqual([2_000, 2_000, 2_000]);
+        expect([30_000, 120_000].map(pollDelayMs)).toEqual([POLL_INTERVAL_MS, POLL_INTERVAL_MS]);
     });
 
     it('exposes the seed-message key the tick and the chat starter chip share', () => {

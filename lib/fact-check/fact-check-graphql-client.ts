@@ -43,7 +43,7 @@ import {
     type FactCheckKeepInput,
 } from '../database/services/saved-article-suggestion-service';
 import { FACT_CHECK_FIELDS, FACT_CHECK_FIELDS_LEGACY, FACT_CHECK_FIELDS_SOURCED } from './fact-check-fields';
-import { isTerminalStatus } from './fact-check-state';
+import { isTerminalStatus, pollDelayMs } from './fact-check-state';
 import type { FactCheckRow } from './fact-check-types';
 import {
     forgetFactCheckAsked,
@@ -274,7 +274,7 @@ export async function fetchFactCheck(articleId: string): Promise<FactCheckQueryO
  *   - the chat's async pill (Q1's tool handler) calls this once to lodge the
  *     request and get back an immediate answer if one is already cached;
  *   - `useFactCheck`'s poll loop calls this repeatedly (bounded — see
- *     `POLL_INTERVAL_MS`/`POLL_CEILING_MS`) to advance a `pending` row to a
+ *     `pollDelayMs`/`POLL_CEILING_MS`) to advance a `pending` row to a
  *     terminal one.
  *
  * Idempotent from the caller's point of view either way: a terminal row comes
@@ -553,9 +553,8 @@ async function reaskMissingFactCheck(ask: AskedFactCheck): Promise<boolean> {
     }
 }
 
-/** How often, and for how long, the in-session poller re-reads. Most checks
- *  settle within 30s; past the ceiling the foreground task takes over. */
-export const ASKED_POLL_INTERVAL_MS = 6_000;
+/** How long the in-session poller re-reads, on `pollDelayMs`'s cadence; past
+ *  the ceiling the foreground task takes over. */
 export const ASKED_POLL_CEILING_MS = 10 * 60_000;
 
 let pollerTimer: ReturnType<typeof setTimeout> | null = null;
@@ -573,7 +572,7 @@ export function ensureAskedFactCheckPoller(now: () => number = Date.now): void {
     pollerRunning = true;
     const startedAt = now();
     const schedule = () => {
-        pollerTimer = setTimeout(() => { void tick(); }, ASKED_POLL_INTERVAL_MS);
+        pollerTimer = setTimeout(() => { void tick(); }, pollDelayMs(now() - startedAt));
     };
     const tick = async () => {
         pollerTimer = null;
