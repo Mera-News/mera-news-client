@@ -1717,7 +1717,7 @@ describe('how long the gateway allowance holds a run up', () => {
     expect(Date.now() - t0).toBeLessThan(6_000);
   });
 
-  it('190 stories on a slow gateway stay under 60 polls and 60 submits a minute, and finish', async () => {
+  it('190 stories on a slow gateway stay under 45 polls and 60 submits a minute, and finish', async () => {
     await resetPipelineWorld({ poller: true });
     gateway({}, { pendingPolls: 6 });
     const at = requestTimes();
@@ -1726,9 +1726,47 @@ describe('how long the gateway allowance holds a run up', () => {
     while ((await currentRun()) !== null && Date.now() - t0 < 300_000) await passTime(250);
 
     expect(await currentRun()).toBeNull();
-    expect(at.poll.length).toBeGreaterThan(60); // long enough for the allowance to matter
-    expect(mostInAMinute(at.poll)).toBeLessThanOrEqual(60);
+    expect(at.poll.length).toBeGreaterThan(45); // long enough for the allowance to matter
+    expect(mostInAMinute(at.poll)).toBeLessThanOrEqual(45);
     expect(mostInAMinute(at.submit)).toBeLessThanOrEqual(60);
+  });
+
+  it('jobs that take minutes are asked at a rate two devices on one account can share', async () => {
+    await resetPipelineWorld({ poller: true });
+    gateway({}, { pendingPolls: 9_999 });
+    const at = requestTimes();
+    await seedAndEnqueue(ids(190), { flush: true });
+    await passTime(4 * 60_000);
+
+    expect((await batches()).filter((b) => b.phase === 'waiting-relevance')).toHaveLength(3);
+    expect(2 * mostInAMinute(at.poll)).toBeLessThan(90);
+    // Past the first minute each of the three is asked about every 6.4 s.
+    expect(at.poll.filter((t) => t >= 60_000 && t < 120_000).length).toBeLessThanOrEqual(30);
+  });
+
+  it('a gateway out of reach: polls thin out, and one run of failures is one report', async () => {
+    await resetPipelineWorld({ poller: true });
+    gateway();
+    server.use(http.get('*/v1/inference/jobs/:id/results', () => HttpResponse.error()));
+    const at = requestTimes();
+    (logger.captureException as jest.Mock).mockClear();
+    await seedAndEnqueue(ids(40), { flush: true });
+    await passTime(3 * 60_000);
+
+    const reports = () =>
+      (logger.captureException as jest.Mock).mock.calls.filter(([, ctx]) => ctx?.tags?.step === 'fetch');
+    expect(reports()).toHaveLength(1);
+    expect(at.poll.length).toBeGreaterThan(30); // still asking
+    expect(at.poll.filter((t) => t >= 60_000 && t < 120_000).length).toBeLessThanOrEqual(30);
+
+    // The gateway answers again: the run finishes, and the next outage is news again.
+    gateway();
+    for (let i = 0; i < 300 && (await currentRun()) !== null; i++) await passTime(100);
+    expect(await currentRun()).toBeNull();
+    server.use(http.get('*/v1/inference/jobs/:id/results', () => HttpResponse.error()));
+    await seedAndEnqueue(ids(5, 'later'), { flush: true });
+    await passTime(5_000);
+    expect(reports()).toHaveLength(2);
   });
 
   it('a push for a finished job is a poll like any other: none left, nothing sent, and the poller collects it', async () => {

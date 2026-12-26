@@ -31,6 +31,7 @@ import {
   INTERACTIVE_MAX_PAUSE_MS,
   interactiveWaitMs,
   msUntilNextGrant,
+  pauseFor,
 } from '@/lib/llm/gateway-rate-limiter';
 import { __resetRouterForTests as resetModelFallback } from '@/lib/llm/router';
 import { __resetOnDeviceGateForTests, OnDeviceModeError } from '@/lib/llm/on-device-gate';
@@ -179,6 +180,23 @@ describe('fetchModelPublicKey: cache and dedupe', () => {
     expect(seen).toHaveLength(1);
     expect(a).toBe(b);
     expect(b).toBe(c);
+  });
+
+  it('a chat turn never waits out the pause a background fetch of the same key is held by', async () => {
+    pauseFor(60_000);
+    const start = Date.now();
+    const background = fetchModelPublicKey(MODEL);
+    const turn = fetchModelPublicKey(MODEL, 'interactive');
+
+    expect((await run(turn)).publicKey).toBe(ED);
+    expect(Date.now() - start).toBeLessThan(INTERACTIVE_MAX_PAUSE_MS + 1_000);
+    await run(background);
+  });
+
+  it('a background caller joins a chat turn\'s fetch: one request', async () => {
+    const [a, b] = await run(Promise.all([fetchModelPublicKey(MODEL, 'interactive'), fetchModelPublicKey(MODEL)]));
+    expect(a).toBe(b);
+    expect(seen).toHaveLength(1);
   });
 
   it('does not collapse different models: one request each', async () => {

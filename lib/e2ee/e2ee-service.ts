@@ -247,7 +247,7 @@ export interface AttestationFetchOptions {
 // not one per batch.
 const reportedBadModelKeys = new Set<string>();
 
-// In-flight attestation fetches, keyed by model.
+// In-flight attestation fetches, keyed by limiter lane and model.
 //
 // The 30-minute cache is only populated once a fetch RESOLVES, so on a cold
 // cache every concurrent caller missed and started its own request. That is a
@@ -271,10 +271,10 @@ const pendingAttestations = new Map<string, Promise<ModelAttestation>>();
  * passes 'interactive' because a person is waiting on the turn this attests
  * for.
  *
- * NOTE on the dedupe below: it collapses concurrent callers PER MODEL, so an
- * interactive caller that joins a background caller's in-flight fetch inherits
- * that request's timing. That is correct — the request is already scheduled —
- * but it means the lane is a property of the first caller, not of every joiner.
+ * The dedupe below joins a background caller to either lane's fetch, but an
+ * interactive one only to an interactive fetch: a background fetch may be
+ * waiting out a throttle pause of a minute, and a person must not wait with it.
+ * The price is at most one extra request per model.
  */
 export async function fetchModelPublicKey(
   model: string,
@@ -288,13 +288,15 @@ export async function fetchModelPublicKey(
 
   // A joiner with a deadline races the shared fetch; the fetch itself runs on
   // with the first caller's options.
-  const inFlight = pendingAttestations.get(key);
+  const inFlight =
+    pendingAttestations.get(`interactive ${key}`) ??
+    (lane === 'background' ? pendingAttestations.get(`background ${key}`) : undefined);
   if (inFlight) return raceSignal(inFlight, opts.signal);
 
   const run = fetchModelPublicKeyUncached(model, lane, opts, provider).finally(() => {
-    pendingAttestations.delete(key);
+    pendingAttestations.delete(`${lane} ${key}`);
   });
-  pendingAttestations.set(key, run);
+  pendingAttestations.set(`${lane} ${key}`, run);
   return run;
 }
 

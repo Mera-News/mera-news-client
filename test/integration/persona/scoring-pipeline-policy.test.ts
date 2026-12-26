@@ -472,11 +472,22 @@ describe('pickNextGatewayAction', () => {
     });
   });
 
-  it('backoff never leaves a slot idle: with nothing else to do, the backed-off job is polled', () => {
-    const only = [b(0, 'waiting-relevance')];
-    const polled = new Map([[0, NOW - 500]]); // past plain spacing, inside x4
-    const twice = new Map([[pendingPollKey(only[0]), 2]]);
-    expect(pick(only, { lastPolledAt: polled, pendingPolls: twice })).toEqual({ kind: 'poll', batchId: 0 });
+  it('with nothing else to do, a job is asked again after a quarter of its age; a failing one keeps its backoff', () => {
+    const asked = (age: number, sincePoll: number, failed = false) => {
+      const job = b(0, 'waiting-relevance', { submittedAt: NOW - age });
+      const key = pendingPollKey(job);
+      return pick([job], {
+        lastPolledAt: new Map([[0, NOW - sincePoll]]),
+        pendingPolls: new Map([[key, 20]]),
+        failedPolls: new Set(failed ? [key] : []),
+      }) !== null;
+    };
+    expect(asked(1_500, 500)).toBe(true); // every tick
+    expect(asked(8_000, 1_900)).toBe(false);
+    expect(asked(8_000, 2_000)).toBe(true);
+    expect(asked(60_000, 6_300)).toBe(false); // the full backoff
+    expect(asked(60_000, 6_400)).toBe(true);
+    expect(asked(1_500, 500, true)).toBe(false);
   });
 
   it('a job that stays unfinished asks ever more rarely, up to 6.4 s, so it cannot starve the jobs after it', () => {

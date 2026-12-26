@@ -64,9 +64,8 @@ export function prewarmCloudChat(opts: { ping?: boolean; routing?: boolean } = {
   // THE TOP TWO PROFILES OF EACH LANE, once each (today: both NEAR Qwen
   // models). On launch the routing table is fetched alongside; until it
   // answers the built-in order decides. Later profiles attest lazily, inside the build of
-  // the send that reaches them: every gateway call takes a limiter grant, and
-  // each extra fetch here pushes pingModel(), the dominant cold-start cost this
-  // file exists for, a further interval out.
+  // the send that reaches them: each
+  // fetch here spends from the key-report allowance a chat turn may need.
   void Promise.allSettled([
     ...profilesToPreattest().map((p) => attestProfile(p, 'interactive')),
     getJwtToken(),

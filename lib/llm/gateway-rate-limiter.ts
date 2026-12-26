@@ -7,10 +7,11 @@
 //
 // ONE ALLOWANCE PER ROUTE. Each is a token bucket: GATEWAY_BURST requests may
 // leave at once, then one more every GATEWAY_REFILL_MS. Over any 60 seconds that
-// is at most 10 + 50 = 60 requests, whatever the mix; the gateway allows 90. A
-// bucket rather than a "60 in the last minute" count because a count that runs
-// out stops the route for the rest of the minute, while an empty bucket never
-// makes its next caller wait longer than one refill.
+// is at most 10 + 50 = 60 requests, whatever the mix; the gateway allows 90.
+// Polls refill slower (RESULTS_REFILL_MS). A bucket rather than a "60 in the
+// last minute" count because a count that runs out stops the route for the rest
+// of the minute, while an empty bucket never makes its next caller wait longer
+// than one refill.
 //
 // TWO LANES per route.
 //   interactive — a person is waiting (chat turns, the prewarm, web search
@@ -49,6 +50,13 @@ export const GATEWAY_BURST = 10;
 /** One request comes back to a route's allowance this often. GATEWAY_BURST plus a
  *  minute of these is 60, which has to stay under the gateway's THROTTLE_LIMIT. */
 export const GATEWAY_REFILL_MS = 1200;
+
+/** The same for 'results', the one route a device can keep full for minutes: 10 + 33
+ *  a minute, so two devices scoring on one account stay under the limit together. */
+export const RESULTS_REFILL_MS = 1800;
+
+const refillMs = (route: GatewayRoute): number =>
+  route === 'results' ? RESULTS_REFILL_MS : GATEWAY_REFILL_MS;
 
 /** What background work leaves of a burst for a person's requests: more than a
  *  usual chat turn sends. */
@@ -107,21 +115,21 @@ function stateOf(route: GatewayRoute): RouteState {
  *  a 429, which pauses; switch when there is a monotonic clock that counts sleep. */
 function eligibleAt(route: GatewayRoute, lane: GatewayLane, now: number, ahead = 0): number {
   const state = stateOf(route);
-  state.fullAt = Math.min(Math.max(state.fullAt, now), now + GATEWAY_BURST * GATEWAY_REFILL_MS);
+  state.fullAt = Math.min(Math.max(state.fullAt, now), now + GATEWAY_BURST * refillMs(route));
   pauseSetAt = Math.min(pauseSetAt, now);
 
   const interactive = lane === 'interactive';
   const usable =
     GATEWAY_BURST - (interactive || BACKGROUND_ONLY.has(route) ? 0 : INTERACTIVE_RESERVE);
   return Math.max(
-    state.fullAt + (ahead + 1 - usable) * GATEWAY_REFILL_MS,
+    state.fullAt + (ahead + 1 - usable) * refillMs(route),
     pauseSetAt + (interactive ? Math.min(pauseMs, INTERACTIVE_MAX_PAUSE_MS) : pauseMs),
   );
 }
 
 /** Spend one request. Only after `eligibleAt` said yes at the same `now`. */
 function markGranted(route: GatewayRoute): void {
-  stateOf(route).fullAt += GATEWAY_REFILL_MS;
+  stateOf(route).fullAt += refillMs(route);
 }
 
 /** Head of the queue under the priority rule: interactive first, FIFO within

@@ -221,14 +221,18 @@ const POLL_INTERVAL_MS = 500;
 /** The smallest job takes about this long, so asking earlier spends a request of
  *  the /results allowance on a certain "pending". */
 const MIN_POLL_AGE_MS = 700;
-/** Minimum gap between polls OF THE SAME batch, doubled per "pending" answer up
- *  to POLL_BACKOFF_CAP times. Just under a tick, so a poll that left late in one
- *  tick is still due at the next. */
+/** Minimum gap between polls OF THE SAME batch, doubled per "pending" or failed
+ *  answer up to POLL_BACKOFF_CAP times. Just under a tick, so a poll that left
+ *  late in one tick is still due at the next. */
 const PER_BATCH_POLL_SPACING_MS = 400;
-/** 400 ms x 16. Two stuck jobs then ask less than once every 3 s between them,
- *  under the one request per 1.2 s the allowance refills; at x4 they took every
- *  one, and the batches ranked after them were never polled. */
+/** 400 ms x 16. Two stuck jobs then ask about once every 3 s between them, under
+ *  the one request per 1.8 s the /results allowance refills; at x4 they took
+ *  every one, and the batches ranked after them were never polled. */
 const POLL_BACKOFF_CAP = 4;
+/** With nothing else to do, a job is asked again after a quarter of its age, when
+ *  that is sooner than its backoff: a fast job every tick, and a finished one
+ *  never waits much longer than it took. */
+const IDLE_POLL_AGE_DIVISOR = 4;
 
 // ---------------------------------------------------------------------------
 // Persisted batch annotations
@@ -324,6 +328,8 @@ export function pickNextGatewayAction(
     refused?: ReadonlySet<'submit' | 'poll'>;
     /** Consecutive "pending" or failed answers per job, keyed by `pendingPollKey`. */
     pendingPolls?: ReadonlyMap<string, number>;
+    /** Jobs whose last poll failed, same key. */
+    failedPolls?: ReadonlySet<string>;
   },
 ): GatewayAction | null {
   const relevanceSlots = batches.filter((b) => holdsRelevanceSlot(b.phase)).length;
@@ -331,9 +337,9 @@ export function pickNextGatewayAction(
   const byRank = [...batches].sort((a, b) => a.batchId - b.batchId);
   // A clock set back leaves the stored times in the future: due, not an hour away.
   const since = (at: number): number => (at > opts.now ? Infinity : opts.now - at);
-  // Backoff only lets OTHER work go first; it must never leave a slot idle.
-  // Measured: with nothing else to do, a backed-off batch 0 waited 5.5s for
-  // its second poll and the first card with it.
+  // The second pass eases the backoff of young jobs, so that a slot does not idle
+  // while the first card waits (measured: 5.5s for batch 0's second poll). Old or
+  // failing jobs keep it: they would be asked every tick for as long as they last.
   return pass(true) ?? pass(false);
 
   function pass(backoff: boolean): GatewayAction | null {
@@ -350,8 +356,13 @@ export function pickNextGatewayAction(
       }
       if (isWaiting(b.phase)) {
         if (since(b.submittedAt ?? 0) < MIN_POLL_AGE_MS) continue;
-        const pending = backoff ? (opts.pendingPolls?.get(pendingPollKey(b)) ?? 0) : 0;
-        const spacing = PER_BATCH_POLL_SPACING_MS * 2 ** Math.min(pending, POLL_BACKOFF_CAP);
+        const key = pendingPollKey(b);
+        const pending = opts.pendingPolls?.get(key) ?? 0;
+        let spacing = PER_BATCH_POLL_SPACING_MS * 2 ** Math.min(pending, POLL_BACKOFF_CAP);
+        if (!backoff && !opts.failedPolls?.has(key)) {
+          const eased = since(b.submittedAt ?? 0) / IDLE_POLL_AGE_DIVISOR;
+          spacing = Math.min(spacing, Math.max(PER_BATCH_POLL_SPACING_MS, eased));
+        }
         if (since(opts.lastPolledAt.get(b.batchId) ?? 0) < spacing) continue;
         return { kind: 'poll', batchId: b.batchId };
       }
@@ -378,6 +389,10 @@ const lastPolledAt = new Map<number, number>();
 // Consecutive "pending" or failed answers per job (pendingPollKey), for the poll backoff
 // in pickNextGatewayAction. In memory: a fresh process starts un-backed-off.
 const pendingPolls = new Map<string, number>();
+// Jobs whose last /results fetch failed (pendingPollKey). One run of failures,
+// until no job is failing any more, is one error report.
+const failedPolls = new Set<string>();
+let failureReported = false;
 // A pending kickPollTick (see doDrain).
 let pollKickTimer: ReturnType<typeof setTimeout> | null = null;
 /** First time THIS PROCESS checked a batch outside the background task. The
@@ -1197,6 +1212,7 @@ async function runGatewayActions(
       skip,
       refused,
       pendingPolls,
+      failedPolls,
     });
     if (!action) return 'idle';
     // Another caller is working on it: a poll would spend a request to learn
@@ -2065,14 +2081,18 @@ async function checkBatchHeld(
       batch.capabilityToken || undefined,
       { submittedAt: batch.submittedAt, signal: io?.signal },
     );
+    failedPolls.delete(pendingPollKey(batch));
+    if (failedPolls.size === 0) failureReported = false;
   } catch (err) {
     // Task: a missing JWT or a network error ends this check quietly. The batch
     // stays waiting for the next run or the next open; nothing is requeued.
     if (task) {
       return err instanceof TaskNoAuthError ? { kind: 'no-auth' } : { kind: 'error' };
     }
+    failedPolls.add(pendingPollKey(batch));
     // expo fetch throws a plain Error for a native cancel, and the text is localized, so non-English devices still report.
-    if (!isCancellationError(err) && !isNativeFetchCancel(err)) {
+    if (!failureReported && !isCancellationError(err) && !isNativeFetchCancel(err)) {
+      failureReported = true;
       logger.captureException(err, {
         tags: { service: 'scoring-pipeline', step: 'fetch', batchId: String(batch.batchId) },
       });
@@ -2088,6 +2108,7 @@ async function checkBatchHeld(
       logger.warn(
         `${TAG} batch ${batch.batchId} fetch threw + waiting ${Math.round(age / 1000)}s — stale, requeue/fail`,
       );
+      failedPolls.delete(pendingPollKey(batch)); // its next job is a new one
       await requeueWaitingOrFail(batch, 'stale', context);
       return { kind: 'requeued' };
     }
@@ -2978,6 +2999,9 @@ async function doFinalize(
   await refreshUi(context);
   await clearPipeline();
   stopPoller();
+  pendingPolls.clear();
+  failedPolls.clear();
+  failureReported = false;
 
   // Stamp the "last finished processing run" timestamp — cloud runs previously
   // never did this (only the on-device path in SuggestionSyncService did), so
@@ -3832,6 +3856,8 @@ export function _resetForTests(): void {
   finalizeInFlight = null;
   lastPolledAt.clear();
   pendingPolls.clear();
+  failedPolls.clear();
+  failureReported = false;
   if (pollKickTimer) clearTimeout(pollKickTimer);
   pollKickTimer = null;
   pollTickRunning = false;

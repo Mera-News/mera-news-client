@@ -7,6 +7,7 @@ import {
   _resetForTests,
   GATEWAY_BURST,
   GATEWAY_REFILL_MS,
+  RESULTS_REFILL_MS,
   INTERACTIVE_MAX_PAUSE_MS,
   INTERACTIVE_RESERVE,
   interactiveWaitMs,
@@ -112,8 +113,14 @@ describe('one allowance per route', () => {
     }
   });
 
-  it('a long queue never stalls: after the burst, one grant every refill to the end', async () => {
+  it('polls of two devices on one account fit the 90 a minute the gateway allows, however many are due', async () => {
     const at = queue('results', 'background', 200);
+    await pass(5 * 60_000);
+    expect(2 * mostInAMinute(at)).toBeLessThan(90);
+  });
+
+  it('a long queue never stalls: after the burst, one grant every refill to the end', async () => {
+    const at = queue('submit', 'background', 200);
     await pass(200 * GATEWAY_REFILL_MS);
     expect(at).toHaveLength(200);
     expect(at.slice(GATEWAY_BURST - 1).every((t, i) => t === i * GATEWAY_REFILL_MS)).toBe(true);
@@ -216,8 +223,8 @@ describe('a clock that jumps', () => {
   it('set back an hour: waits one refill, not an hour', async () => {
     drainBackground('results');
     jest.setSystemTime(NOW - 3_600_000);
-    expect(msUntilNextGrant('results')).toBeLessThanOrEqual(GATEWAY_REFILL_MS);
-    await pass(GATEWAY_REFILL_MS);
+    expect(msUntilNextGrant('results')).toBeLessThanOrEqual(RESULTS_REFILL_MS);
+    await pass(RESULTS_REFILL_MS);
     expect(tryTakeImmediate('results')).toBe(true);
   });
 
