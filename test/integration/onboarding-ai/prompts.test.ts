@@ -3,7 +3,7 @@ import { buildOnboardingPrompt, type OnboardingPromptInput } from '@/lib/onboard
 const INPUTS: OnboardingPromptInput[] = [
   { task: 'follow-hints', country: 'Netherlands', headlines: ['Rail strike halts trains', 'Housing bill passes'] },
   { task: 'follow-today', country: 'Netherlands', headlines: ['Rail strike halts trains'], world: ['Talks resume'], today: '2026-12-24' },
-  { task: 'follow-complete', country: 'Netherlands', typed: 'housing cr', picked: ['Rail Strikes'], today: '2026-11-30' },
+  { task: 'follow-complete', country: 'Netherlands', typed: 'housing cr', meant: ['Dutch housing crisis'], headlines: ['Rents rise again'], picked: ['Rail Strikes'] },
   { task: 'fact-hints', country: 'Netherlands', place: 'Nieuw-West, Amsterdam' },
   { task: 'places', country: 'Netherlands', typed: 'niew west' },
   { task: 'clean-fact', country: 'Netherlands', typed: 'work as nurse in olvg', place: 'Amsterdam' },
@@ -79,17 +79,21 @@ describe('onboarding prompts', () => {
     expect(p.prompt.split('\n').pop()).toBe('Write every kind in Hindi.');
   });
 
-  it('asks for one home-country story before the typed text, and ends on the label language', () => {
-    const p = buildOnboardingPrompt({ task: 'follow-complete', country: 'Netherlands', typed: 'space', picked: [], today: '2026-12-01' }, 'cloud', 'Hindi');
-    const lines = p.prompt.split('\n');
-    expect(lines.at(-3)).toBe('At least one story is the version in: Netherlands, naming that country in its label and its search.');
-    expect(lines.at(-2)).toBe('Typed so far: space');
-    expect(lines.at(-1)).toMatch(/^Write every label in Hindi/);
+  it('puts the headlines before the typed text, says what it was taken to mean, and ends on the label language', () => {
+    const input = { task: 'follow-complete', country: 'Netherlands', typed: 'space', meant: ['European space launch', 'space station'], headlines: ['Rocket test delayed', 'Crew returns'] } as const;
+    const none = buildOnboardingPrompt({ ...input, picked: [] }, 'cloud', 'Hindi');
+    expect(none.prompt.split('\n').slice(1, -1)).toEqual([
+      'Headlines:', '1. Rocket test delayed', '2. Crew returns', 'Typed so far: space', 'Most likely meant: European space launch; space station',
+    ]);
+    expect(none.prompt.split('\n').at(-1)).toMatch(/^The headlines are in English; write every label in Hindi, translated/);
+    expect(buildOnboardingPrompt({ ...input, picked: ['Moon base'] }, 'cloud', 'Hindi').prompt).toContain('Already picked: Moon base');
   });
 
-  it('lists picked stories only when there are some', () => {
-    const none = buildOnboardingPrompt({ task: 'follow-complete', country: 'India', typed: 'cri', picked: [], today: '2026-11-30' }, 'cloud', 'Hindi');
-    expect(none.prompt).not.toContain('Already picked');
+  it.each(['cloud', 'device'] as const)('asks on %s what the typed words mean, in English searches', (base) => {
+    const p = buildOnboardingPrompt({ task: 'follow-search', country: 'India', typed: 'cri' }, base, 'Hindi');
+    expect(p.prompt).toBe('Country: India\nTyped so far: cri');
+    expect(p.system).not.toMatch(/[–—]|\{\{/);
+    if (base === 'device') expect(p.system.split(/\s+/).length).toBeLessThan(150);
   });
 });
 

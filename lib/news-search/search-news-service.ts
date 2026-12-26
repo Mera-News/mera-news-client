@@ -71,6 +71,7 @@ export type NewsSearchResult =
 export async function searchNews(
   query: string,
   limit: number = SEARCH_NEWS_MAX_RESULTS,
+  context: { noSyncStatus?: boolean } = {},
 ): Promise<NewsSearchResult> {
   const trimmed = query.trim();
   if (trimmed.length < SEARCH_NEWS_MIN_QUERY_LENGTH) {
@@ -82,6 +83,7 @@ export async function searchNews(
       query: SEARCH_NEWS,
       variables: { query: trimmed, limit },
       fetchPolicy: 'no-cache',
+      context,
     });
     return { ok: true, hits: data?.searchNews ?? [] };
   } catch (error) {

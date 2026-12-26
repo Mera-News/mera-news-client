@@ -2,9 +2,10 @@
 // returns null when skipped or unreachable, so a screen falls back to what it has.
 import { comparableStatement } from '../mera-harness/core/prose';
 import type { Place } from '../mera-harness';
+import { searchNews } from '../news-search/search-news-service';
 import { lookupPlace } from '../place-service';
 import { allLatin, cleanModelText, isNonLatin, namesKept, records, text } from './clean';
-import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_OPTIONS, MAX_HINTS, MAX_PLACES, MAX_TODAY_TOPICS, type FactKind } from './prompts';
+import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_HEADLINES, MAX_FOLLOW_OPTIONS, MAX_FOLLOW_SEARCHES, MAX_HINTS, MAX_PLACES, MAX_TODAY_TOPICS, type FactKind } from './prompts';
 import { runTask, type OnboardingCallOptions } from './run';
 
 export { cleanModelText } from './clean';
@@ -107,47 +108,86 @@ export async function suggestFollowHints(input: HotInput, opts: OnboardingCallOp
   return stories && stories.map((s) => s.label);
 }
 
+/** A dated search stops matching when the year turns; the prompt's rule alone did not hold it. */
+const undated = (v: unknown) => text(text(v).replace(/\b(19|20)\d{2}\b/g, ''));
+
+/** How long a suggestion waits for the news search. */
+const NEWS_WAIT_MS = 2500;
+
+/** Headlines Mera has on each search, the best of every search first; null when none of them answered. */
+async function headlinesOn(searches: readonly string[]): Promise<string[] | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), NEWS_WAIT_MS);
+  });
+  // A failure here is no failed feed sync.
+  const found = await Promise.all(searches.map((s) => Promise.race([searchNews(s, undefined, { noSyncStatus: true }), late])));
+  clearTimeout(timer);
+  const lists = found.flatMap((r) => (r?.ok ? [r.hits.map((h) => text(h.title_en)).filter(Boolean)] : []));
+  if (lists.length === 0) return null;
+  const longest = Math.max(...lists.map((l) => l.length));
+  const ranked = Array.from({ length: longest }, (_, i) => lists.flatMap((l) => l[i] ?? [])).flat();
+  return [...new Set(ranked)].slice(0, MAX_FOLLOW_HEADLINES);
+}
+
 // The typed text is not taken: a model row equal to it replaces the reader's own row.
-function followRows(value: unknown, picked: readonly string[]): FollowSuggestion[] {
+function followRows(value: unknown, picked: readonly string[], headlines: number): FollowSuggestion[] {
   const taken = new Set(picked.map(norm));
   const rows: FollowSuggestion[] = [];
   for (const r of records(value, 'options')) {
     const label = text(r.label);
-    // A dated search stops matching when the year turns; the prompt's rule alone did not hold it.
-    const search = text(text(r.search).replace(/\b(19|20)\d{2}\b/g, ''));
+    const search = undated(r.search);
+    // A story no headline shows is from the model's memory: a follow of it would find nothing.
+    const n = Number(r.headline);
+    if (!Number.isInteger(n) || n < 1 || n > headlines) continue;
     if (!label || !search || taken.has(norm(label)) || taken.has(norm(search))) continue;
-    taken.add(norm(label));
+    taken.add(norm(label)).add(norm(search));
     rows.push({ label, search });
     if (rows.length === MAX_FOLLOW_OPTIONS) break;
   }
   return rows;
 }
 
-/** Story options for what the reader has typed: the typed text first, unless Mera has a row for the same words. */
+/**
+ * Story options for what the reader has typed: the typed text first, unless Mera has a row for the same
+ * words. Mera names what the words mean, searches its own news for that, and offers only stories those
+ * headlines show, so a pick has news behind it. Null when the model or the news search did not answer.
+ */
 export async function completeFollow(
   input: { typed: string; country: OnboardingCountry; picked: readonly string[] },
   opts: OnboardingCallOptions,
 ): Promise<FollowSuggestion[] | null> {
   const typed = input.typed.trim();
   if (!typed) return null;
-  const today = new Date().toISOString().slice(0, 10);
-  const ask = () => runTask({ task: 'follow-complete', country: input.country.name, typed, picked: input.picked, today }, opts);
+  const own: FollowSuggestion = { label: typed, search: typed, own: true };
+  const meaning = await runTask({ task: 'follow-search', country: input.country.name, typed }, opts);
+  if (meaning === null) return null;
+  const said = (meaning as { searches?: unknown }).searches;
+  // What the reader is typing never goes to the server as it is, only what it was taken to mean.
+  const meant = [...new Map((Array.isArray(said) ? said : []).map(undated).map((s) => [norm(s), s])).values()]
+    .filter((s) => s && norm(s) !== norm(typed))
+    .slice(0, MAX_FOLLOW_SEARCHES);
+  if (meant.length === 0) return [own];
+  const headlines = await headlinesOn(meant);
+  if (headlines === null) return null;
+  if (headlines.length === 0) return [own];
+  const ask = () => runTask({ task: 'follow-complete', country: input.country.name, typed, meant, headlines, picked: input.picked }, opts);
   const value = await ask();
   if (value === null) return null;
-  let rows = followRows(value, input.picked);
+  let rows = followRows(value, input.picked, headlines.length);
   // The model fails the language a whole answer at a time (a story known by an English name came back
   // all English on 1 to 3 of 15 Hindi calls even with the rule last), so one more ask is the lever.
   const nonLatin = isNonLatin(opts.language);
   if (nonLatin && rows.length > 0 && rows.every((r) => allLatin(r.label))) {
     const again = await ask();
-    if (again !== null) rows = followRows(again, input.picked);
+    if (again !== null) rows = followRows(again, input.picked, headlines.length);
   }
   // A mixed answer (seen on device, through the router) keeps only its rows in the reader's script.
   const inScript = nonLatin ? rows.filter((r) => !allLatin(r.label)) : rows;
   const mera = inScript.length > 0 ? inScript : rows;
   // Mera's row for the same words wins; otherwise the reader's own words lead.
   if (mera.some((r) => norm(r.label) === norm(typed))) return mera;
-  return [{ label: typed, search: typed, own: true }, ...mera];
+  return [own, ...mera];
 }
 
 /** Endings for "I ...", in the reader's language. */

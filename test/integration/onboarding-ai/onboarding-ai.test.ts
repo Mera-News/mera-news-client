@@ -23,6 +23,23 @@ const OPTS = { language: 'en' };
 const hot = (...labels: string[]) => ({ hints: labels.map((text) => ({ text, headline: 1 })) });
 const reply = (value: unknown) => () => JSON.stringify(value);
 const tokens = (value: unknown) => () => [JSON.stringify(value)];
+/** The two asks behind a typed story: what the words mean, then the stories today's headlines hold of it. */
+const meaning = (...searches: string[]) => JSON.stringify({ searches });
+const isMeaning = (call: { messages: { content: string }[] }) => !String(call.messages[1].content).includes('Headlines:');
+const follow = (options: unknown, searches = ['Netherlands housing']) =>
+  mockGateway((call) => (isMeaning(call as never) ? meaning(...searches) : JSON.stringify({ options })));
+const newsHit = (title_en: string) => ({ _id: title_en, title_en, pubDate: '2026-12-26T08:00:00.000Z', score: 1 });
+const searchedFor: string[] = [];
+/** In small steps, so the mocked news search answers inside its few virtual seconds. */
+const complete = (...args: Parameters<typeof completeFollow>) => run(completeFollow(...args), 60_000, 5);
+/** Mera's news: the headlines a search finds, by its words; `null` leaves the search failing. */
+const news = (found: Record<string, string[]> | string[] | null, ms = 0) =>
+  mockGql('SearchNews', async (v) => {
+    searchedFor.push(String(v.query));
+    if (ms) await new Promise((r) => setTimeout(r, ms));
+    if (!found) throw new Error('down');
+    return { searchNews: (Array.isArray(found) ? found : (found[String(v.query)] ?? [])).map(newsHit) };
+  });
 const place = (city: string, extra: Record<string, unknown> = {}) => ({
   _id: city, city, region: 'North Holland', countryCode: 'NL', displayName: `${city}, NL`,
   normalized: city.toLowerCase(), population: 1000, search_keys: [city.toLowerCase()], ...extra,
@@ -35,6 +52,8 @@ beforeEach(async () => {
   useMeraProtocolStore.setState({ processingMode: ProcessingMode.Cloud });
   useNetworkStore.setState({ isConnected: true });
   useChatReadiness.setState({ status: 'idle' });
+  searchedFor.length = 0;
+  server.use(news(['Rents rise again', 'Mortgage rates fall', 'Rail strike halts trains']));
 });
 
 describe('cleanModelText', () => {
@@ -99,15 +118,15 @@ describe('cloud mode', () => {
   });
 
   it('labels follow suggestions with the follow lane, which stays open without Mera AI access', async () => {
-    server.use(...mockGateway(reply({ ...hot('Rail strikes'), options: [{ label: 'Rent Caps', search: 'rent caps' }] })));
+    server.use(...mockGateway(reply({ ...hot('Rail strikes'), searches: ['rents'], options: [{ headline: 1, label: 'Rent Caps', search: 'rent caps' }] })));
     await run(suggestFollowHints({ country: NL, headlines: ['Rail strike halts trains'] }, OPTS));
-    await run(completeFollow({ typed: 'housing', country: NL, picked: [] }, OPTS));
-    expect(gatewayCalls('chat').map((c) => c.headers['x-mera-lane'])).toEqual(['follow', 'follow']);
+    await complete({ typed: 'housing', country: NL, picked: [] }, OPTS);
+    expect(gatewayCalls('chat').map((c) => c.headers['x-mera-lane'])).toEqual(['follow', 'follow', 'follow']);
   });
 
   it('puts the typed row first, before Mera rows, when no Mera row says the same thing', async () => {
-    server.use(...mockGateway(reply({ options: [{ label: 'Rent Caps', search: 'rent caps Netherlands' }] })));
-    const rows = await run(completeFollow({ typed: 'housing', country: NL, picked: [] }, OPTS));
+    server.use(...follow([{ headline: 1, label: 'Rent Caps', search: 'rent caps Netherlands' }]));
+    const rows = await complete({ typed: 'housing', country: NL, picked: [] }, OPTS);
     expect(rows).toEqual([
       { label: 'housing', search: 'housing', own: true },
       { label: 'Rent Caps', search: 'rent caps Netherlands' },
@@ -115,14 +134,14 @@ describe('cloud mode', () => {
   });
 
   it("drops the typed row when Mera has the same words, drops picked labels, and keeps no year in a search", async () => {
-    server.use(...mockGateway(reply({ options: [
-      { label: 'Housing Crisis', search: 'housing crisis' },
-      { label: 'Rent Caps', search: 'rent caps Netherlands' },
-      { label: 'Rail Strikes', search: 'rail strikes' },
-      { label: 'Other', search: 'housing  crisis' },
-      { label: 'Mortgages', search: 'mortgage rates 2026' },
-    ] })));
-    const rows = await run(completeFollow({ typed: 'housing crisis', country: NL, picked: ['Rail Strikes'] }, OPTS));
+    server.use(...follow([
+      { headline: 1, label: 'Housing Crisis', search: 'housing crisis' },
+      { headline: 1, label: 'Rent Caps', search: 'rent caps Netherlands' },
+      { headline: 3, label: 'Rail Strikes', search: 'rail strikes' },
+      { headline: 1, label: 'Other', search: 'housing  crisis' },
+      { headline: 2, label: 'Mortgages', search: 'mortgage rates 2026' },
+    ]));
+    const rows = await complete({ typed: 'housing crisis', country: NL, picked: ['Rail Strikes'] }, OPTS);
     expect(rows).toEqual([
       { label: 'Housing Crisis', search: 'housing crisis' },
       { label: 'Rent Caps', search: 'rent caps Netherlands' },
@@ -130,34 +149,93 @@ describe('cloud mode', () => {
     ]);
   });
 
-  it('for a reader in a non-Latin script, asks once more when no label is in that script', async () => {
-    const english = { options: [{ label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }] };
-    const hindi = { options: [{ label: 'इसरो गगनयान मिशन', search: 'ISRO Gaganyaan mission' }] };
-    let n = 0;
-    server.use(...mockGateway(() => JSON.stringify(n++ === 0 ? english : hindi)));
-    const rows = await run(completeFollow({ typed: 'अंतरिक्ष', country: NL, picked: [] }, { language: 'hi' }));
-    expect(rows?.map((r) => r.label)).toEqual(['अंतरिक्ष', 'इसरो गगनयान मिशन']);
-    expect(gatewayCalls('chat')).toHaveLength(2);
+  it("offers only stories today's headlines hold: a row with no such headline goes, the typed words stay", async () => {
+    server.use(
+      news({ 'Glastonbury Festival': ['Supermoon over Glastonbury Tor', 'Festival season opens'], 'Glastonbury lineup': ['Festival season opens', 'Band splits up'] }),
+      ...follow(
+        [
+          { headline: 1, label: 'Glastonbury Tor', search: 'Glastonbury Tor' },
+          { headline: 4, label: 'Glastonbury Tickets', search: 'Glastonbury tickets' },
+          { headline: 0, label: 'Glastonbury Lineup', search: 'Glastonbury lineup' },
+          { label: 'Glastonbury Weather', search: 'Glastonbury weather' },
+        ],
+        ['Glastonbury Festival', 'Glastonbury lineup'],
+      ),
+    );
+    const rows = await complete({ typed: 'glasto', country: NL, picked: [] }, OPTS);
+    expect(rows).toEqual([
+      { label: 'glasto', search: 'glasto', own: true },
+      { label: 'Glastonbury Tor', search: 'Glastonbury Tor' },
+    ]);
+    const sent = String(gatewayCalls('chat')[1].messages[1].content);
+    // Each headline once, the best of every search first.
+    expect(sent).toContain('Headlines:\n1. Supermoon over Glastonbury Tor\n2. Festival season opens\n3. Band splits up\n');
   });
 
-  it('drops Latin-only labels from a mixed answer for a non-Latin reader, with no second ask', async () => {
-    server.use(...mockGateway(reply({ options: [
-      { label: 'ISRO चंद्रयान मिशन', search: 'ISRO Chandrayaan mission' },
-      { label: 'NASA Artemis Moon Program', search: 'NASA Artemis program' },
-      { label: 'SpaceX Starship Launch', search: 'SpaceX Starship launch' },
-    ] })));
-    const rows = await run(completeFollow({ typed: 'अंतरिक्ष अन्वेषण', country: NL, picked: [] }, { language: 'hi' }));
-    expect(rows?.map((r) => r.label)).toEqual(['अंतरिक्ष अन्वेषण', 'ISRO चंद्रयान मिशन']);
+  it('never sends the typed text to the server, however Mera reads it', async () => {
+    server.use(...follow([{ headline: 1, label: 'Rent Caps', search: 'rent caps' }], ['Hous', 'housing crisis', 'rent caps 2026']));
+    await complete({ typed: ' hous ', country: NL, picked: [] }, OPTS);
+    expect(searchedFor.sort()).toEqual(['housing crisis', 'rent caps']);
+  });
+
+  it.each([
+    ['the words name no story', [], ['Rents rise']],
+    ['Mera has no news of it', ['Glastonbury Festival'], []],
+  ])('only the typed words, with no second ask, when %s', async (_, searches, found) => {
+    server.use(news(found), ...follow([{ headline: 1, label: 'Made Up', search: 'made up' }], searches));
+    expect(await complete({ typed: 'glasto', country: NL, picked: [] }, OPTS)).toEqual([{ label: 'glasto', search: 'glasto', own: true }]);
     expect(gatewayCalls('chat')).toHaveLength(1);
   });
 
-  it('keeps the second answer as it is, and never asks again for a Latin-script reader', async () => {
-    server.use(...mockGateway(reply({ options: [{ label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }] })));
-    const hi = await run(completeFollow({ typed: 'isro', country: NL, picked: [] }, { language: 'hi' }));
-    expect(hi?.map((r) => r.label)).toEqual(['isro', 'ISRO Gaganyaan Mission']);
-    expect(gatewayCalls('chat')).toHaveLength(2);
-    await run(completeFollow({ typed: 'isro', country: NL, picked: [] }, { language: 'nl' }));
+  it('a news search that fails or takes too long suggests nothing, and says so, so it is asked again', async () => {
+    for (const down of [news(null), news(['Rents rise'], 60_000)]) {
+      // Its own words: Apollo joins an equal search still in flight, and this one never ends.
+      server.use(down, ...follow([{ headline: 1, label: 'Rent Caps', search: 'rent caps' }], ['unanswered search']));
+      const started = Date.now();
+      expect(await complete({ typed: 'housing', country: NL, picked: [] }, OPTS)).toBeNull();
+      expect(Date.now() - started).toBeLessThan(4_000);
+    }
+  });
+
+  it('goes on with the searches that answered', async () => {
+    server.use(
+      mockGql('SearchNews', async (v) => {
+        if (v.query === 'slow one') await new Promise((r) => setTimeout(r, 60_000));
+        return { searchNews: [newsHit('Rents rise again')] };
+      }),
+      ...follow([{ headline: 1, label: 'Rent Caps', search: 'rent caps' }], ['slow one', 'rents']),
+    );
+    expect((await complete({ typed: 'housing', country: NL, picked: [] }, OPTS))?.map((r) => r.label)).toEqual(['housing', 'Rent Caps']);
+  });
+
+  it('for a reader in a non-Latin script, asks once more when no label is in that script', async () => {
+    const english = { options: [{ headline: 1, label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }] };
+    const hindi = { options: [{ headline: 1, label: 'इसरो गगनयान मिशन', search: 'ISRO Gaganyaan mission' }] };
+    let n = 0;
+    server.use(...mockGateway((call) => (isMeaning(call as never) ? meaning('ISRO') : JSON.stringify(n++ === 0 ? english : hindi))));
+    const rows = await complete({ typed: 'अंतरिक्ष', country: NL, picked: [] }, { language: 'hi' });
+    expect(rows?.map((r) => r.label)).toEqual(['अंतरिक्ष', 'इसरो गगनयान मिशन']);
     expect(gatewayCalls('chat')).toHaveLength(3);
+  });
+
+  it('drops Latin-only labels from a mixed answer for a non-Latin reader, with no second ask', async () => {
+    server.use(...follow([
+      { headline: 1, label: 'ISRO चंद्रयान मिशन', search: 'ISRO Chandrayaan mission' },
+      { headline: 2, label: 'NASA Artemis Moon Program', search: 'NASA Artemis program' },
+      { headline: 3, label: 'SpaceX Starship Launch', search: 'SpaceX Starship launch' },
+    ]));
+    const rows = await complete({ typed: 'अंतरिक्ष अन्वेषण', country: NL, picked: [] }, { language: 'hi' });
+    expect(rows?.map((r) => r.label)).toEqual(['अंतरिक्ष अन्वेषण', 'ISRO चंद्रयान मिशन']);
+    expect(gatewayCalls('chat')).toHaveLength(2);
+  });
+
+  it('keeps the second answer as it is, and never asks again for a Latin-script reader', async () => {
+    server.use(...follow([{ headline: 1, label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }]));
+    const hi = await complete({ typed: 'isro', country: NL, picked: [] }, { language: 'hi' });
+    expect(hi?.map((r) => r.label)).toEqual(['isro', 'ISRO Gaganyaan Mission']);
+    expect(gatewayCalls('chat')).toHaveLength(3);
+    await complete({ typed: 'isro', country: NL, picked: [] }, { language: 'nl' });
+    expect(gatewayCalls('chat')).toHaveLength(5);
   });
 
   it('drops a place whose city does not resolve and resolves each city once', async () => {
@@ -315,6 +393,14 @@ describe('cloud mode', () => {
 });
 
 describe('on-device mode', () => {
+  it("names, searches and picks on the phone; only the English searches reach Mera's server", async () => {
+    installLlama({ tokens: [JSON.stringify({ searches: ['Dutch rent caps'], options: [{ headline: 2, label: 'Huurplafond', search: 'Dutch rent caps' }] })] });
+    const rows = await complete({ typed: 'huurpl', country: NL, picked: [] }, { language: 'nl' });
+    expect(rows).toEqual([{ label: 'huurpl', search: 'huurpl', own: true }, { label: 'Huurplafond', search: 'Dutch rent caps' }]);
+    expect(searchedFor).toEqual(['Dutch rent caps']);
+    expect(gatewayCalls('chat')).toHaveLength(0);
+  });
+
   it('runs on the phone and never reaches the gateway', async () => {
     installLlama(tokens({ hints: ['device one', 'device two'] }));
     expect(await run(suggestFactHints({ country: NL, place: 'Amsterdam' }, OPTS))).toEqual(['device one', 'device two']);

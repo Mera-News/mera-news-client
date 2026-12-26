@@ -7,16 +7,18 @@ import type { JsonSchema } from '../mera-protocol-toolkit/core/structured-json';
 import { IDENTITY_LINE } from '../mera-harness/core/identity';
 import { asUntrusted } from '../news-harness/prompts/untrusted-text';
 
-export type OnboardingTask = 'follow-hints' | 'follow-world' | 'follow-today' | 'follow-complete' | 'fact-hints' | 'places' | 'clean-fact';
+export type OnboardingTask = 'follow-hints' | 'follow-world' | 'follow-today' | 'follow-search' | 'follow-complete' | 'fact-hints' | 'places' | 'clean-fact';
 export type PromptBase = 'cloud' | 'device';
 
-/** Word caps on a follow suggestion, the same figures the follow card uses. */
+/** The word cap on a follow suggestion's name, the same figure the follow card uses. */
 export const MAX_LABEL_WORDS = 6;
-export const MAX_SEARCH_WORDS = 8;
 export const MAX_HINTS = 5;
 /** Topics the follow hints task returns: the "big today" chips. */
 export const MAX_TODAY_TOPICS = 10;
-export const MAX_FOLLOW_OPTIONS = 20;
+export const MAX_FOLLOW_OPTIONS = 8;
+/** News searches for what a reader typed, and the headlines of them the follow-complete call reads. */
+export const MAX_FOLLOW_SEARCHES = 3;
+export const MAX_FOLLOW_HEADLINES = 75;
 export const MAX_PLACES = 5;
 export const MAX_FACT_VERSIONS = 3;
 /** Headlines given to the follow hints call, per list (the country's, then the world's). */
@@ -41,7 +43,8 @@ export type OnboardingPromptInput =
   | { task: 'follow-hints'; country: string; headlines: readonly string[]; world?: readonly string[] }
   | { task: 'follow-world'; today: string }
   | { task: 'follow-today'; country: string; headlines: readonly string[]; world?: readonly string[]; today: string }
-  | { task: 'follow-complete'; country: string; typed: string; picked: readonly string[]; today: string }
+  | { task: 'follow-search'; country: string; typed: string }
+  | { task: 'follow-complete'; country: string; typed: string; meant: readonly string[]; headlines: readonly string[]; picked: readonly string[] }
   | { task: 'fact-hints'; country: string; place?: string | null }
   | { task: 'places'; country: string; typed: string }
   | { task: 'clean-fact'; country: string; newsOnly?: boolean; typed: string; place?: string | null };
@@ -89,13 +92,15 @@ export const ONBOARDING_SCHEMAS: Record<OnboardingTask, JsonSchema> = {
     properties: { national: picks(3, 'Stories the whole country talks about'), small: picks(5, 'Smaller, surprising stories') },
     required: ['national', 'small'],
   },
+  'follow-search': wrap('searches', list(str('One English news search'), MAX_FOLLOW_SEARCHES, 'Most likely first')),
   'follow-complete': wrap('options', list({
     type: 'object',
     properties: {
+      headline: { type: 'integer', description: 'The number of a headline about it' },
       label: str(`The story name shown to the user, ${MAX_LABEL_WORDS} words or fewer`),
-      search: str(`An English news search of ${MAX_SEARCH_WORDS} words or fewer`),
+      search: str('The same name in English, 2 to 5 words'),
     },
-    required: ['label', 'search'],
+    required: ['headline', 'label', 'search'],
   }, MAX_FOLLOW_OPTIONS, 'Most likely first')),
   'fact-hints': HINTS,
   places: wrap('places', list({
@@ -119,7 +124,7 @@ export const ONBOARDING_SCHEMAS: Record<OnboardingTask, JsonSchema> = {
 };
 
 function system(task: OnboardingTask, base: PromptBase, languageName: string): string {
-  const vars = { languageName, english: languageName === 'English', MAX_LABEL_WORDS, MAX_SEARCH_WORDS, IDENTITY_LINE };
+  const vars = { languageName, english: languageName === 'English', MAX_LABEL_WORDS, IDENTITY_LINE };
   const id = `onboarding/${task}` as const;
   return render(base === 'cloud' ? CLOUD_BASE_SLOTS[id] : DEVICE_SLOTS[id], vars);
 }
@@ -152,15 +157,17 @@ function message(input: OnboardingPromptInput, languageName: string): string {
       if (languageName !== 'English') lines.push(`Write every text in ${languageName}, even for a story best known by an English name.`);
       break;
     }
-    case 'follow-complete':
-      lines.push(`Today: ${input.today}`);
-      if (input.picked.length > 0) lines.push(line('Already picked', input.picked.join('; '), 400));
-      // A global topic got no home-country story, and a Hindi reader abroad got India's (the system's
-      // "country first" rule did not hold it); a line near the end does. The language line stays last.
-      lines.push(line('At least one story is the version in', input.country, 80) + `, naming that country in its label and its search.`);
+    case 'follow-search':
       lines.push(line('Typed so far', input.typed));
-      // Same lever as places: a topic the model knows in English pulled every label into English.
-      lines.push(`Write every label in ${languageName}, even for a story best known by an English name; every search stays in English.`);
+      break;
+    case 'follow-complete':
+      if (input.picked.length > 0) lines.push(line('Already picked', input.picked.join('; '), 400));
+      lines.push('Headlines:', ...numbered(input.headlines.slice(0, MAX_FOLLOW_HEADLINES), 0));
+      lines.push(line('Typed so far', input.typed));
+      // Without it "starm" was read as any headline with a starter in it.
+      lines.push(line('Most likely meant', input.meant.join('; '), 200));
+      // English headlines pulled a whole answer's labels into English; the last line holds them.
+      lines.push(`The headlines are in English; write every label in ${languageName}${languageName === 'English' ? '' : ', translated'}, even for a story best known by an English name. Every search stays in English.`);
       break;
     case 'fact-hints':
       if (input.place) lines.push(line('Lives in', input.place));
