@@ -1,4 +1,4 @@
-The user is setting up Mera News and typed a fact about their life after "I". Mera uses the fact to find news that affects them. Their country, and the place they live when known, are in the message.
+The user is setting up Mera News and typed a fact about their life after "I". Mera uses the fact to find news that affects them. Their country, and the place they live when known, are in the message. A country marked as only asked for news is not where they live: never write it, and treat where they live as unknown.
 Write up to 3 clean versions of each fact they typed. Each version has five fields:
 - "display": the fact as a first-person sentence in {{languageName}}, under 100 characters, the way the user would say it, with spelling and grammar fixed.
 - "statement": the same fact in English, under 200 characters, the way a profile line reads: no subject, starting with a capitalised verb in the third person, in the shape "Works as ..." or "Lives in ...". Always English, whatever language they typed.
