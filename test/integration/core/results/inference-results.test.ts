@@ -7,7 +7,7 @@ import database from '@/lib/database';
 import { clearAttestationCache } from '@/lib/e2ee/e2ee-cache';
 import { prepareE2EEContext } from '@/lib/e2ee/e2ee-service';
 import { sendInferenceRequest } from '@/lib/llm/submitInferenceJob';
-import { _resetForTests as resetLimiter } from '@/lib/llm/gateway-rate-limiter';
+import { _resetForTests as resetLimiter, INTERACTIVE_MAX_PAUSE_MS, interactiveWaitMs, msUntilNextGrant } from '@/lib/llm/gateway-rate-limiter';
 import logger from '@/lib/logger';
 import { CLOUD_SCORE_CHUNK_SIZE } from '@/lib/mera-protocol/scoring-service';
 import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
@@ -354,6 +354,16 @@ describe('fetchResults: status handling', () => {
     signOut();
     server.use(http.get(RESULTS_ROUTE, () => HttpResponse.error()));
     await expect(fetchResults('req-1', 'background', 'bg-cap')).rejects.toThrow();
+  });
+
+  it('a 429 reads as "pending" and holds the device back for the Retry-After, chat for 2 s at most', async () => {
+    captureResults(() => new HttpResponse('slow down', { status: 429, headers: { 'Retry-After': '20' } }));
+
+    await expect(fetchResults('req', 'foreground', 'cap')).resolves.toBe('pending');
+
+    expect(msUntilNextGrant('results')).toBeGreaterThan(19_000);
+    expect(msUntilNextGrant('submit')).toBeGreaterThan(19_000);
+    expect(interactiveWaitMs('chat')).toBeLessThanOrEqual(INTERACTIVE_MAX_PAUSE_MS);
   });
 
   it('throws on a non-404/401/403 HTTP error and carries the body in the message', async () => {

@@ -4,15 +4,16 @@
 // pipeline and the network is mocked.
 //
 // The foreground poller is OFF unless a test asks for it (resetPipelineWorld({ poller: true })), so a
-// test is the only driver of the run: `tick()` = one limiter spacing later + one pollTick. The real
-// limiter spaces gateway actions 1s apart, and run creation takes the first slot (attestation), so a
-// freshly created run's first batch is `queued` until the next tick.
+// test is the only driver of the run: `tick()` = long enough later for the limiter to have a request
+// again + one pollTick. An enqueue submits its batches at once; a test that needs them still `queued`
+// uses up the submits first (`leaveSubmits(0)`).
 
 import database from '@/lib/database';
 import { clearAttestationCache } from '@/lib/e2ee/e2ee-cache';
 import { addSuppression } from '@/lib/database/services/suppression-service';
 import { _resetForTests as resetLimiter } from '@/lib/llm/gateway-rate-limiter';
 import * as limiter from '@/lib/llm/gateway-rate-limiter';
+import { leaveRequests } from '@/test/helpers/limiter';
 import * as articleStore from '@/lib/database/services/scoring-pipeline-store';
 import * as scoringService from '@/lib/mera-protocol/scoring-service';
 import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
@@ -39,7 +40,7 @@ import {
 import {
   ageRows,
   batches,
-  burstUntil,
+  leaveSubmits,
   captureSubmits,
   cleanupWorld,
   currentRun,
@@ -175,11 +176,12 @@ describe('enqueueUnscoredEligible: one representative per story', () => {
 });
 
 describe('model-key validation fail-fast', () => {
-  // The run keypair is minted on a valid ecdsa attestation; the batch stays `queued` because
-  // minting took the limiter slot. The attestation then turns bad (an off-curve secp256k1 key),
+  // The run keypair is minted on a valid ecdsa attestation; the batches stay `queued` because no
+  // submit is left. The attestation then turns bad (an off-curve secp256k1 key),
   // which is what rebuildE2EEContext sees on the first submit.
   async function runThenBreakAttestation() {
     gateway({}, { curve: 'ecdsa' });
+    leaveSubmits(0);
     await seedAndEnqueue(ids(25));
     expect(await phases()).toEqual(['queued', 'queued', 'queued']);
     serveAttestationKey(offCurveKeyHex());
@@ -227,6 +229,7 @@ describe('model-key validation fail-fast', () => {
     // wedge, which made every feed-sync cycle a no-op for as long as the run stayed non-terminal.
     // Now the throw is captured, the batch goes through failOrRetrySubmit, and the drain resolves.
     gateway();
+    leaveSubmits(0);
     await seedAndEnqueue(ids(25));
     server.use(http.get('*/api/attestation/report', () => new HttpResponse('nope', { status: 400 })));
     clearAttestationCache();
@@ -246,6 +249,7 @@ describe('model-key validation fail-fast', () => {
     // throws every time cycled indefinitely and only the FeedSyncMachine stale guard broke it.
     // The batch must reach a terminal phase and let the run finalize.
     gateway();
+    leaveSubmits(0);
     await seedAndEnqueue(ids(25));
     let failedAttestations = 0;
     server.use(
@@ -259,9 +263,10 @@ describe('model-key validation fail-fast', () => {
     await tickUntil(async () => (await pipeline.getPipelineStatus()) === 'idle', 30);
 
     expect(await pipeline.getPipelineStatus()).toBe('idle');
-    // Exactly what MAX_BATCH_ATTEMPTS (2) submit attempts cost in failed attestation fetches. A cap of
-    // 3 makes it 9; a missing cap never reaches idle.
-    expect(failedAttestations).toBe(6);
+    // Three batches x MAX_BATCH_ATTEMPTS (2), plus one when the post-finalize kick has already tried a
+    // new run. A cap of 3 makes it 9; a missing cap never reaches idle.
+    expect(failedAttestations).toBeGreaterThanOrEqual(6);
+    expect(failedAttestations).toBeLessThanOrEqual(7);
     expect(useForYouStore.getState().lastProcessingRunFinishedAt).not.toBeNull();
     expect(gatewayCalls('job')).toHaveLength(0);
     await letKickPlayOut();
@@ -700,11 +705,9 @@ describe('cold-start poll latency (Knob 2)', () => {
     expect((await batches())[0].phase).toBe('waiting-relevance');
   }
 
-  // MIN_POLL_AGE_MS is now 0 for every feed — the old 15s settling delay put a
-  // hard floor under the first scored paint even when the job was already done,
-  // and the gateway rate limiter (not this gate) is what stops us hammering. So
-  // the cold/warm split these tests pinned no longer exists; both poll at once.
-  it('polls a freshly-submitted batch immediately on a COLD feed (no settling delay)', async () => {
+  // MIN_POLL_AGE_MS is under a second for every feed: a settling delay of 15s put
+  // a hard floor under the first scored paint even when the job was already done.
+  it('polls a freshly-submitted batch at the next tick on a COLD feed', async () => {
     const polls = watchResultsPolls();
     await oneWaitingBatch();
 
@@ -713,7 +716,7 @@ describe('cold-start poll latency (Knob 2)', () => {
     expect(polls).toHaveLength(1);
   });
 
-  it('polls a freshly-submitted batch immediately on a WARM feed too', async () => {
+  it('polls a freshly-submitted batch at the next tick on a WARM feed too', async () => {
     const polls = watchResultsPolls();
     await oneWaitingBatch();
     await seedArticles(['donor']);
@@ -728,8 +731,6 @@ describe('cold-start poll latency (Knob 2)', () => {
     const polls = watchResultsPolls();
     await oneWaitingBatch();
 
-    // Step past the gateway slot the SUBMIT just consumed, so this first poll
-    // is gated only by the per-batch spacing we're actually testing.
     await tick();
     expect(polls).toHaveLength(1);
 
@@ -737,7 +738,7 @@ describe('cold-start poll latency (Knob 2)', () => {
     await drive(pipeline.pollTick('foreground'));
     expect(polls).toHaveLength(1);
 
-    // Past the window (and past the limiter's own interval) — polled again.
+    // Past the window — polled again.
     later(10_000);
     await drive(pipeline.pollTick('foreground'));
     expect(polls).toHaveLength(2);
@@ -1356,6 +1357,7 @@ describe('idempotency key', () => {
     const submits = captureSubmits();
     server.use(http.post(JOBS, () => new HttpResponse('bad', { status: 400 }), { once: true }));
     await warmAttestation();
+    leaveSubmits(1);
     await seedAndEnqueue(['a0', 'a1'], { flush: true });
     // a1 got scored elsewhere after the first attempt: the rebuilt bundle for the retry carries
     // only a0.
@@ -1464,7 +1466,7 @@ describe('notes do not hold a relevance slot (end to end)', () => {
     gateway();
     holdJobs((id) => id !== batch0.requestId);
 
-    await burstUntil(async () => {
+    await tickUntil(async () => {
       const p = await phases();
       return p[0] === 'waiting-reasons' && p[3] === 'waiting-relevance';
     });
@@ -1477,15 +1479,13 @@ describe('notes do not hold a relevance slot (end to end)', () => {
 
 describe('the drain yields to an earlier batch (measured regression)', () => {
   // Hydration enqueues every few hundred ms and each enqueue drains. A drain
-  // that only looked at fresh submits spent every slot on batches 1-3 while
+  // that only looked at fresh submits went on with batches 1-3 while
   // batch 0's finished one-call job went unpolled for 11s.
   it('an enqueue still submits the next batch right after batch 0 (a 0s-old job is not worth a poll)', async () => {
     gateway({}, { pendingPolls: 999 });
     await warmAttestation();
     await seedAndEnqueue(ids(5)); // batch 0
     expect(await phases()).toEqual(['waiting-relevance']);
-    // A limiter slot free the instant after batch 0's submit: its job is 0s old.
-    resetLimiter();
     await seedArticles(ids(10, 'b'));
 
     await drive(pipeline.enqueueCandidates(ids(10, 'b'))); // batch 1
@@ -1568,7 +1568,7 @@ describe('foreground poller', () => {
   });
 
   // Hydration enqueues every few hundred ms and each enqueue drains. A drain that only looked at
-  // fresh submits spent every slot on batches 1-3 while batch 0's finished one-call job went
+  // fresh submits went on with batches 1-3 while batch 0's finished one-call job went
   // unpolled for 11s. When the top-ranked action is a poll the drain cannot take, it kicks a poll
   // tick on the next turn instead of leaving the slot for the interval timer.
   it('a drain that yields to a due poll kicks a poll tick right away instead of waiting for the interval', async () => {
@@ -1635,19 +1635,17 @@ describe('foreground poller', () => {
   });
 });
 
-// PE13: a drain that yields to a due poll kicks a poll tick at ZERO delay (kickPollTick). When the
-// limiter slot is still busy, that tick cannot poll, its own drain yields again and kicks again, and
-// the JS thread spins on getPipeline until the slot frees (~1s). The right behaviour waits for the
-// slot, as the poller's first tick does (msUntilNextGrant() + 1). The test cannot just pass time: a
-// zero-delay timer that re-arms itself never lets a fake clock move far, so advancing it would hang.
-// It runs a FIXED number of timer generations instead (each runOnlyPendingTimersAsync runs only the
-// timers already pending, moving the clock to the latest of them) and counts the pipeline reads
-// made while the slot is busy, after the push that started it has settled.
-describe('PE13 a drain that yields while the limiter slot is busy', () => {
+// A drain that yields to a due poll kicks a poll tick at ZERO delay (kickPollTick). If the limiter had
+// no poll left, that tick could not poll, its own drain would yield again and kick again, and the JS
+// thread would spin on getPipeline until one came back. So a drain yields only to a poll the limiter
+// would let through. The test cannot just pass time: a zero-delay timer that re-arms itself never lets
+// a fake clock move far. It runs a FIXED number of timer generations instead (each
+// runOnlyPendingTimersAsync runs only the timers already pending) and counts the pipeline reads made
+// while no poll is left, after the push that started it has settled.
+describe('a drain that meets a due poll while no poll is left', () => {
   const GENERATIONS = 40;
 
-  /** Batch 0 collected by push, batch 1 due for its poll, the slot just taken: the drain yields. */
-  async function readsWhileSlotBusy(): Promise<number> {
+  it('does not re-read the pipeline over and over until one comes back', async () => {
     const script: Script = { defaultScore: 0.1 };
     gateway(script, { pendingPolls: 999 });
     await warmAttestation();
@@ -1656,16 +1654,17 @@ describe('PE13 a drain that yields while the limiter slot is busy', () => {
     const [b0] = await batches();
     gateway(script);
     holdJobs((id) => id !== b0.requestId);
-    // Foreground without the change event, so no interval timer exists: only the drain's kick ticks.
+    // Foreground without the change event, so no interval timer exists: only a drain's kick ticks.
     testHost.appState.currentState = 'active';
-    // Batch 1 is due for its poll, and a gateway action has just taken the slot (busy ~1s).
-    later(3_000);
-    expect(limiter.tryTakeImmediate()).toBe(true);
+    later(3_000); // batch 1 is due for its poll
+    // One poll left: the push below takes it.
+    resetLimiter();
+    leaveRequests('results', 1);
 
     let busyReads = 0;
     const realGet = articleStore.getPipeline;
-    jest.spyOn(articleStore, 'getPipeline').mockImplementation(async () => {
-      if (limiter.msUntilNextGrant() > 0) busyReads += 1;
+    const spy = jest.spyOn(articleStore, 'getPipeline').mockImplementation(async () => {
+      if (limiter.msUntilNextGrant('results') > 0) busyReads += 1;
       return realGet();
     });
 
@@ -1674,7 +1673,7 @@ describe('PE13 a drain that yields while the limiter slot is busy', () => {
     let settled = false;
     const push = pipeline.handlePush(b0.requestId, 'foreground').finally(() => {
       settled = true;
-    }); // → done → afterTerminal → drain → yields to batch 1's poll
+    }); // → done → afterTerminal → drain → batch 1's poll is top-ranked
     for (let i = 0; i < 200 && !settled; i++) await new Promise((r) => setImmediate(r));
     await push;
     expect((await phases())[0]).toBe('done');
@@ -1684,16 +1683,66 @@ describe('PE13 a drain that yields while the limiter slot is busy', () => {
       await new Promise((r) => setImmediate(r));
       await jest.runOnlyPendingTimersAsync();
     }
-    return busyReads;
-  }
+    expect(busyReads).toBeLessThanOrEqual(6);
+    spy.mockRestore();
+  });
+});
 
-  afterEach(() => {
-    jest.restoreAllMocks();
+// The real foreground: the poller ticks as fake time passes, and the gateway answers in no time, so
+// what is measured is the app's own waiting.
+describe('how long the gateway allowance holds a run up', () => {
+  /** Ms after the start of every request the run made, per kind. */
+  function requestTimes() {
+    const start = Date.now();
+    const at: { poll: number[]; submit: number[] } = { poll: [], submit: [] };
+    server.events.on('request:start', ({ request }) => {
+      const { pathname } = new URL(request.url);
+      if (/\/v1\/inference\/jobs\/[^/]+\/results$/.test(pathname)) at.poll.push(Date.now() - start);
+      if (pathname.endsWith('/v1/inference/jobs')) at.submit.push(Date.now() - start);
+    });
+    return at;
+  }
+  const mostInAMinute = (times: number[]) =>
+    Math.max(...times.map((s) => times.filter((t) => t >= s && t < s + 60_000).length));
+
+  it('scores 40 stories and writes their notes in about 5 s', async () => {
+    await resetPipelineWorld({ poller: true });
+    gateway();
+    const t0 = Date.now();
+    await seedAndEnqueue(ids(40), { flush: true });
+    while ((await currentRun()) !== null && Date.now() - t0 < 60_000) await passTime(100);
+
+    expect(await currentRun()).toBeNull();
+    expect(Object.values(await rows()).every((r) => r.reason)).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(6_000);
   });
 
-  test('PE13 the yielded poll tick waits for the slot instead of re-reading the pipeline while it is busy', async () => {
-    // Waiting for the slot, the kicked tick reads the pipeline once the slot is free: at most one
-    // generation's worth of reads can land while it is still busy.
-    expect(await readsWhileSlotBusy()).toBeLessThanOrEqual(6);
+  it('190 stories on a slow gateway stay under 60 polls and 60 submits a minute, and finish', async () => {
+    await resetPipelineWorld({ poller: true });
+    gateway({}, { pendingPolls: 6 });
+    const at = requestTimes();
+    const t0 = Date.now();
+    await seedAndEnqueue(ids(190), { flush: true });
+    while ((await currentRun()) !== null && Date.now() - t0 < 300_000) await passTime(250);
+
+    expect(await currentRun()).toBeNull();
+    expect(at.poll.length).toBeGreaterThan(60); // long enough for the allowance to matter
+    expect(mostInAMinute(at.poll)).toBeLessThanOrEqual(60);
+    expect(mostInAMinute(at.submit)).toBeLessThanOrEqual(60);
+  });
+
+  it('a push for a finished job is a poll like any other: none left, nothing sent, and the poller collects it', async () => {
+    gateway({}, { pendingPolls: 0 });
+    await seedAndEnqueue(ids(5));
+    const [b0] = await batches();
+    const polls = watchResultsPolls();
+    leaveRequests('results');
+
+    await drive(pipeline.handlePush(b0.requestId, 'background'));
+    expect(polls).toEqual([]);
+    expect((await batches())[0].phase).toBe('waiting-relevance');
+
+    await tick();
+    expect(polls).toEqual([b0.requestId]);
   });
 });

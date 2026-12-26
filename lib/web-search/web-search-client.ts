@@ -213,11 +213,9 @@ export async function searchWeb(query: string, stop?: AbortSignal): Promise<WebS
     return { ok: false, error: messageForStatus(401), status: 401 };
   }
 
-  // THE DEADLINE STARTS BEFORE THE QUEUE WAIT, NOT AFTER IT. The limiter is a
-  // shared FIFO also fed by submitInferenceJob and the scoring pipeline, and it
-  // grants one caller every 3s with no ceiling on the queue — so timing only the
-  // fetch would make the total unbounded, and a chat turn waiting on a search
-  // would hang for as long as a scoring cycle takes. 12s is the budget for
+  // THE DEADLINE STARTS BEFORE THE QUEUE WAIT, NOT AFTER IT. The limiter has no
+  // ceiling on its queue, so timing only the fetch would make the total
+  // unbounded, and a chat turn would hang behind it. 12s is the budget for
   // "answer this search", queue time included.
   const controller = abortedBy(stop);
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -237,7 +235,7 @@ export async function searchWeb(query: string, stop?: AbortSignal): Promise<WebS
       // waiting on the turn. The signal goes in too, so a search that loses the
       // deadline race is spliced out of the queue instead of holding its
       // position and burning a grant nobody uses.
-      gatewayRateLimiter.acquire('interactive', controller.signal),
+      gatewayRateLimiter.acquire('web-search', 'interactive', controller.signal),
       controller.signal,
     );
 
@@ -308,12 +306,10 @@ export type WebSearchBatchOutcome =
 /**
  * Several queries in ONE request. THE POINT IS THE LIMITER, not the network.
  *
- * `gatewayRateLimiter.acquire()` grants one INTERACTIVE caller every 1s
- * (`lib/llm/gateway-rate-limiter.ts`), so three searches issued from this
- * device are at least 2s of pure queueing however concurrently they are
- * written. This function takes ONE grant and makes ONE request; the gateway
- * fans the queries out to Brave itself. Spend is unchanged — N queries are
- * still N billed Brave requests.
+ * The gateway counts requests per person, and `gatewayRateLimiter.acquire()`
+ * spends one of this route's allowance on each. This function takes ONE grant
+ * and makes ONE request; the gateway fans the queries out to Brave itself.
+ * Spend is unchanged — N queries are still N billed Brave requests.
  *
  * DEPLOY SKEW, AND WHY THE FALLBACK KEYS ON 400 AND NOT ON 404. A gateway that
  * predates batching still HAS this route, and its `ValidationPipe({whitelist})`
@@ -376,7 +372,7 @@ export async function searchWebBatch(queries: string[], stop?: AbortSignal): Pro
       // waiting on the turn. The signal goes in too, so a search that loses the
       // deadline race is spliced out of the queue instead of holding its
       // position and burning a grant nobody uses.
-      gatewayRateLimiter.acquire('interactive', controller.signal),
+      gatewayRateLimiter.acquire('web-search', 'interactive', controller.signal),
       controller.signal,
     );
 

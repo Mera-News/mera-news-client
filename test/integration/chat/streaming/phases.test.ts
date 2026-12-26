@@ -19,6 +19,7 @@ import {
   until,
 } from './support';
 import { CHAT_HEAD, SCORING_HEAD } from '@/test/helpers/models';
+import { leaveRequests } from '@/test/helpers/limiter';
 
 installChatHooks();
 
@@ -107,9 +108,8 @@ describe('queued', () => {
     server.use(...mockGateway(respond('ok')));
     await drive(fetchModelPublicKey(SCORING_HEAD, 'interactive'));
     resetLimiter();
-    // Two calls back to back: the first spends the grant, the second finds the lane 1s out.
-    await drive(collect(cloudChatStream({ messages: MESSAGES, route: 'topics' })));
-    expect(interactiveWaitMs()).toBeGreaterThan(400);
+    leaveRequests('chat'); // the burst is used up: the next chat request waits for a refill
+    expect(interactiveWaitMs('chat')).toBeGreaterThan(400);
 
     const { seen, start } = watch();
     await drive(start());
@@ -121,10 +121,10 @@ describe('queued', () => {
     server.use(...mockGateway(respond('ok')));
     await drive(fetchModelPublicKey(SCORING_HEAD, 'interactive'));
     resetLimiter();
-    await drive(collect(cloudChatStream({ messages: MESSAGES, route: 'topics' })));
-    while (interactiveWaitMs() > 300) await jest.advanceTimersByTimeAsync(50);
+    leaveRequests('chat');
+    while (interactiveWaitMs('chat') > 300) await jest.advanceTimersByTimeAsync(50);
     // The precondition that makes this test discriminate: there IS a wait, and it is short.
-    expect(interactiveWaitMs()).toBeGreaterThan(0);
+    expect(interactiveWaitMs('chat')).toBeGreaterThan(0);
 
     const { seen, start } = watch();
     await drive(start());

@@ -142,8 +142,7 @@ export interface AuthFetchOptions {
   maxTimeoutAttempts?: number;
   /** Which limiter lane this call belongs on. 'interactive' means a person is
    *  waiting on it (a chat turn, the prewarm, a chat tool); everything else
-   *  stays on 'background', which is exactly the pacing every pre-existing
-   *  caller had. */
+   *  stays on 'background'. */
   lane?: gatewayRateLimiter.GatewayLane;
   /** The caller already took a limiter grant for this request's FIRST attempt,
    *  so authFetch must not charge a second one. `sendHedged` sets it (it takes
@@ -184,6 +183,10 @@ export interface ChatTurn {
 }
 
 export const newChatTurn = (): ChatTurn => ({ id: null, bytes: 0, polled: false, cancelled: false });
+
+/** The gateway counts these three handlers apart, and every authFetch URL is one of them. */
+const routeOf = (url: string): gatewayRateLimiter.GatewayRoute =>
+  url.includes('/v1/chat/turns/') ? 'turns' : url.endsWith('/batch') ? 'batch' : 'chat';
 
 /** Base URL of the turn routes. */
 export const turnUrl = (id: string): string => `${INFERENCE_ENDPOINT}/v1/chat/turns/${id}`;
@@ -407,7 +410,7 @@ export async function authFetch(
     // a position ahead of background callers and burning a grant nobody uses.
     if (!(attempt === 0 && options.grantAlreadyHeld)) {
       try {
-        await gatewayRateLimiter.acquire(lane, init.signal ?? undefined);
+        await gatewayRateLimiter.acquire(routeOf(url), lane, init.signal ?? undefined);
       } catch (err) {
         // The only rejection acquire() has is the caller's own abort.
         throw new CallerAbortError('authFetch: caller aborted while queued', err);

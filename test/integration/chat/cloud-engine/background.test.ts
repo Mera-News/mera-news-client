@@ -103,12 +103,12 @@ describe('the reply', () => {
     expect(gatewayCalls('chat')).toHaveLength(2);
   });
 
-  it('the persona loop, mid-stream: the leg is sent again and nothing of the cut one ever shows', async () => {
+  it('the persona loop, on the route leg: the leg is sent again and nothing of the cut one ever shows', async () => {
     server.use(
       ...mockGateway((c) => {
         if (!isRouteLeg(c)) return 'Fine.';
         return c.index === 0
-          ? { chunks: ['Half an ack', 'nowledgement'], stallAfter: 1 }
+          ? { ...HELD, chunks: ['Half an acknowledgement'] }
           : reply('The whole acknowledgement.', toolCall('load_skill', { id: 'conversation/question' }));
       }),
     );
@@ -118,7 +118,7 @@ describe('the reply', () => {
     await jest.advanceTimersByTimeAsync(300);
     expect(answer()).toEqual([]);
 
-    await awayFor(IDLE_WINDOW);
+    await awayFor(BUFFERED_WINDOW);
     await advanceUntil(idle);
 
     expect(gatewayCalls('chat').filter(isRouteLeg)).toHaveLength(2);

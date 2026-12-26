@@ -266,7 +266,7 @@ export function refreshRouting(): Promise<void> {
     const timer = setTimeout(() => controller.abort(), ROUTING_TIMEOUT_MS);
     try {
       // Unauthenticated and content-free, but still a gateway request: it waits its turn.
-      await gatewayRateLimiter.acquire('background', controller.signal);
+      await gatewayRateLimiter.acquire('routing', 'background', controller.signal);
       const res = await fetch(ROUTING_URL, { signal: controller.signal });
       if (!res.ok) throw new Error(`routing ${res.status}`);
       applyRoutingTable(await res.json());

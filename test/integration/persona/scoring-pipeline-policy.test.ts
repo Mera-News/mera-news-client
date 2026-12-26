@@ -461,10 +461,9 @@ describe('pickNextGatewayAction', () => {
     expect(pick(batches, { lastPolledAt: new Map([[0, NOW], [1, NOW]]) })).toBeNull();
   });
 
-  it('backs a pending job off (x2, x4) so later batches still get submitted', () => {
+  it('backs a pending job off so later batches still get submitted', () => {
     const batches = [b(0, 'waiting-relevance'), b(1, 'queued')];
-    // Poll spacing is the mocked 1000ms limiter interval less the 250ms lead.
-    const polled = new Map([[0, NOW - 1_000]]); // past one spacing (750), inside two (1500)
+    const polled = new Map([[0, NOW - 500]]); // past one spacing (400), inside two (800)
     const once = new Map([[pendingPollKey(batches[0]), 1]]);
     expect(pick(batches, { lastPolledAt: polled })).toEqual({ kind: 'poll', batchId: 0 });
     expect(pick(batches, { lastPolledAt: polled, pendingPolls: once })).toEqual({
@@ -475,9 +474,35 @@ describe('pickNextGatewayAction', () => {
 
   it('backoff never leaves a slot idle: with nothing else to do, the backed-off job is polled', () => {
     const only = [b(0, 'waiting-relevance')];
-    const polled = new Map([[0, NOW - 1_000]]); // past plain spacing, inside x4
+    const polled = new Map([[0, NOW - 500]]); // past plain spacing, inside x4
     const twice = new Map([[pendingPollKey(only[0]), 2]]);
     expect(pick(only, { lastPolledAt: polled, pendingPolls: twice })).toEqual({ kind: 'poll', batchId: 0 });
+  });
+
+  it('a job that stays unfinished asks ever more rarely, up to 6.4 s, so it cannot starve the jobs after it', () => {
+    const batches = [b(0, 'waiting-relevance'), b(1, 'queued')];
+    const often = new Map([[pendingPollKey(batches[0]), 20]]);
+    const pickAfter = (ms: number) =>
+      pick(batches, { lastPolledAt: new Map([[0, NOW - ms]]), pendingPolls: often })?.kind;
+    expect(pickAfter(6_300)).toBe('submit');
+    expect(pickAfter(6_400)).toBe('poll');
+  });
+
+  it('a kind the limiter refused is left out and the other goes on', () => {
+    const batches = [b(0, 'waiting-relevance'), b(1, 'needs-reasons-submit'), b(2, 'queued')];
+    expect(pick(batches, { refused: new Set(['poll']) })).toEqual({ kind: 'submit-reasons', batchId: 1 });
+    expect(pick(batches.slice(1).concat(batches[0]), { refused: new Set(['submit']) })).toEqual({ kind: 'poll', batchId: 0 });
+    expect(pick(batches, { refused: new Set(['poll', 'submit']) })).toBeNull();
+  });
+
+  it('does not poll a job too young to be finished', () => {
+    expect(pick([b(0, 'waiting-relevance', { submittedAt: NOW - 600 })])).toBeNull();
+    expect(pick([b(0, 'waiting-relevance', { submittedAt: NOW - 700 })])).toEqual({ kind: 'poll', batchId: 0 });
+  });
+
+  it('a clock set back since the last poll leaves the job due, not waiting for the clock to catch up', () => {
+    const batches = [b(0, 'waiting-relevance', { submittedAt: NOW + 3_600_000 })];
+    expect(pick(batches, { lastPolledAt: new Map([[0, NOW + 3_600_000]]) })).toEqual({ kind: 'poll', batchId: 0 });
   });
 
   it('a background wake never admits a fresh submit', () => {

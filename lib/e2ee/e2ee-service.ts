@@ -326,14 +326,10 @@ async function fetchModelPublicKeyUncached(
       ? `${ATTESTATION_API}?model=${encodeURIComponent(model)}`
       : `${ATTESTATION_API}?model=${encodeURIComponent(model)}&signing_algo=ed25519`;
 
-  // ONE grant for the whole fetch, taken OUTSIDE withRetry. Inside the closure
-  // it would charge the background lane's 3s spacing per attempt on a path that
-  // already fans out on cold start; the retries below stay unmetered, which is
-  // the deliberate (and bounded) exception.
-  await raceSignal(gatewayRateLimiter.acquire(lane), signal);
-
   const res = await withRetry(
     async () => {
+      // A grant per attempt: the gateway counts a retry like any other request.
+      await raceSignal(gatewayRateLimiter.acquire('attestation', lane, signal), signal);
       const r = await fetchWithTimeout(url, { headers }, undefined, signal);
       if (r.status >= 500) {
         const body = await r.text().catch(() => '');
@@ -343,9 +339,8 @@ async function fetchModelPublicKeyUncached(
     },
     signal,
     // 2 retries, not 5. This endpoint is a NEAR pass-through with a 30s client
-    // timeout, so six attempts is three minutes of a cold start held open, and
-    // every attempt is unmetered budget. Past the third the gateway is down,
-    // not busy.
+    // timeout, so six attempts is three minutes of a cold start held open. Past
+    // the third the gateway is down, not busy.
     singleAttempt ? 0 : 2,
     TAG,
   );
@@ -556,7 +551,7 @@ export async function fetchAttestationForVerification(
   // INTERACTIVE, hardcoded: this function has exactly one caller, the user's
   // verify tap, and it bypasses every cache — so it is always a real request
   // with a person watching a spinner.
-  await gatewayRateLimiter.acquire('interactive');
+  await gatewayRateLimiter.acquire('attestation', 'interactive');
 
   const res = await fetchWithTimeout(url, { headers });
   if (!res.ok) {
@@ -596,7 +591,7 @@ export async function fetchAttestationForVerification(
 export async function fetchComposeFile(commit: string, file: string): Promise<string | null> {
   const token = await getJwtToken();
   if (!token) return null;
-  await gatewayRateLimiter.acquire('interactive');
+  await gatewayRateLimiter.acquire('attestation', 'interactive');
   const res = await fetchWithTimeout(
     `${COMPOSE_FILE_API}?commit=${encodeURIComponent(commit)}&file=${encodeURIComponent(file)}`,
     { headers: { Authorization: `Bearer ${token}` } },

@@ -355,8 +355,8 @@ describe('getPersonaToolDefinitions', () => {
     });
 
     // MULTI-QUERY IS THE ADVERTISED SHAPE. Every gateway call goes through a
-    // shared FIFO granting one caller every 3s, so a model that searches three
-    // things one at a time waits at least 6s in the queue alone. The schema is
+    // limiter that counts requests, so a model that searches three
+    // things one at a time spends three of its allowance. The schema is
     // what makes it batch them.
     it('takes a required queries ARRAY and is a KNOWLEDGE tool', () => {
       const def = getPersonaToolDefinitions('CONFIG', buildToolDefinitions, 'full', 'CLOUD', true)

@@ -18,6 +18,7 @@ import {
   currentRun,
   drive,
   gateway,
+  leaveSubmits,
   ids,
   letKickPlayOut,
   passTime,
@@ -101,6 +102,7 @@ describe('a run is bound to one profile', () => {
 describe('a run whose profile goes down', () => {
   it('moves unsent batches into a new run on the next profile', async () => {
     gateway();
+    leaveSubmits(0);
     await seedAndEnqueue(ids(25));
     const first = await currentRun();
     expect(first?.profileId).toBe('near/qwen3.6-35b-a3b');
@@ -119,6 +121,7 @@ describe('a run whose profile goes down', () => {
 
   it('with every profile down the run ends, the rows stay unscored, the phase is idle and the lane is out', async () => {
     gateway();
+    leaveSubmits(0);
     await seedAndEnqueue(ids(25));
     clearAttestationCache();
     failAttestation('all');
@@ -171,6 +174,7 @@ function jobKeys(): string[] {
 describe('a job submit the gateway fast-fails (503 model_unavailable)', () => {
   it('sends the same rows to the next profile at once, as a new run with its own key', async () => {
     gateway();
+    leaveSubmits(0);
     await seedAndEnqueue(ids(25));
     const first = await currentRun();
     expect(first?.profileId).toBe('near/qwen3.6-35b-a3b');

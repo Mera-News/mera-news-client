@@ -20,7 +20,7 @@ import {
 import { createTopics } from '@/lib/database/services/topic-service';
 import type { ArticleWithClusters } from '@/lib/generated/graphql-types';
 import { ProcessingMode } from '@/lib/generated/graphql-types';
-import { _resetForTests as resetLimiter } from '@/lib/llm/gateway-rate-limiter';
+import { _resetForTests as resetLimiter, GATEWAY_REFILL_MS } from '@/lib/llm/gateway-rate-limiter';
 import { __resetRouterForTests as resetModelFallback } from '@/lib/llm/router';
 import * as scoringPipeline from '@/lib/services/scoring-pipeline';
 import { __resetSuggestionsRefreshThrottleForTests } from '@/lib/services/SuggestionSyncService';
@@ -39,6 +39,7 @@ import {
   type GatewayCall,
   type GatewayResponder,
 } from '@/test/helpers';
+import { leaveRequests } from '@/test/helpers/limiter';
 import { SCORING_HEAD } from '@/test/helpers/models';
 
 export const NOW = new Date('2026-10-09T10:00:00.000Z').getTime();
@@ -189,12 +190,18 @@ export async function passTime(ms: number): Promise<void> {
 /** Drive a pipeline call that waits on the limiter or the network to completion. */
 export const drive = <T>(p: Promise<T>): Promise<T> => advanceUntilDone(p);
 
-/** One limiter spacing later (MIN_GATEWAY_INTERVAL_MS), so the next gateway action gets a slot. */
-export function later(ms = 1_100): void {
+/** Long enough later that a used-up limiter route has one request again and a waiting job is due a poll. */
+export function later(ms = GATEWAY_REFILL_MS + 50): void {
   jest.setSystemTime(Date.now() + ms);
 }
 
-/** Fetch the model attestation now, then wait out the slot it took: the next submit goes at once. */
+/** Leave `left` job submits of the limiter's burst. With 0 an enqueue leaves its batches `queued`, and each `tick()` submits one. */
+export function leaveSubmits(left: number): void {
+  resetLimiter();
+  leaveRequests('submit', left);
+}
+
+/** Fetch the model attestation now, so the next submit does not wait for it. */
 export async function warmAttestation(): Promise<void> {
   await drive(fetchModelPublicKey(SCORING_HEAD));
   later();
@@ -263,7 +270,7 @@ export function jobSubmits(): { auth: string; key: string; calls: string[] }[] {
 }
 
 /**
- * One foreground poller tick, one limiter spacing after the last gateway action: what runPollerTick
+ * One foreground poller tick, `later()` than the last gateway action: what runPollerTick
  * does (pollTick, then a drain that admits queued batches and finalizes a finished run). The drain
  * is reached through recover(), the exported entry that runs it.
  */
@@ -280,21 +287,6 @@ export async function tickUntil(cond: () => Promise<boolean> | boolean, max = 20
     await tick();
   }
   if (!(await cond())) throw new Error(`tickUntil: not met after ${max} ticks, phases=${JSON.stringify(await phases().catch(() => null))}`);
-}
-
-/**
- * Poll ticks with a gateway slot free at EVERY action and no time passing between them: what the
- * real 1 req/s limiter gives a run only after waiting. Three pending jobs polled with exponential
- * backoff saturate that limiter, so a queued batch behind them never reaches a slot; a test about
- * which batch is ADMITTED (not about timing) uses this instead of waiting it out.
- */
-export async function burstUntil(cond: () => Promise<boolean> | boolean, max = 12): Promise<void> {
-  for (let i = 0; i < max; i++) {
-    if (await cond()) return;
-    resetLimiter();
-    await drive(scoringPipeline.pollTick('foreground'));
-  }
-  if (!(await cond())) throw new Error(`burstUntil: not met after ${max} ticks, phases=${JSON.stringify(await phases().catch(() => null))}`);
 }
 
 /** A 64-byte value that is not a point on secp256k1 (an ed25519 key doubled). Fresh per call:
@@ -352,8 +344,7 @@ export function ageRows(): void {
 /**
  * Seed fact-backed articles and enqueue them. Rows are fresh (the clock is frozen), so a lot under
  * MIN_DISPATCH is deferred unless `flush` is set or `stale` ages them past MAX_UNSCORED_WAIT_MS.
- * Ageing jumps the clock 30 minutes, which also expires the cached attestation: the run's creation
- * then takes the limiter slot and the first batch stays `queued`.
+ * Ageing jumps the clock 30 minutes, which also expires the cached attestation.
  */
 export async function seedAndEnqueue(
   articleIds: string[],

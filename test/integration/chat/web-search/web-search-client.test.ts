@@ -1,12 +1,12 @@
 // The web-search client end to end: the real client, the real interactive limiter and the real
 // auth client against the gateway mock's plaintext `/v1/web-search` route. Time is the strict
-// fake clock, so "one grant", "one second apart" and "gave up at the deadline" are read off the
+// fake clock, so "one grant", "one refill apart" and "gave up at the deadline" are read off the
 // request start times instead of off spies.
 import * as auth from '@/lib/platform/auth';
 import {
   interactiveWaitMs,
   acquire,
-  MIN_INTERACTIVE_INTERVAL_MS,
+  GATEWAY_REFILL_MS,
   msUntilNextGrant,
 } from '@/lib/llm/gateway-rate-limiter';
 import {
@@ -29,6 +29,7 @@ import {
   testHost,
   type GatewayReply,
 } from '@/test/helpers';
+import { leaveRequests } from '@/test/helpers/limiter';
 import { resetChatModules, useStrictClock } from '@/test/integration/chat/_helpers';
 
 jest.setTimeout(30_000);
@@ -180,7 +181,7 @@ describe('searchWeb: queries refused locally', () => {
   it('a refused query spends no limiter grant: the next interactive caller is granted at once', async () => {
     await timed(searchWeb('a'));
     const t0 = Date.now();
-    await advanceUntilDone(acquire('interactive'));
+    await advanceUntilDone(acquire('web-search', 'interactive'));
     expect(Date.now() - t0).toBeLessThan(SLACK_MS);
   });
 });
@@ -233,15 +234,15 @@ describe('searchWeb: failures never throw and never read as "found nothing"', ()
 
     expect(value).toMatchObject({ ok: false, status: 429, code: SEARCH_UNAVAILABLE });
     // The background lane honours the pause in full; the interactive lane is capped by the limiter.
-    expect(msUntilNextGrant()).toBeGreaterThan(28_000);
-    expect(msUntilNextGrant()).toBeLessThanOrEqual(30_000);
-    expect(interactiveWaitMs()).toBeLessThanOrEqual(2000);
+    expect(msUntilNextGrant('web-search')).toBeGreaterThan(28_000);
+    expect(msUntilNextGrant('web-search')).toBeLessThanOrEqual(30_000);
+    expect(interactiveWaitMs('web-search')).toBeLessThanOrEqual(2000);
   });
 
-  it('control: a 200 leaves the limiter at its ordinary spacing', async () => {
+  it('control: a 200 pauses nothing', async () => {
     serveSearch('[]');
     await timed(searchWeb('anything'));
-    expect(msUntilNextGrant()).toBeLessThanOrEqual(MIN_INTERACTIVE_INTERVAL_MS);
+    expect(msUntilNextGrant('web-search')).toBe(0);
   });
 
   it('a network error is "could not be reached", not a throw', async () => {
@@ -268,7 +269,7 @@ describe('searchWeb: no session', () => {
     expect(value).toMatchObject({ ok: false, status: 401 });
     expect(requests.count()).toBe(0);
     const t0 = Date.now();
-    await advanceUntilDone(acquire('interactive'));
+    await advanceUntilDone(acquire('web-search', 'interactive'));
     expect(Date.now() - t0).toBeLessThan(SLACK_MS);
   });
 
@@ -286,8 +287,9 @@ describe('searchWeb: no session', () => {
 });
 
 describe('searchWeb: metering and the deadline', () => {
-  it('takes its limiter grant BEFORE the request: the first search starts at once, the next a second later', async () => {
+  it('takes its limiter grant BEFORE the request: with one left, the first search starts at once and the next waits', async () => {
     serveSearch('[]');
+    leaveRequests('web-search', 1);
     const requests = watchSearch();
 
     const t0 = Date.now();
@@ -296,14 +298,14 @@ describe('searchWeb: metering and the deadline', () => {
 
     const [a, b] = requests.starts();
     expect(a - t0).toBeLessThan(SLACK_MS);
-    expect(b - a).toBeGreaterThanOrEqual(MIN_INTERACTIVE_INTERVAL_MS);
-    expect(b - a).toBeLessThan(MIN_INTERACTIVE_INTERVAL_MS + SLACK_MS);
+    expect(b - a).toBeGreaterThan(GATEWAY_REFILL_MS - SLACK_MS);
+    expect(b - a).toBeLessThan(GATEWAY_REFILL_MS + SLACK_MS);
   });
 
   it('gives up without a request when the limiter queue outlasts the 12s deadline', async () => {
     serveSearch(hits(hit()));
-    // Twenty interactive callers ahead: the search would be granted after ~20s.
-    for (let i = 0; i < 20; i += 1) void acquire('interactive');
+    // Twenty interactive callers ahead: the search would be granted after ~13s.
+    for (let i = 0; i < 20; i += 1) void acquire('web-search', 'interactive');
     const requests = watchSearch();
 
     const { value, elapsed } = await timed(searchWeb('anything'));
@@ -462,7 +464,7 @@ describe('searchWebBatch: per-query verdicts and whole-batch failures', () => {
     serveSearch({ status: 429 });
     const { value } = await timed(searchWebBatch(['aa', 'bb']));
     expect(value).toMatchObject({ ok: false, status: 429, code: SEARCH_UNAVAILABLE });
-    expect(msUntilNextGrant()).toBeGreaterThan(28_000);
+    expect(msUntilNextGrant('web-search')).toBeGreaterThan(28_000);
   });
 
   it('a network error is a failure carrying the unavailable code, not a throw', async () => {
@@ -496,7 +498,8 @@ describe('searchWebBatch: no session', () => {
 });
 
 describe('searchWebBatch: a gateway that predates batching', () => {
-  it('a 400 falls back to one request per query, each metered a second apart', async () => {
+  it('a 400 falls back to one request per query, each metered', async () => {
+    leaveRequests('web-search', 1);
     serveSearch((q) => hits(hit({ title: q })));
     rejectBatchShape();
     const requests = watchSearch();
@@ -507,8 +510,8 @@ describe('searchWebBatch: a gateway that predates batching', () => {
     const [a, b, c] = requests.starts();
     expect(a - t0).toBeLessThan(SLACK_MS);
     for (const gap of [b - a, c - b]) {
-      expect(gap).toBeGreaterThanOrEqual(MIN_INTERACTIVE_INTERVAL_MS);
-      expect(gap).toBeLessThan(MIN_INTERACTIVE_INTERVAL_MS + SLACK_MS);
+      expect(gap).toBeGreaterThan(GATEWAY_REFILL_MS - SLACK_MS);
+      expect(gap).toBeLessThan(GATEWAY_REFILL_MS + SLACK_MS);
     }
     expect(value).toEqual({
       ok: true,

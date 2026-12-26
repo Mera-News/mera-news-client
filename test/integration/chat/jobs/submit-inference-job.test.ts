@@ -24,6 +24,7 @@ import {
   resetJobModules,
   type TestCall,
 } from './support';
+import { leaveRequests } from '@/test/helpers/limiter';
 import { SCORING_HEAD } from '@/test/helpers/models';
 
 jest.mock('@/lib/logger', () => ({
@@ -79,10 +80,10 @@ async function send(args: Args = {}, bundle: { calls: TestCall[] } = bundleOf(1)
   );
 }
 
-/** Has the background lane granted a slot yet? Starts waiting now. */
+/** Has the limiter granted a job submit yet? Starts waiting now. */
 function backgroundWaiter(): () => boolean {
   let granted = false;
-  void limiter.acquire('background').then(() => (granted = true));
+  void limiter.acquire('submit').then(() => (granted = true));
   return () => granted;
 }
 
@@ -398,6 +399,22 @@ describe('retries, deadlines and the limiter', () => {
       expect.objectContaining({ message: expect.stringContaining('submit failed (503)') }),
       expect.objectContaining({ tags: expect.objectContaining({ status: 'retry-exhausted' }) }),
     );
+  });
+
+  it('every retry takes a limiter grant of its own, also when the caller paid for the first POST', async () => {
+    const at: number[] = [];
+    server.use(http.post(JOBS, () => (at.push(Date.now()), raw(500))));
+    const ctx = await drive(context());
+    leaveRequests('submit');
+    const sent = drive(
+      sendInferenceRequest({
+        bundle: bundleOf(1) as never, ctx, token: null, model: SCORING_HEAD, context: 'foreground', grantAlreadyHeld: true,
+      }),
+    );
+    expect(await sent).toEqual({ status: 'failed' });
+    expect(at).toHaveLength(5);
+    // The backoff adds up to 1.5 s; four refills are 4.8 s.
+    expect(at[4] - at[0]).toBeGreaterThan(4_500);
   });
 
   it('a 503 model_unavailable is model-failed at once: one POST, no retry, its routing table applied', async () => {

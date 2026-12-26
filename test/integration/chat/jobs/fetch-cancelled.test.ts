@@ -26,11 +26,16 @@ jest.mock('@/lib/logger', () => ({
 }));
 
 beforeEach(() => resetPipelineWorld());
-afterEach(cleanupWorld);
+afterEach(async () => {
+  fetchSpy?.mockRestore();
+  await cleanupWorld();
+});
+
+let fetchSpy: jest.SpyInstance | undefined;
 
 function failResultsWith(message: string): void {
   const real = globalThis.fetch;
-  jest.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
+  fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
     /\/v1\/inference\/jobs\/[^/]+\/results/.test(String(input instanceof Request ? input.url : input))
       ? Promise.reject(new Error(message))
       : real(input, init),

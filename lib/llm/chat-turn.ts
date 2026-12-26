@@ -85,7 +85,7 @@ function storePoller(resume: TurnResume, signal?: AbortSignal) {
       let response: Response;
       try {
         // authFetch brings the 401 re-mint, the 503 retry, the hold while away
-        // and the interactive lane's 1s spacing.
+        // and the limiter's allowance for the turn routes.
         response = await authFetch(
           `${turnUrl(turn.id!)}?after=${turn.bytes}`,
           { method: 'GET', headers: await getAuthHeaders(), ...(signal ? { signal } : {}) },

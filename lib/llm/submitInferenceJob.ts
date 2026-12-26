@@ -121,11 +121,9 @@ export async function sendInferenceRequest(args: {
    *  so this call must not pay a second time.
    *
    *  The orchestrator's drain calls `tryTakeImmediate()` merely to decide
-   *  whether it may ADMIT another batch — and that call MUTATES `nextGrantAt`
-   *  to `now + MIN_GATEWAY_INTERVAL_MS`. The `acquire()` below would then wait
-   *  out the very slot the admission check just consumed: one HTTP request,
-   *  two grants, one full interval of dead time before the first POST leaves
-   *  the device (measured 3116ms on prod at the old 3s interval).
+   *  whether it may ADMIT another batch — and that call SPENDS a request of the
+   *  submit allowance. The `acquire()` below would spend a second one on the
+   *  same POST.
    *
    *  Defaults FALSE so every other caller keeps the FIFO queue. Never remove
    *  the `acquire()` itself — this only decides WHO paid, not whether. */
@@ -285,15 +283,11 @@ export async function sendInferenceRequest(args: {
     authHeader = `Bearer ${capabilityToken}`;
   }
 
-  // Serial FIFO gate shared by every inference-gateway HTTP call (submits and
-  // polls) — enforces the gateway's per-IP throttle (30 req/60s counting
-  // both) well under the limit before we even attempt the POST.
-  //
-  // SKIPPED when the caller already holds a grant — the slot is paid either
-  // way, so charging twice only delays the POST (see `grantAlreadyHeld`).
+  // The device's allowance for job submits. SKIPPED when the caller already
+  // holds a grant: it is paid either way (see `grantAlreadyHeld`).
   if (!grantAlreadyHeld) {
     try {
-      await raceSignal(gatewayRateLimiter.acquire('background'), signal);
+      await raceSignal(gatewayRateLimiter.acquire('submit', 'background', signal), signal);
     } catch {
       // The deadline passed while waiting for a slot: nothing was sent.
       return { status: 'failed' };
@@ -322,9 +316,16 @@ export async function sendInferenceRequest(args: {
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   // Set when the gateway fast-failed the job for a down model: never retried, the next profile is.
   let modelDown: FailureClass | null = null;
+  // The grant above pays for one POST. Every later one, a retry or the re-send
+  // after a re-mint, takes its own: the gateway counts them all.
+  let granted = true;
   const doSubmitPost = (bearer: string): Promise<Response> =>
     withRetry(
       async () => {
+        if (!granted) {
+          await raceSignal(gatewayRateLimiter.acquire('submit', 'background', signal), signal);
+        }
+        granted = false;
         const attempt = linkedAbort(signal, SUBMIT_TIMEOUT_MS);
         let r: Response;
         try {

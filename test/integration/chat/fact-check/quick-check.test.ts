@@ -241,7 +241,7 @@ describe('the answered path', () => {
 describe('the synthesis deadline', () => {
   const started = () => watchRequests(CHAT);
 
-  it(`ends a synthesis no profile answers with synthesis-failed, inside the ${SYNTHESIS_DEADLINE_MS / 1000}s mark`, async () => {
+  it(`ends a synthesis no profile answers with synthesis-failed, at the ${SYNTHESIS_DEADLINE_MS / 1000}s mark`, async () => {
     // Buffered call: the wait is for the whole answer. Each profile gets the quick check's 60s, so the
     // first is spent at 60s and the handler's own deadline ends the second.
     scriptQuick({ answer: () => ({ chunks: [answerJson({ verdict: 'supported' })], headerDelayMs: 100_000 }) });
@@ -255,7 +255,8 @@ describe('the synthesis deadline', () => {
     const [requestedAt] = chat.times();
     expect(requestedAt).toBeGreaterThanOrEqual(t0);
     expect(finishedAt - requestedAt).toBeGreaterThanOrEqual(60_000);
-    expect(finishedAt - requestedAt).toBeLessThan(SYNTHESIS_DEADLINE_MS);
+    // The clock moves 100ms a step, so the handler's deadline is seen at most one step late.
+    expect(finishedAt - requestedAt).toBeLessThanOrEqual(SYNTHESIS_DEADLINE_MS + 100);
     // Let the abandoned call finish, so nothing bleeds into the next test.
     await jest.advanceTimersByTimeAsync(300_000);
   });

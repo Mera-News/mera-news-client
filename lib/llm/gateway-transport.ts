@@ -83,7 +83,7 @@ const DECRYPT_FAILURE_RE = /decryption failed/i;
  *
  * Under half a second the queue phase would be gone before it could be read
  * and would only push the phase that matters back by its minimum dwell. The
- * waits this is for are the 1-3s ones behind prewarm's own interactive calls.
+ * waits this is for are a used-up burst and a throttle pause.
  */
 const QUEUE_PHASE_FLOOR_MS = 400;
 
@@ -560,8 +560,7 @@ async function* playChatLeg(
     // A LOCAL copy: the counter is shared by every attempt of this send.
     const attempt = ++counter.builds;
     // A cache hit makes the key fetch free, so `attesting` would be a line
-    // about work that is not happening. A miss means a second interactive
-    // grant 1000ms behind the one just spent, plus the attestation round
+    // about work that is not happening. A miss means the attestation round
     // trip: on a cold launch this is the phase, and it is why the first
     // message of a session feels different from the tenth.
     const cold = attempt === 1 && !getCachedAttestation(attestationCacheKey(profile));
@@ -633,7 +632,7 @@ async function* playChatLeg(
   // the only point at which the queueing can be named. Only when the lane
   // genuinely has to wait: on a warm, idle device this is 0 and the phase is
   // skipped entirely rather than shown for its minimum dwell over nothing.
-  if (gatewayRateLimiter.interactiveWaitMs() > QUEUE_PHASE_FLOOR_MS) phase('queued');
+  if (gatewayRateLimiter.interactiveWaitMs('chat') > QUEUE_PHASE_FLOOR_MS) phase('queued');
   // A BUFFERED answer's headers arrive only once the whole answer is done, so
   // the headers route below would hold the line on `securing` for the model's
   // entire think time. It says `thinking` once the request is built instead,

@@ -13,6 +13,7 @@ import {
 import { _resetForTests as resetLimiter } from '@/lib/llm/gateway-rate-limiter';
 import { __resetRouterForTests as resetModelFallback } from '@/lib/llm/router';
 import { attestationRequests, authState, http, HttpResponse, server } from '@/test/helpers';
+import { leaveRequests } from '@/test/helpers/limiter';
 import { driveUntilDone, useStrictClock } from '@/test/integration/chat/_helpers';
 import capturedReport from '@/test/fixtures/attestation-report.json';
 import gpu1a from '@/test/fixtures/attestation/1gpu-004-0.json';
@@ -118,7 +119,8 @@ describe('fetchAttestationForVerification', () => {
     expect(getCachedAttestation(MODEL)).toBeNull();
   });
 
-  it('takes a limiter grant: back-to-back verifies are at least a second apart', async () => {
+  it('takes a limiter grant: with none left, the next verify waits for a refill', async () => {
+    leaveRequests('attestation', 1);
     await run(fetchAttestationForVerification(MODEL, NONCE));
     await run(fetchAttestationForVerification(MODEL, NONCE));
     expect(seen[1].at - seen[0].at).toBeGreaterThanOrEqual(1_000);

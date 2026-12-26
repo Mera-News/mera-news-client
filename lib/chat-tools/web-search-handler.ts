@@ -23,8 +23,8 @@
 // MULTI-QUERY IS THE DEFAULT SHAPE. The tool accepts `queries` (and still
 // accepts a lone `query`), and every query in one call becomes ONE request to
 // the gateway, which fans them out to Brave concurrently. The reason is the
-// app's shared gateway limiter: it grants one caller every 3s, so a model that
-// searches three things in three turns waits at least 6s in the queue alone.
+// app's gateway limiter: a request spends one of the route's allowance however
+// many queries it carries, and the gateway counts requests per person.
 
 import { asUntrusted, type UntrustedText } from '@/lib/news-harness/prompts/untrusted-text';
 import { useMeraProtocolStore } from '../stores/mera-protocol-store';

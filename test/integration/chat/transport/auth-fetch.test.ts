@@ -20,6 +20,7 @@ import {
 } from '@/lib/llm/gateway-rate-limiter';
 import logger from '@/lib/logger';
 import { authState, gatewayCalls, mockGateway, server, testHost } from '@/test/helpers';
+import { leaveRequests } from '@/test/helpers/limiter';
 import {
   advanceUntil,
   CHAT_PATH,
@@ -303,7 +304,7 @@ describe('caller aborts', () => {
   it('spend no request when the caller goes away while queued for a grant', async () => {
     const controller = new AbortController();
     const init = await run(sealedInit(SENTINEL, { signal: controller.signal }));
-    await run(acquire('interactive')); // the next grant is now a second away
+    leaveRequests('chat'); // the next grant is now a refill away
     const chat = watchRequests(CHAT_PATH);
 
     const outcome = errorOf(authFetch(URL, init, { lane: 'interactive' }));
@@ -415,8 +416,8 @@ describe('429', () => {
 
     await run(errorOf(send({ lane: 'interactive' })));
 
-    expect(msUntilNextGrant()).toBeGreaterThan(29_000);
-    expect(interactiveWaitMs()).toBeLessThanOrEqual(INTERACTIVE_MAX_PAUSE_MS);
+    expect(msUntilNextGrant('chat')).toBeGreaterThan(29_000);
+    expect(interactiveWaitMs('chat')).toBeLessThanOrEqual(INTERACTIVE_MAX_PAUSE_MS);
   });
 
   it('retries an interactive 429 whose Retry-After is within the cap', async () => {
@@ -434,21 +435,22 @@ describe('the limiter grant', () => {
   it('is taken for EVERY attempt, retries included', async () => {
     server.use(...mockGateway((c) => (c.index === 0 ? { status: 503 } : 'ok')));
     const chat = watchRequests(CHAT_PATH);
+    leaveRequests('chat', 1);
 
     await run(send({ lane: 'interactive' }));
 
-    // Backoff after attempt one is under 500ms, so a gap of a second is the limiter's spacing.
+    // Backoff after attempt one is under 500ms, so a gap of a second is the limiter's refill.
     expect(chat.times()[1] - chat.times()[0]).toBeGreaterThanOrEqual(1_000);
   });
 
   it('defaults to the background lane: an interactive caller queued later is granted first', async () => {
     const init = await run(sealedInit(SENTINEL));
-    await run(acquire('interactive'));
+    leaveRequests('chat');
     const chat = watchRequests(CHAT_PATH);
     let interactiveAt = 0;
 
     const sent = authFetch(URL, init);
-    const interactive = acquire('interactive').then(() => (interactiveAt = Date.now()));
+    const interactive = acquire('chat', 'interactive').then(() => (interactiveAt = Date.now()));
     await run(Promise.all([sent, interactive]));
 
     expect(chat.times()[0] - interactiveAt).toBeGreaterThanOrEqual(900);
@@ -456,11 +458,11 @@ describe('the limiter grant', () => {
 
   it('uses the lane the caller asks for: an interactive authFetch jumps a queued background caller', async () => {
     const init = await run(sealedInit(SENTINEL));
-    await run(acquire('interactive'));
+    leaveRequests('chat');
     const chat = watchRequests(CHAT_PATH);
     let backgroundAt = 0;
 
-    const background = acquire('background').then(() => (backgroundAt = Date.now()));
+    const background = acquire('chat', 'background').then(() => (backgroundAt = Date.now()));
     const sent = authFetch(URL, init, { lane: 'interactive' });
     await run(Promise.all([sent, background]));
 
@@ -469,15 +471,14 @@ describe('the limiter grant', () => {
 
   it('is skipped for the first attempt when the caller already holds one', async () => {
     const init = await run(sealedInit(SENTINEL));
-    await run(acquire('interactive'));
+    leaveRequests('chat');
     const heldAt = Date.now();
     const chat = watchRequests(CHAT_PATH);
 
     await run(authFetch(URL, init, { grantAlreadyHeld: true }));
     expect(chat.times()[0] - heldAt).toBeLessThan(500);
 
-    // The control: without the flag the same call waits out the spacing.
-    await run(acquire('interactive'));
+    // The control: without the flag the same call waits for a refill.
     const anchor = Date.now();
     await run(authFetch(URL, init));
     expect(chat.times()[1] - anchor).toBeGreaterThanOrEqual(900);

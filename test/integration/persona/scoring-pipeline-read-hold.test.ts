@@ -15,6 +15,7 @@ import {
   cleanupWorld,
   drive,
   gateway,
+  leaveSubmits,
   ids,
   letKickPlayOut,
   NOW,
@@ -60,6 +61,7 @@ afterEach(cleanupWorld);
 /** A run of three queued batches, then the meter refuses the first submit. */
 async function holdMidRun() {
   gateway();
+  leaveSubmits(0);
   await seedAndEnqueue(ids(25));
   expect(await phases()).toEqual(['queued', 'queued', 'queued']);
   setReadMeter({ resetAt: RESET });
@@ -121,6 +123,7 @@ describe('the read hold in the scoring pipeline', () => {
 
   it('a background step that meets the 429 stops at once instead of re-picking the batch', async () => {
     gateway();
+    leaveSubmits(0);
     await seedAndEnqueue(ids(25));
     setReadMeter({ resetAt: RESET });
     const posts = countJobPosts();
@@ -245,6 +248,7 @@ describe('on-device mode in the foreground', () => {
 
   it('aborts the leftover cloud run: no submit, no report, rows left for the on-device lane', async () => {
     gateway();
+    leaveSubmits(0);
     await seedAndEnqueue(ids(25));
     expect(await phases()).toEqual(['queued', 'queued', 'queued']);
     useMeraProtocolStore.setState({ processingMode: ProcessingMode.OnDevice });

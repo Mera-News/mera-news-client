@@ -18,9 +18,10 @@ import { batchMarkReasonSkipped } from '@/lib/database/services/article-suggesti
 import { type ScoringCandidate } from '@/lib/database/services/article-suggestion-reads';
 import { CLOUD_SCORE_CHUNK_SIZE } from '@/lib/mera-protocol/scoring-service';
 import type { ExecutionContext } from '@/lib/llm/execution-context';
-import type { BatchCompletionResult } from '@/lib/llm/cloudComplete';
+import { retryAfterMsFrom, type BatchCompletionResult } from '@/lib/llm/cloudComplete';
 import { INFERENCE_ENDPOINT } from '@/lib/config/endpoints';
 import { linkedAbort, raceSignal } from '@/lib/llm/abort-race';
+import * as gatewayRateLimiter from '@/lib/llm/gateway-rate-limiter';
 
 const TAG = '[inference-results]';
 
@@ -220,6 +221,13 @@ export async function fetchResults(
   // same token, so treat it like 404: the caller drops the batch/job and
   // resubmits fresh, rather than retrying forever as a transient error.
   if (res.status === 401 || res.status === 403) return 'unauthorized';
+  if (res.status === 429) {
+    // Says nothing about the job: hold the device's calls and ask again later.
+    const retryAfterMs = retryAfterMsFrom(res.headers);
+    gatewayRateLimiter.pauseFor(retryAfterMs);
+    logger.warn(`${TAG} throttled (429), pausing gateway calls for ${retryAfterMs}ms`);
+    return 'pending';
+  }
   if (!res.ok) {
     let bodyStr = '';
     try {

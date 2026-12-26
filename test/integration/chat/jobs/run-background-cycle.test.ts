@@ -119,7 +119,7 @@ describe('scoring-pass with a hard filter on a propagated story sibling', () => 
   }
   const blockNvidia = () => addSuppression({ pattern: 'nvidia', keywords: ['nvidia'], strength: 1, source: 'chat' });
 
-  it('excludes the blocked sibling that inherited a passing score, and never submits either sibling', async () => {
+  it('excludes the blocked sibling that inherited a passing score, and never scores either sibling', async () => {
     await seedStory();
     await blockNvidia();
     const seen: (string | undefined)[] = [];
@@ -136,10 +136,11 @@ describe('scoring-pass with a hard filter on a propagated story sibling', () => 
     expect(all.ok.status).not.toBe('excluded');
     // The Feed never drew the blocked article as a renderable row, not even for a frame.
     expect(seen).not.toContain('complete');
-    // Only the unrelated articles went to the model.
-    expect(jobPrompts()).toContain('Story x0 sagax0');
+    // Only the unrelated articles went to the scorer; the inherited score that stands may get its note.
+    const scored = gatewayCalls('job').filter((c) => c.callId?.startsWith('score:')).flatMap((c) => c.messages.map((m) => m.content)).join('\n');
+    expect(scored).toContain('Story x0 sagax0');
+    expect(scored).not.toContain('AMD ships');
     expect(jobPrompts()).not.toContain('Nvidia');
-    expect(jobPrompts()).not.toContain('AMD ships');
   });
 
   it('with no hard filter the siblings keep the donor\'s score and nothing is excluded', async () => {

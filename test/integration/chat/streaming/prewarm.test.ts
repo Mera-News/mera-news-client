@@ -30,6 +30,7 @@ import {
   respond,
 } from './support';
 import { CHAT_HEAD } from '@/test/helpers/models';
+import { leaveRequests } from '@/test/helpers/limiter';
 
 installChatHooks();
 
@@ -119,7 +120,8 @@ describe('prewarmCloudChat, cloud mode, signed in', () => {
 
   it('no reply within the deadline is an error, and a late reply (from the next profile) still turns it ready', async () => {
     // The head never sends a first token; the router leaves it at 30s and the next profile answers
-    // just inside its own 30s deadline, which lands past the badge's 60s.
+    // just inside its own 30s deadline. The first key fetch queues, which lands that past the badge's 60s.
+    leaveRequests('attestation');
     server.use(...mockGateway((c) => ({ chunks: ['ready'], headerDelayMs: c.model === CHAT_HEAD ? 200_000 : 29_900 })));
     prewarmCloudChat({ ping: true });
     await advanceUntil(() => gatewayCalls('chat').length === 1, 60_000);

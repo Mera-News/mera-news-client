@@ -5,7 +5,7 @@
 import { http, HttpResponse } from 'msw';
 import { cloudChatStream, cloudComplete } from '@/lib/llm/cloudComplete';
 import { INFERENCE_ENDPOINT } from '@/lib/config/endpoints';
-import { MIN_INTERACTIVE_INTERVAL_MS, msUntilNextGrant } from '@/lib/llm/gateway-rate-limiter';
+import { msUntilNextGrant } from '@/lib/llm/gateway-rate-limiter';
 import { sendOnLane, type Build, type Leg } from '@/lib/llm/routed-send';
 import { DEFAULT_TABLE, PROFILES, SCORING_MODELS, TRANSLATE_MODELS } from '@/lib/llm/profiles';
 import { attestProfile } from '@/lib/llm/provider-e2ee';
@@ -96,8 +96,8 @@ describe('a model down mid-turn', () => {
     expect(textOf(await events)).toBe('hello');
     expect(gatewayCalls('chat').map((c) => c.model)).toEqual([QWEN36, QWEN38]);
     expect(gatewayCalls('chat').map((c) => c.headers['x-mera-provider'])).toEqual(['near', 'near']);
-    // One limiter slot per leg: the two RedPill key fetches, then the NEAR send.
-    expect(sentAt[1] - sentAt[0]).toBeLessThanOrEqual(3 * MIN_INTERACTIVE_INTERVAL_MS + 100);
+    // No backoff and no wait for the limiter: a turn's few requests fit its burst.
+    expect(sentAt[1] - sentAt[0]).toBeLessThanOrEqual(500);
     // Absorbed: a breadcrumb, never an event.
     expect(loggerSpies().captureException).not.toHaveBeenCalled();
     expect(loggerSpies().addBreadcrumb).toHaveBeenCalledWith(
@@ -227,7 +227,7 @@ describe('a 429 on the translate lane', () => {
     expect(await send()).toBe('near/qwen3.6-35b-a3b');
     expect(sent).toEqual([QWEN4, QWEN36]);
     expect(isProfileMarked('redpill/qwen4-35b-a3b')).toBe(true);
-    expect(msUntilNextGrant()).toBeLessThanOrEqual(MIN_INTERACTIVE_INTERVAL_MS);
+    expect(msUntilNextGrant('chat')).toBe(0);
   });
 
   it('from a model other lanes share still pauses the device, surfaces and marks nothing shared', async () => {
@@ -236,7 +236,7 @@ describe('a 429 on the translate lane', () => {
     expect(err?.name).toBe('RateLimitedError');
     expect(sent).toEqual([QWEN4, QWEN36]);
     expect(isProfileMarked('near/qwen3.6-35b-a3b')).toBe(false);
-    expect(msUntilNextGrant()).toBeGreaterThan(20_000);
+    expect(msUntilNextGrant('chat')).toBeGreaterThan(20_000);
   });
 });
 

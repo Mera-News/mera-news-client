@@ -12,6 +12,7 @@ import {
 import { useForYouStore } from '@/lib/stores/for-you-store';
 import { useNetworkStore } from '@/lib/stores/network-store';
 import { authState, gatewayCalls, mockGateway, sentryCalls, server } from '@/test/helpers';
+import { leaveRequests } from '@/test/helpers/limiter';
 import { errorOf, fakeClock, resetTransport, respond, run } from './transport-kit';
 
 const GERMAN = ['Guten Morgen', 'Die Regierung hat heute neue Regeln für Mieten beschlossen.', 'Wetter in Berlin'];
@@ -178,6 +179,7 @@ describe('the follow-up for lost pieces', () => {
 
   it('sends no follow-up once the caller aborted', async () => {
     const controller = new AbortController();
+    leaveRequests('chat', 1); // the follow-up has to queue, and the abort lands meanwhile
     server.use(...mockGateway((call) => {
       if (call.index === 0) setTimeout(() => controller.abort(), 300);
       return JSON.stringify(call.index === 0 ? FIRST : { 2: 'too late' });

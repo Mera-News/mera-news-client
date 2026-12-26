@@ -45,6 +45,7 @@ import {
   sentryCalls,
   server,
 } from '@/test/helpers';
+import { leaveRequests } from '@/test/helpers/limiter';
 import { driveUntilDone, useStrictClock } from '@/test/integration/chat/_helpers';
 import { TEST_MODEL_KEYS } from '@/test/mock-backend/gateway/keys';
 
@@ -428,6 +429,15 @@ describe('fetchModelPublicKey: HTTP failures', () => {
     expect(gaps[1]).toBeGreaterThan(gaps[0]);
   });
 
+  it('every retry takes a limiter grant of its own', async () => {
+    serveText('Internal Server Error', 500);
+    leaveRequests('attestation', 1);
+    await errorOf(fetchModelPublicKey(MODEL, 'interactive'));
+    expect(seen).toHaveLength(3);
+    // The backoff alone is 100 ms; the second attempt had to wait for a refill.
+    expect(seen[1].at - seen[0].at).toBeGreaterThan(900);
+  });
+
   it.each([
     ['5', 5_000],
     ['120', 60_000],
@@ -442,11 +452,11 @@ describe('fetchModelPublicKey: HTTP failures', () => {
     expect(err).toMatchObject({ name: 'NearAttestationError', statusCode: 429 });
     expect(err!.message).toMatch(/NEAR attestation failed \(429\)/);
     // The pause was armed a few fake milliseconds ago.
-    expect(msUntilNextGrant()).toBeGreaterThan(ms - 200);
-    expect(msUntilNextGrant()).toBeLessThanOrEqual(ms);
+    expect(msUntilNextGrant('attestation')).toBeGreaterThan(ms - 200);
+    expect(msUntilNextGrant('attestation')).toBeLessThanOrEqual(ms);
     // Chat is not frozen for the whole tail: the interactive lane honours at most its own cap.
-    expect(interactiveWaitMs()).toBeLessThanOrEqual(INTERACTIVE_MAX_PAUSE_MS);
-    expect(interactiveWaitMs()).toBeGreaterThan(INTERACTIVE_MAX_PAUSE_MS - 200);
+    expect(interactiveWaitMs('attestation')).toBeLessThanOrEqual(INTERACTIVE_MAX_PAUSE_MS);
+    expect(interactiveWaitMs('attestation')).toBeGreaterThan(INTERACTIVE_MAX_PAUSE_MS - 200);
   });
 
   it('after a 429 the next attestation request waits out the Retry-After', async () => {
@@ -462,7 +472,7 @@ describe('fetchModelPublicKey: HTTP failures', () => {
   it('a 4xx other than 429 leaves the limiter alone', async () => {
     serveText('Forbidden', 403);
     await errorOf(fetchModelPublicKey(MODEL));
-    expect(msUntilNextGrant()).toBeLessThanOrEqual(1_000);
+    expect(msUntilNextGrant('attestation')).toBe(0);
   });
 });
 
@@ -784,8 +794,8 @@ describe('no session: NoCredentialError (MERA-APP-16)', () => {
 
   it('spends no limiter grant: the gateway budget is untouched', async () => {
     await errorOf(fetchModelPublicKey(MODEL));
-    expect(msUntilNextGrant()).toBe(0);
-    expect(interactiveWaitMs()).toBe(0);
+    expect(msUntilNextGrant('attestation')).toBe(0);
+    expect(interactiveWaitMs('attestation')).toBe(0);
   });
 
   it('does NOT reach Sentry when captured the way the weekly audit captures it', async () => {
