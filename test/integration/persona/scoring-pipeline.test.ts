@@ -1740,8 +1740,8 @@ describe('how long the gateway allowance holds a run up', () => {
 
     expect((await batches()).filter((b) => b.phase === 'waiting-relevance')).toHaveLength(3);
     expect(2 * mostInAMinute(at.poll)).toBeLessThan(90);
-    // Past the first minute each of the three is asked about every 6.4 s.
-    expect(at.poll.filter((t) => t >= 60_000 && t < 120_000).length).toBeLessThanOrEqual(30);
+    // Past the first minute the three share what the /results allowance refills.
+    expect(at.poll.filter((t) => t >= 60_000 && t < 120_000).length).toBeLessThanOrEqual(34);
   });
 
   it('a gateway out of reach: polls thin out, and one run of failures is one report', async () => {

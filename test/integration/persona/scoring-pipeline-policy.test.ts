@@ -472,7 +472,7 @@ describe('pickNextGatewayAction', () => {
     });
   });
 
-  it('with nothing else to do, a job is asked again after a quarter of its age; a failing one keeps its backoff', () => {
+  it('with nothing else to do, a job is asked again after a quarter of its age, at most 3 s; a failing one keeps its backoff', () => {
     const asked = (age: number, sincePoll: number, failed = false) => {
       const job = b(0, 'waiting-relevance', { submittedAt: NOW - age });
       const key = pendingPollKey(job);
@@ -485,9 +485,11 @@ describe('pickNextGatewayAction', () => {
     expect(asked(1_500, 500)).toBe(true); // every tick
     expect(asked(8_000, 1_900)).toBe(false);
     expect(asked(8_000, 2_000)).toBe(true);
-    expect(asked(60_000, 6_300)).toBe(false); // the full backoff
-    expect(asked(60_000, 6_400)).toBe(true);
+    expect(asked(60_000, 2_900)).toBe(false);
+    expect(asked(60_000, 3_000)).toBe(true); // a finished job is noticed within 3 s
     expect(asked(1_500, 500, true)).toBe(false);
+    expect(asked(60_000, 6_300, true)).toBe(false); // the full backoff
+    expect(asked(60_000, 6_400, true)).toBe(true);
   });
 
   it('a job that stays unfinished asks ever more rarely, up to 6.4 s, so it cannot starve the jobs after it', () => {

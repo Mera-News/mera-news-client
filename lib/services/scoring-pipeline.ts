@@ -231,8 +231,9 @@ const PER_BATCH_POLL_SPACING_MS = 400;
 const POLL_BACKOFF_CAP = 4;
 /** With nothing else to do, a job is asked again after a quarter of its age, when
  *  that is sooner than its backoff: a fast job every tick, and a finished one
- *  never waits much longer than it took. */
+ *  never waits much longer than it took, nor longer than IDLE_POLL_MAX_MS. */
 const IDLE_POLL_AGE_DIVISOR = 4;
+const IDLE_POLL_MAX_MS = 3_000;
 
 // ---------------------------------------------------------------------------
 // Persisted batch annotations
@@ -360,7 +361,7 @@ export function pickNextGatewayAction(
         const pending = opts.pendingPolls?.get(key) ?? 0;
         let spacing = PER_BATCH_POLL_SPACING_MS * 2 ** Math.min(pending, POLL_BACKOFF_CAP);
         if (!backoff && !opts.failedPolls?.has(key)) {
-          const eased = since(b.submittedAt ?? 0) / IDLE_POLL_AGE_DIVISOR;
+          const eased = Math.min(since(b.submittedAt ?? 0) / IDLE_POLL_AGE_DIVISOR, IDLE_POLL_MAX_MS);
           spacing = Math.min(spacing, Math.max(PER_BATCH_POLL_SPACING_MS, eased));
         }
         if (since(opts.lastPolledAt.get(b.batchId) ?? 0) < spacing) continue;
