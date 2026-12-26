@@ -347,12 +347,43 @@ function decryptEd25519(hexBlob: string, edPrivateKey: Uint8Array): string {
 // directly (no Ed25519→Montgomery conversion). The 32-byte x-coordinate of the
 // shared point feeds HKDF. Blob: ephPub(65, uncompressed) ‖ iv(12) ‖ ct+tag.
 
-/** ECDH → HKDF-SHA256 → AES-256 key for the shared point between `secret` and
- *  the 65-byte uncompressed `peerPub65`. */
+/** `secret` times `publicKey` on secp256k1: a 32-byte secret and a 65-byte uncompressed point in, the
+ *  product out in the same 65-byte form. It must refuse, by throwing, a point off the curve. */
+export type Secp256k1 = (secret: Uint8Array, publicKey: Uint8Array) => Uint8Array;
+
+let nativeSecp256k1: Secp256k1 | null = null;
+
+/** Lets a host lend its own secp256k1, which is far faster than JS on Hermes. Null goes back to JS. */
+export function setNativeSecp256k1(fn: Secp256k1 | null): void {
+  nativeSecp256k1 = fn;
+}
+
+/** Null whenever the host's function cannot answer: JS then does, or gives the verdict on a bad key. */
+function nativePoint(secret: Uint8Array, publicKey: Uint8Array): Uint8Array | null {
+  try {
+    const point = nativeSecp256k1?.(secret, publicKey);
+    if (point?.length === 65 && point[0] === 0x04 && point.some((b, i) => i > 0 && b !== 0)) return point;
+  } catch {
+    // Not on this phone, or a key it refuses.
+  }
+  return null;
+}
+
+/** The 32-byte x-coordinate of the shared point between `secret` and the 65-byte uncompressed `peerPub65`. */
+function sharedX(secret: Uint8Array, peerPub65: Uint8Array): Uint8Array {
+  return (nativePoint(secret, peerPub65) ?? secp256k1.getSharedSecret(secret, peerPub65)).slice(1, 33);
+}
+
+const BASE_POINT = secp256k1.Point.BASE.toBytes(false);
+
+/** The 65-byte uncompressed public key of `secret`: the secret times the curve's base point. */
+function publicKeyOf(secret: Uint8Array): Uint8Array {
+  return nativePoint(secret, BASE_POINT) ?? secp256k1.getPublicKey(secret, false);
+}
+
+/** ECDH → HKDF-SHA256 → AES-256 key. */
 function deriveEcdsaKey(secret: Uint8Array, peerPub65: Uint8Array): Uint8Array {
-  const sharedPoint = secp256k1.getSharedSecret(secret, peerPub65);
-  const x = sharedPoint.slice(1, 33); // 32-byte x-coordinate
-  return hkdf(sha256, x, undefined, HKDF_INFO_ECDSA, 32);
+  return hkdf(sha256, sharedX(secret, peerPub65), undefined, HKDF_INFO_ECDSA, 32);
 }
 
 function encryptEcdsa(plaintext: string, modelPubKeyHex: string): string {
@@ -362,7 +393,7 @@ function encryptEcdsa(plaintext: string, modelPubKeyHex: string): string {
   modelPub65.set(hexToBytes(modelPubKeyHex), 1);
 
   const ephSecret = secp256k1.utils.randomSecretKey();
-  const ephPublic = secp256k1.getPublicKey(ephSecret, false); // 65-byte uncompressed
+  const ephPublic = publicKeyOf(ephSecret);
   const key = deriveEcdsaKey(ephSecret, modelPub65);
 
   const iv = randomBytes(ECDSA_IV_LEN);
@@ -416,8 +447,7 @@ export function v2Aad(algo: string, p: E2EEV2Params, field: string, responseId?:
 }
 
 function deriveV2Key(secret: Uint8Array, peerPub65: Uint8Array): Uint8Array {
-  const x = secp256k1.getSharedSecret(secret, peerPub65).slice(1, 33);
-  return hkdf(sha256, x, undefined, HKDF_INFO_V2, 32);
+  return hkdf(sha256, sharedX(secret, peerPub65), undefined, HKDF_INFO_V2, 32);
 }
 
 /** The v2 request headers. `modelPubKeyHex` is the raw 64-byte key; RedPill's keyset lists
@@ -449,7 +479,7 @@ export function sealField(plaintext: string, ctx: E2EEContext, field: string, en
     new TextEncoder().encode(plaintext),
   );
   const blob = new Uint8Array(ECDSA_EPH_PUB_LEN + ECDSA_IV_LEN + ct.length);
-  blob.set(secp256k1.getPublicKey(eph, false), 0);
+  blob.set(publicKeyOf(eph), 0);
   blob.set(iv, ECDSA_EPH_PUB_LEN);
   blob.set(ct, ECDSA_EPH_PUB_LEN + ECDSA_IV_LEN);
   return bytesToHex(blob);

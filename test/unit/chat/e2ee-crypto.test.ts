@@ -2,7 +2,7 @@
 // The "model side" below is written out independently of the code under test (own HKDF info
 // strings, own blob layouts), so a drifted constant in the app breaks a round trip here
 // instead of being undone by the same drift on the way back.
-import { createPrivateKey, createPublicKey, diffieHellman } from 'node:crypto';
+import { createECDH, createPrivateKey, createPublicKey, diffieHellman, ECDH } from 'node:crypto';
 import { ed25519, x25519 } from '@noble/curves/ed25519.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { gcm } from '@noble/ciphers/aes.js';
@@ -22,6 +22,7 @@ import {
   ModelKeyValidationError,
   openField,
   sealField,
+  setNativeSecp256k1,
   setNativeX25519,
   v2Aad,
   V2_ALGO,
@@ -537,6 +538,127 @@ describe('sealField / openField: RedPill v2', () => {
       }
     }
     expect(out).toBe('ready');
+  });
+});
+
+// ---- the host's own secp256k1 -----------------------------------------------------------
+
+describe('setNativeSecp256k1', () => {
+  const G = secp256k1.Point.BASE.toBytes(false);
+  /** secp256k1 by OpenSSL, standing in for a phone's own. OpenSSL gives x alone for a shared point, so
+   *  its y may be the other root; the envelope reads y only when the peer is the base point. */
+  const openssl = jest.fn((secret: Uint8Array, publicKey: Uint8Array): Uint8Array => {
+    const own = createECDH('secp256k1');
+    own.setPrivateKey(secret);
+    if (bytesToHex(publicKey) === bytesToHex(G)) return new Uint8Array(own.getPublicKey());
+    const x = own.computeSecret(publicKey);
+    return new Uint8Array(ECDH.convertKey(Buffer.concat([Buffer.of(2), x]), 'secp256k1') as Buffer);
+  });
+  const throwing = jest.fn((): Uint8Array => { throw new Error('no secp256k1 on this phone'); });
+  const zeros = jest.fn(() => new Uint8Array(65));
+  const zeroPoint = jest.fn(() => Uint8Array.of(4, ...new Uint8Array(64)));
+  const short = jest.fn(() => new Uint8Array(64).fill(4));
+  const compressed = jest.fn((s: Uint8Array, p: Uint8Array) => secp256k1.getSharedSecret(s, p, true));
+  const nothing = jest.fn(() => undefined as never);
+
+  afterEach(() => {
+    setNativeSecp256k1(null);
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+  });
+
+  /** Runs `seal` with every "random" byte fixed by `seed`, so two runs can be compared byte for byte. */
+  const fixed = (seal: () => string, seed = 1): string => {
+    const random = jest.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation((a) => {
+      (a as Uint8Array).forEach((_, i, bytes) => { bytes[i] = (i * 31 + bytes.length + seed * 7 + (i % 5) * seed) & 0xff; });
+      return a;
+    });
+    const blob = seal();
+    random.mockRestore();
+    return blob;
+  };
+  const FIELD = 'choices.0.delta.content';
+  const v2ReplyKey = (shared: Uint8Array) => hkdf(sha256, shared, undefined, utf8.encode('aci.e2ee.v2.secp256k1'), 32);
+  const v2ReplyAad = jcs({ purpose: 'aci.e2ee.response.v2', algo: V2_ALGO, ...V2, id: 'req_1', field: FIELD });
+  const reply = (ctx: E2EEContext) => modelSealV2('the answer', hexToBytes(ctx.clientPubKeyHex), v2ReplyAad);
+
+  it('seals the same bytes with and without it over many keys, and opens what the model seals', () => {
+    for (let seed = 0; seed < 100; seed++) {
+      const model = secp256k1.utils.randomSecretKey();
+      const modelPubKeyHex = bytesToHex(secp256k1.getPublicKey(model, false).slice(1));
+      const ctx = { ...v2Ctx(), modelPubKeyHex };
+      const near = ctxFor('ecdsa', modelPubKeyHex);
+      const seal = () => fixed(() => sealField('नमस्ते from Porto', ctx, 'messages.0.content'), seed);
+      const sealNear = () => fixed(() => encryptContent('hello', near), seed);
+      setNativeSecp256k1(null);
+      const js = [seal(), sealNear()];
+      setNativeSecp256k1(openssl);
+      expect([seal(), sealNear()]).toEqual(js);
+      expect(modelOpenEcdsa(js[1], model)).toBe('hello');
+      expect(openField(reply(ctx), ctx, FIELD, 'req_1')).toBe('the answer');
+    }
+    // Two for each seal (the public key and the shared point) and one for each open.
+    expect(openssl).toHaveBeenCalledTimes(500);
+  });
+
+  // Wycheproof ecdh_secp256k1_test: the shared value is given, so neither library is its own judge.
+  it.each([
+    ['normal case', 'f4b7ff7cccc98813a69fae3df222bfe3f4e28f764bf91b4a10d8096ce446b254',
+      '04d8096af8a11e0b80037e1ee68246b5dcbb0aeb1cf1244fd767db80f3fa27da2b396812ea1686e7472e9692eaf3e958e50e9500d3b4c77243db1f2acd67ba9cc4',
+      '544dfae22af6af939042b1d85b71a1e49e9a5614123c4d6ad0c8af65baf87d65'],
+    ['shared x of 1', 'a2b6442a37f8a3764aeff4011a4c422b389a1e509669c43f279c8b7e32d80c3a',
+      '04965ff42d654e058ee7317cced7caf093fbb180d8d3a74b0dcd9d8cd47a39d5cb9c2aa4daac01a4be37c20467ede964662f12983e0b5272a47a5f2785685d8087',
+      '0000000000000000000000000000000000000000000000000000000000000001'],
+    ['key with trailing ones', '2bc15cf3981eab61e594ebf591290a045ca9326a8d3dd49f3de1190d39270bb8',
+      '04800000000000000000000000009fa2f1ffffffffffffffffffffffffffffffff07ed353c9f1039edcc9cc5336c034dc131a4087692c2e56bc1dd1904e3ffffff',
+      '7c07b199b6a62e7ac646c7e1dee94aca55de1a97251ddf92fcd4fe0145b40f12'],
+    ['doubling edge case', '938f3dbe37135cd8c8c48a676b28b2334b72a3f09814c8efb6a451be00c93d23',
+      '0459294e8bc54e76d48b5594f01fe4729566d9b6df6385982fbb533183921f1a124543e4110bf4cd22e1d444d83e24c5ecdb328a98f2f93e8edcb99b07d5d9fafc',
+      'e976057e8a322dfdb2debd55d8e58802fb54425950b2dbfd00f0813de27105e4'],
+    ['secret of 3', '0000000000000000000000000000000000000000000000000000000000000003',
+      '0432bdd978eb62b1f369a56d0949ab8551a7ad527d9602e891ce457586c2a8569e981e67fae053b03fc33e1a291f0a3beb58fceb2e85bb1205dacee1232dfd316b',
+      '34005694e3cac09332aa42807e3afdc3b3b3bc7c7be887d1f98d76778c55cfd7'],
+  ])('opens a reply under the known shared value (%s)', (_, secret, peer, shared) => {
+    const iv = randomBytes(12);
+    const ct = gcm(v2ReplyKey(hexToBytes(shared)), iv, v2ReplyAad).encrypt(utf8.encode('known'));
+    const blob = peer + bytesToHex(iv) + bytesToHex(ct);
+    const ctx = { ...v2Ctx(), privateKey: hexToBytes(secret) };
+    expect(openField(blob, ctx, FIELD, 'req_1')).toBe('known');
+    setNativeSecp256k1(openssl);
+    expect(openField(blob, ctx, FIELD, 'req_1')).toBe('known');
+    expect(openssl).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['throws', throwing], ['returns all zeros', zeros], ['returns a zero point', zeroPoint],
+    ['returns a short value', short], ['returns a compressed point', compressed], ['returns nothing', nothing],
+  ])('the JS path answers when it %s', (_, native) => {
+    const ctx = v2Ctx();
+    const seal = () => fixed(() => sealField('hello', ctx, 'messages.0.content'));
+    const js = seal();
+    setNativeSecp256k1(native);
+    expect(seal()).toBe(js);
+    expect(openField(reply(ctx), ctx, FIELD, 'req_1')).toBe('the answer');
+    expect(native).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([['off the curve', (p: Uint8Array) => { p[64] ^= 1; }], ['all zero', (p: Uint8Array) => { p.fill(0); }]])(
+    'refuses a peer key %s with the same error as JS',
+    (_, bend) => {
+      const ctx = v2Ctx();
+      const blob = hexToBytes(reply(ctx));
+      bend(blob.subarray(0, 65));
+      const open = () => openField(bytesToHex(blob), ctx, FIELD, 'req_1');
+      const js = messageOf(open);
+      setNativeSecp256k1(openssl);
+      expect(messageOf(open)).toBe(js);
+    },
+  );
+
+  it('is not used for an ed25519 envelope', () => {
+    setNativeSecp256k1(openssl);
+    expect(modelOpenEd25519(encryptContent('hello', edCtx()), EDS)).toBe('hello');
+    expect(openssl).not.toHaveBeenCalled();
   });
 });
 
