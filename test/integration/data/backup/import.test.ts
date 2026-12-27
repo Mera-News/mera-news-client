@@ -305,6 +305,25 @@ describe('settings are upserted by key, never cleared, and re-filtered on the wa
     expect(await getSetting('explore_browse_countries')).toBe('["FR"]');
     expect(await getSetting('nav_order_world')).toBe(CARRIED_SETTINGS.nav_order_world);
   });
+
+  it('has the regions of restored towns added again when the blob is from before regions had tabs', async () => {
+    await seedDevice();
+    const { blob } = await exportDevice();
+    await setSetting('explore_regions_added', '1');
+
+    await importInto(blob);
+
+    expect(await settingsMap()).not.toHaveProperty('explore_regions_added');
+  });
+
+  it('leaves a region tab the reader took off gone when the blob says the regions were added', async () => {
+    await setSetting('explore_regions_added', '1');
+    const { blob } = await exportDevice();
+
+    await importInto(blob);
+
+    expect(await getSetting('explore_regions_added')).toBe('1');
+  });
 });
 
 describe('a restore replaces the persona, whatever the blob declares', () => {

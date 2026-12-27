@@ -122,6 +122,8 @@ export const BACKUP_SETTING_KEYS: readonly string[] = [
   'for_you_recent_24h_only',
   'explore_browse_countries',
   'explore_browse_places',
+  // Says the places already hold their towns' regions, so a region the reader took off stays off.
+  'explore_regions_added',
   'explore_publications',
   'explore_suppressed_scopes',
   'mera_selected_model_id',
