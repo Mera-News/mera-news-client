@@ -1,6 +1,6 @@
 // commitFactChoices: the WRITE half of propose-then-save, against the real fact and topic tables.
 // Nothing runs until a card is tapped; these tests are the tap.
-import { getFacts, getTopicsStatus } from '@/lib/database/services/fact-service';
+import { addFact, getFacts, getTopicsStatus, replaceFact, updateFact } from '@/lib/database/services/fact-service';
 import * as geoDerivation from '@/lib/database/services/geo-derivation-service';
 import { runGeoDerivationSweep } from '@/lib/database/services/geo-derivation-service';
 import { getSetting } from '@/lib/database/services/setting-service';
@@ -60,6 +60,31 @@ describe('commitFactChoices', () => {
       { factId: savedFacts[0].id, factStatement: 'A fact', useCloud: true },
       { factId: savedFacts[1].id, factStatement: 'B fact', useCloud: true },
     ]);
+  });
+
+  it.each([
+    ['Lives in Volendam.', 'Lives in Volendam'],
+    ['住在横滨。', '住在横滨'],
+    // Part of the word, or the reader trailing off.
+    ['Works in the U.S.', 'Works in the U.S.'],
+    ['Follows chess...', 'Follows chess...'],
+  ])('a closing full stop is no part of a fact or of its topic job: %s', async (typed, kept) => {
+    const { savedFacts } = await commitFactChoices([{ statement: typed }]);
+    expect(savedFacts[0].statement).toBe(kept);
+    expect((await getFacts())[0].statement).toBe(kept);
+    const [job] = await pollUntil(() => queuedJobs('topic_gen'), (j) => j.length === 1);
+    expect(job.payload.factStatement).toBe(kept);
+
+    // Reworded and replaced in the same way.
+    await commitFactChoices([{ statement: typed.replace('住在', '曾住在').replace(/^(Lives|Works|Follows)/, 'Once $1'), replaces: savedFacts[0].id, inPlace: true }]);
+    expect((await getFacts())[0].statement).toBe(kept.replace('住在', '曾住在').replace(/^(Lives|Works|Follows)/, 'Once $1'));
+  });
+
+  it('every other write drops it too', async () => {
+    const added = await addFact('Plays chess.');
+    expect(added.statement).toBe('Plays chess');
+    expect((await updateFact(added.id, { statement: 'Plays go.' })).statement).toBe('Plays go');
+    expect((await replaceFact(added.id, { statement: 'Plays bridge.' })).statement).toBe('Plays bridge');
   });
 
   it('stamps the topic skill on the job only when the choice carries one', async () => {

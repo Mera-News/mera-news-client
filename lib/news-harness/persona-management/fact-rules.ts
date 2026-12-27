@@ -202,6 +202,13 @@ export function normalizeFactEntry(entry: FactEntry): NormalizedFactEntry {
 /** Canonicalizes a statement for duplicate detection (lowercase, single-spaced). */
 export const normalizeStatement: (s: string) => string = normalizeKey;
 
+/** A fact is a line, not a sentence: no closing full stop ("Lives in Volendam."), which its topics would copy.
+ *  An ellipsis stays, and a stop that is part of the word ("the U.S.", "B.V."). */
+export function withoutFullStop(statement: string): string {
+  const t = statement.trim();
+  return /\.[^\s.]{0,2}\.$/.test(t) ? t : t.replace(/\s*[.。।۔｡]$/u, '') || t;
+}
+
 /** Meta-conversational statements the LLM sometimes hallucinates as facts. */
 const META_CONVERSATIONAL_PATTERNS = [
   /^user\s+(is|wants?|asked?|greeted|said|requested)\b/,

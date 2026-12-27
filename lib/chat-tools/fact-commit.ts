@@ -18,7 +18,7 @@ import { FACT_ENDS_AT, FACT_STARTS_AT, factEndsAt, factStartsAt } from '../datab
 import { isLocationKey } from '@/lib/mera-harness/core/fact-subject';
 import { TOPICS_FROM_CHAT } from '../database/services/topic-generation-status-service';
 import { detectFactConflicts } from '@/lib/news-harness/persona-management/fact-conflict';
-import { isEndDate, normalizeStatement, upcomingEndDate, withKeptEndDate } from '@/lib/news-harness/persona-management/fact-rules';
+import { isEndDate, normalizeStatement, upcomingEndDate, withKeptEndDate, withoutFullStop } from '@/lib/news-harness/persona-management/fact-rules';
 import { runGeoDerivationSweep } from '../database/services/geo-derivation-service';
 import { useFloatingChatStore } from '../stores/floating-chat-store';
 import logger from '../logger';
@@ -110,7 +110,7 @@ async function commitFactChoicesLocal(
 
   const existingFacts = await getFacts();
   const existingByStatement = new Map(
-    existingFacts.map((f) => [normalizeStatement(f.statement), f]),
+    existingFacts.map((f) => [normalizeStatement(withoutFullStop(f.statement)), f]),
   );
   const excluded = new Set(options.excludeFactIds ?? []);
 
@@ -129,7 +129,7 @@ async function commitFactChoicesLocal(
   let reworded = false;
 
   for (const choice of wanted) {
-    const statement = withKeptEndDate(choice.statement.trim(), choice.endsAt, upcomingEndDate(choice.endsAt, Date.now()));
+    const statement = withKeptEndDate(withoutFullStop(choice.statement), choice.endsAt, upcomingEndDate(choice.endsAt, Date.now()));
     const already = existingByStatement.get(normalizeStatement(statement));
     const old = existingFacts.find((f) => f.id === choice.replaces);
     const kept = choice.inPlace ? old : undefined;

@@ -177,7 +177,7 @@ export async function executeProposalActions(
             break;
           }
           const saved = await addFact(statement);
-          newFactEntries.push({ id: saved.id, statement });
+          newFactEntries.push({ id: saved.id, statement: saved.statement });
           applied++;
           break;
         }
@@ -192,10 +192,10 @@ export async function executeProposalActions(
             errors.push(`update_fact: empty statement for ${action.fact_id}`);
             break;
           }
-          await updateFact(action.fact_id, { statement });
+          const updated = await updateFact(action.fact_id, { statement });
           // A reworded fact gets topics for its new wording, isolated like
           // every other run; the job excludes what it already has.
-          newFactEntries.push({ id: action.fact_id, statement });
+          newFactEntries.push({ id: action.fact_id, statement: updated.statement });
           applied++;
           break;
         }

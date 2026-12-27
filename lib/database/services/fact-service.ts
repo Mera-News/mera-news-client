@@ -25,6 +25,7 @@ import {
 import { command } from '../../sync/command';
 import { meraAiAllowed } from '../../subscription/ai-access-gate';
 import { DEFAULT_HARNESS_CONFIG } from '../../news-harness/core/config';
+import { withoutFullStop } from '../../news-harness/persona-management/fact-rules';
 
 const factsCollection = database.get<FactModel>('facts');
 
@@ -65,7 +66,7 @@ async function addFactLocal(
 ): Promise<Fact> {
   const record = await database.write(async () => {
     return factsCollection.create((fact) => {
-      fact.statement = statement;
+      fact.statement = withoutFullStop(statement);
       if (opts?.topicsStatus) {
         fact.topicsStatus = opts.topicsStatus;
         fact.topicsUpdatedAt = new Date();
@@ -110,9 +111,10 @@ async function updateFactLocal(
 ): Promise<Fact> {
   const record = await factsCollection.find(id);
   const metadata = updates.metadata !== undefined ? updates.metadata : record.metadata;
-  const reworded = updates.statement !== undefined && updates.statement !== record.statement;
+  const statement = updates.statement === undefined ? record.statement : withoutFullStop(updates.statement);
+  const reworded = statement !== record.statement;
   const before = toFact(record);
-  await record.updateFact(updates.statement ?? record.statement, reworded ? dropEmptyClock(metadata) : metadata);
+  await record.updateFact(statement, reworded ? dropEmptyClock(metadata) : metadata);
   const after = toFact(record);
   if (reworded) afterHomeWrite([before, after]);
   return after;
@@ -121,7 +123,8 @@ async function updateFactLocal(
 export const updateFact = command('updateFact', updateFactLocal);
 
 /** New words and a metadata patch (null removes a key) in ONE write; the fact keeps its id. False: no such fact. */
-export async function rewordFact(id: string, statement: string, patch: Record<string, unknown>): Promise<boolean> {
+export async function rewordFact(id: string, words: string, patch: Record<string, unknown>): Promise<boolean> {
+  const statement = withoutFullStop(words);
   return database.write(async () => {
     let record: FactModel;
     try {
@@ -650,7 +653,7 @@ export async function replaceFact(oldId: string, input: NewFactInput): Promise<F
   const created = await database.write(async () => {
     const now = new Date();
     const fresh = factsCollection.prepareCreate((fact) => {
-      fact.statement = input.statement;
+      fact.statement = withoutFullStop(input.statement);
       if (input.metadata) fact.metadata = input.metadata;
       if (input.questionnaire) {
         if (input.questionnaire.level !== undefined)
