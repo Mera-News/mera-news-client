@@ -22,7 +22,7 @@ import {
     WorldHeadlinesResponse,
 } from './generated/graphql-types';
 import logger from './logger';
-import type { ExplorePlace } from '@/lib/explore/browse-places';
+import { isRegion, type ExplorePlace } from '@/lib/explore/browse-places';
 import { baseLang } from '@/lib/algorithms/geo-language-priority';
 
 // The big ongoing stories of the past year in a country. Mera's server only; any other refuses it.
@@ -875,6 +875,43 @@ const GET_ARTICLES_FOR_PLACE = gql`
   }
 `;
 
+// The same for a region alone. A server that needs a town rejects it.
+const GET_ARTICLES_FOR_REGION = gql`
+  query GetArticlesForRegion($countryCode: String!, $region: String!, $first: Int, $after: String) {
+    articlesForPlace(countryCode: $countryCode, region: $region, first: $first, after: $after) {
+      articles {
+        _id
+        title
+        title_en_internal_only
+        description
+        description_en_internal_only
+        pubDate
+        article_url
+        image_url
+        creator
+        source_uri
+        original_language_code
+        geo_tags {
+          city
+          region
+          countryCode
+        }
+        publicationSource {
+          _id
+          publication_name
+          country_code
+        }
+      }
+      levels
+      pageInfo {
+        endCursor
+        hasNextPage
+        pageSize
+      }
+    }
+  }
+`;
+
 /** What a list of titles holds of each story. */
 export type HeadlineTitle = Pick<NewsArticle, 'title' | 'title_en_internal_only' | 'original_language_code'>;
 
@@ -905,6 +942,14 @@ let countryOrderUnsupported = false;
 /** Test seam. */
 export function __resetCountryOrderSupport(): void {
     countryOrderUnsupported = false;
+}
+
+/** Session flag: the server rejected articlesForPlace without a town once. Never persisted. */
+let regionUnsupported = false;
+
+/** Test seam. */
+export function __resetRegionSupport(): void {
+    regionUnsupported = false;
 }
 
 /**
@@ -1528,29 +1573,39 @@ export class ArticleService {
     }
 
     /**
-     * One page of a town's stories, then its province's. A failure is reported by method name
-     * alone: the town, region and country never go into a log or report.
+     * One page of a town's stories, then its province's; for a region, its stories. A failure is
+     * reported by method name alone: the town, region and country never go into a log or report.
+     *
+     * A server that needs a town rejects a region alone (a pod whose client predates the document
+     * answers NOT_ALLOWED). It is then asked for the town named like the region, whose list ends
+     * with the region's news, and so for the rest of the session.
      */
     static async getArticlesForPlace(
         place: ExplorePlace,
         options?: { first?: number; after?: string; bestEffort?: true }
     ): Promise<{ articles: PlacedArticle[]; pageInfo: CursorPageInfo }> {
         const first = options?.first ?? 20;
+        const region = isRegion(place);
+        const ask = async (query: typeof GET_ARTICLES_FOR_PLACE, town: { city?: string | null }, expectedErrorCodes: string[]) =>
+            (
+                await client.query<{ articlesForPlace: ArticlesForPlaceResponse }>({
+                    query,
+                    variables: { countryCode: place.countryCode, region: place.region, ...town, first, after: options?.after },
+                    fetchPolicy: 'no-cache',
+                    // A server without town news is that tab's error alone: no failed sync, no report.
+                    context: { noSyncStatus: true, bestEffort: options?.bestEffort, expectedErrorCodes },
+                })
+            ).data?.articlesForPlace;
+        const askTown = () => ask(GET_ARTICLES_FOR_PLACE, { city: region ? place.region : place.normalized }, ['GRAPHQL_VALIDATION_FAILED']);
         try {
-            const { data } = await client.query<{ articlesForPlace: ArticlesForPlaceResponse }>({
-                query: GET_ARTICLES_FOR_PLACE,
-                variables: {
-                    countryCode: place.countryCode,
-                    region: place.region,
-                    city: place.normalized,
-                    first,
-                    after: options?.after,
-                },
-                fetchPolicy: 'no-cache',
-                // A server without town news is that tab's error alone: no failed sync, no report.
-                context: { noSyncStatus: true, bestEffort: options?.bestEffort, expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED'] },
-            });
-            const page = data?.articlesForPlace;
+            const page = await (region && !regionUnsupported
+                ? ask(GET_ARTICLES_FOR_REGION, {}, ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED']).catch((error) => {
+                      const codes = graphQLErrorCodes(error);
+                      if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) throw error;
+                      regionUnsupported = true;
+                      return askTown();
+                  })
+                : askTown());
             const articles: PlacedArticle[] = [];
             for (const [i, article] of (page?.articles ?? []).entries()) {
                 const level = page?.levels[i];

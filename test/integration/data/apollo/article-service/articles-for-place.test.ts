@@ -2,10 +2,11 @@
 import { ArticleService } from '@/lib/article-service';
 import { platform } from '@/lib/platform';
 import logger from '@/lib/logger';
-import { graphql, HttpResponse, sentryCalls, server } from '@/test/helpers';
+import { graphql, HttpResponse, mockGqlError, sentryCalls, server } from '@/test/helpers';
 import { failOp, recordOps, resetServiceState, sentOf, spyLogger } from './kit';
 
 const PLACE = { countryCode: 'NL', region: 'Zzregion', city: 'Zzshown', normalized: 'zztown' };
+const REGION = { ...PLACE, city: '', normalized: '' };
 
 const article = (id: string) => ({
     __typename: 'NewsArticle',
@@ -24,9 +25,9 @@ const article = (id: string) => ({
     publicationSource: null,
 });
 
-const answer = (ids: string[], levels: string[]) =>
+const answer = (ids: string[], levels: string[], op = 'GetArticlesForPlace') =>
     server.use(graphql.operation(({ operationName }) =>
-        operationName === 'GetArticlesForPlace'
+        operationName === op
             ? HttpResponse.json({
                   data: {
                       articlesForPlace: {
@@ -73,6 +74,36 @@ it('ends the pairing at an article without a level', async () => {
     answer(['a', 'b', 'c'], ['CITY']);
     const page = await ArticleService.getArticlesForPlace(PLACE);
     expect(page.articles.map((a) => a._id)).toEqual(['a']);
+});
+
+it('asks for a region without a town', async () => {
+    const sent = recordOps();
+    answer(['a'], ['REGION'], 'GetArticlesForRegion');
+    const page = await ArticleService.getArticlesForPlace(REGION, { after: 'c1' });
+    expect(page.articles.map((a) => [a._id, a.placeLevel])).toEqual([['a', 'REGION']]);
+    const ops = await sentOf(sent);
+    expect(ops.map((o) => [o.op, o.variables])).toEqual([['GetArticlesForRegion', { countryCode: 'NL', region: 'Zzregion', first: 20, after: 'c1' }]]);
+});
+
+it.each(['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'])('a server that needs a town (%s) is asked for the one named like the region, for the session', async (code) => {
+    const spies = spyLogger();
+    answer(['a', 'b'], ['CITY', 'REGION']);
+    server.use(mockGqlError('GetArticlesForRegion', code, { message: 'needs a city' }));
+    const sent = recordOps();
+    const page = await ArticleService.getArticlesForPlace(REGION);
+    expect(page.articles.map((a) => a._id)).toEqual(['a', 'b']);
+    await ArticleService.getArticlesForPlace(REGION);
+    const ops = await sentOf(sent);
+    expect(ops.map((o) => o.op)).toEqual(['GetArticlesForRegion', 'GetArticlesForPlace', 'GetArticlesForPlace']);
+    expect(ops[1].variables).toEqual({ countryCode: 'NL', region: 'Zzregion', city: 'Zzregion', first: 20 });
+    expect(JSON.stringify([...Object.values(spies)].map((s) => s.mock.calls).concat([sentryCalls as never]))).not.toMatch(/zzregion/i);
+});
+
+it('any other failure of a region is its own', async () => {
+    spyLogger();
+    answer(['a'], ['CITY']);
+    server.use(mockGqlError('GetArticlesForRegion', 'INTERNAL_SERVER_ERROR', { message: 'boom' }));
+    await expect(ArticleService.getArticlesForPlace(REGION)).rejects.toThrow('boom');
 });
 
 it('throws on a failure, and no breadcrumb, log or report holds the place', async () => {

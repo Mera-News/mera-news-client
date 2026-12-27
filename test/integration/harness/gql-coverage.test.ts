@@ -120,6 +120,7 @@ const VARIABLES: Record<string, Record<string, unknown>> = {
   GetArticlesForCountryOrdered: { countryCode: 'NLD', order: 'NEWEST' },
   GetArticlesForPublisher: { newsPublisherId: 'd00000000000000000000001' },
   GetArticlesForPublisherNoOrder: { newsPublisherId: 'd00000000000000000000001' },
+  GetArticlesForRegion: { countryCode: 'NL', region: 'Zuid-Holland' },
   PublicationSourcesForNewsPublisher: { publisherId: 'd00000000000000000000001' },
   PublicationDisplayNames: { language: 'en', names: ['Harbour Daily'] },
   SearchPublishers: { query: 'a' },

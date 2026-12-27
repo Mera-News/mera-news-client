@@ -5,6 +5,8 @@ import {
     explorePlaceId,
     getBrowsePlaces,
     isCountryItself,
+    isRegion,
+    regionOf,
     removeBrowsePlace,
     type ExplorePlace,
 } from '@/lib/explore/browse-places';
@@ -35,6 +37,18 @@ it('adds, keeps the order, takes the same place once, and removes by id', async 
     expect(JSON.parse((await getSetting(KEY))!)).toEqual([DEVENTER]);
 });
 
+it('keeps a region beside its towns, with an id of its own', async () => {
+    const region = regionOf(DEVENTER)!;
+    expect(region).toEqual({ countryCode: 'NL', region: 'Overijssel', city: '', normalized: '' });
+    expect([region, DEVENTER].map(isRegion)).toEqual([true, false]);
+    expect(explorePlaceId(region)).toBe('place:NL|overijssel|');
+    expect(regionOf({ ...DEVENTER, region: null })).toBeNull();
+    await addBrowsePlace(region);
+    await addBrowsePlace(DEVENTER);
+    expect(await getBrowsePlaces()).toEqual([region, DEVENTER]);
+    expect(await removeBrowsePlace(explorePlaceId(region))).toEqual([DEVENTER]);
+});
+
 it.each(['not json{{{', '{"a":1}', 'null'])('reads a broken row (%s) as no places', async (raw) => {
     await setSetting(KEY, raw);
     expect(await getBrowsePlaces()).toEqual([]);
@@ -43,7 +57,7 @@ it.each(['not json{{{', '{"a":1}', 'null'])('reads a broken row (%s) as no place
 it('drops an entry without country, city or normalized', async () => {
     await setSetting(
         KEY,
-        JSON.stringify([null, 'x', { ...DEVENTER, countryCode: '' }, { ...DEVENTER, city: 1 }, { ...DEVENTER, normalized: ' ' }, KOELN, KOELN]),
+        JSON.stringify([null, 'x', { ...DEVENTER, countryCode: '' }, { ...DEVENTER, city: 1 }, { ...DEVENTER, normalized: ' ' }, { ...DEVENTER, region: '', city: '', normalized: '' }, KOELN, KOELN]),
     );
     expect(await getBrowsePlaces()).toEqual([KOELN]);
 });

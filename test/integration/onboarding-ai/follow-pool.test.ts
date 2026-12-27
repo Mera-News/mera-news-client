@@ -1,5 +1,5 @@
 // The headlines typed suggestions come from, fetched from the mocked server and kept on the phone.
-import { addBrowsePlace } from '@/lib/explore/browse-places';
+import { addBrowsePlace, regionOf } from '@/lib/explore/browse-places';
 import { followPool, resetFollowPool } from '@/lib/onboarding-ai/follow-pool';
 import { platform } from '@/lib/platform';
 import { authState, mockGql, server } from '@/test/helpers';
@@ -27,7 +27,12 @@ it("holds the added towns', the country's and the world's headlines once each, i
       },
     })),
   );
-  await addBrowsePlace({ countryCode: 'NL', region: 'Overijssel', city: 'Deventer', normalized: 'deventer' });
+  const town = { countryCode: 'NL', region: 'Overijssel', city: 'Deventer', normalized: 'deventer' };
+  await addBrowsePlace(town);
+  // A town's list holds its region's news already.
+  const region = jest.fn();
+  server.use(mockGql('GetArticlesForRegion', region));
+  await addBrowsePlace(regionOf(town)!);
   let requests = 0;
   const count = () => void requests++;
   server.events.on('request:start', count);
@@ -41,6 +46,7 @@ it("holds the added towns', the country's and the world's headlines once each, i
   ]);
   expect(await followPool('NL', 'nl', true)).toEqual(pool);
   expect(requests).toBe(once);
+  expect(region).not.toHaveBeenCalled();
   server.events.removeListener('request:start', count);
 });
 

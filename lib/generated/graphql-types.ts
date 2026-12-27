@@ -737,7 +737,7 @@ export type Query = {
   articleIdsForTopics: ArticleIdsForTopicsResponse;
   /** A country's last-24h articles across all its sources, sorted by largest cluster size (top headlines). A null or "GLOBAL" countryCode spans all countries. */
   articlesForCountry: ArticlesForPublicationSourceResponse;
-  /** A town's stories of the last 48h, then its province's that the town does not show, one article per story. city is a placeSearch result's normalized, not its shown name; region is its region. */
+  /** A town's stories of the last 48h, then its province's that the town does not show, one article per story. city is a placeSearch result's normalized, not its shown name; region is its region. Without a city, the region's stories alone. */
   articlesForPlace: ArticlesForPlaceResponse;
   articlesForPublicationSource: ArticlesForPublicationSourceResponse;
   /** A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h (48h when the publisher has nothing in 24h) ranked by how many other publications carry the story. order NEWEST: newest first over 48h. */
@@ -835,7 +835,7 @@ export type QueryArticlesForCountryArgs = {
 
 export type QueryArticlesForPlaceArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
-  city: Scalars['String']['input'];
+  city?: InputMaybe<Scalars['String']['input']>;
   countryCode: Scalars['String']['input'];
   first?: InputMaybe<Scalars['Int']['input']>;
   region?: InputMaybe<Scalars['String']['input']>;

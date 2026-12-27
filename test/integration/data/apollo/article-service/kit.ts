@@ -8,6 +8,7 @@ import {
     __resetExploreWindowSupport,
     __resetPersonaLanguageSupport,
     __resetPublisherOrderSupport,
+    __resetRegionSupport,
     __resetStoryKeySupport,
 } from '@/lib/article-service';
 import { authState, graphql, HttpResponse, server } from '@/test/helpers';
@@ -28,6 +29,7 @@ afterEach(() => {
 export function resetServiceState(): void {
     __resetPublisherOrderSupport();
     __resetCountryOrderSupport();
+    __resetRegionSupport();
     __resetExploreWindowSupport();
     __resetStoryKeySupport();
     __resetPersonaLanguageSupport();

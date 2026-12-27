@@ -68,6 +68,7 @@ describe('the operation classes', () => {
       'GetArticlesForPlace',
       'GetArticlesForPublisher',
       'GetArticlesForPublisherNoOrder',
+      'GetArticlesForRegion',
       'GetArticlesForStories',
       'GetArticlesForStoriesLegacy',
       'GetArticlesForStoriesScored',

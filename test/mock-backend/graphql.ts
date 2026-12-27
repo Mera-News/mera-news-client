@@ -284,7 +284,9 @@ const publisherPage = (c: Ctx) => {
 };
 query<'articlesForPublisher'>('GetArticlesForPublisher', publisherPage);
 query<'articlesForPublisher'>('GetArticlesForPublisherNoOrder', publisherPage);
-query<'articlesForPlace'>('GetArticlesForPlace', () => ({ articlesForPlace: { __typename: 'ArticlesForPlaceResponse', articles: [], levels: [], pageInfo: { __typename: 'CursorPageInfo', endCursor: null, hasNextPage: false, pageSize: 20 } } }));
+const placePage = (): Pick<Query, 'articlesForPlace'> => ({ articlesForPlace: { __typename: 'ArticlesForPlaceResponse', articles: [], levels: [], pageInfo: { __typename: 'CursorPageInfo', endCursor: null, hasNextPage: false, pageSize: 20 } } });
+query<'articlesForPlace'>('GetArticlesForPlace', placePage);
+query<'articlesForPlace'>('GetArticlesForRegion', placePage);
 
 // ---- clusters -----------------------------------------------------------------------
 

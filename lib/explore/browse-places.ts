@@ -1,7 +1,7 @@
-// The towns the reader added to Explore: one JSON settings row, the same store as the browse
-// countries. Adding one creates no Location and no scoring signal.
+// The towns and regions the reader added to Explore: one JSON settings row, the same store as the browse
+// countries. A region is an entry without a town. Adding one creates no Location and no scoring signal.
 //
-// A town is only ever sent in the request for its own list. Never log it or put it in a report.
+// Either is only ever sent in the request for its own list. Never log it or put it in a report.
 
 import countries from 'i18n-iso-countries';
 import en from 'i18n-iso-countries/langs/en.json';
@@ -14,7 +14,7 @@ const BROWSE_PLACES_KEY = 'explore_browse_places';
 export interface ExplorePlace {
   countryCode: string;
   region: string | null;
-  /** The name shown to the reader. */
+  /** The name shown to the reader. Empty for a region. */
   city: string;
   /** The place list's spelling, which is what is sent. */
   normalized: string;
@@ -38,6 +38,12 @@ export function explorePlaceId(p: ExplorePlace): string {
   return `place:${p.countryCode}|${foldPlaceName(p.region ?? '')}|${foldPlaceName(p.normalized)}`;
 }
 
+export const isRegion = (p: ExplorePlace): boolean => !p.city;
+
+/** The region a town lies in, as a place of its own; null where the place list names none. */
+export const regionOf = (p: ExplorePlace): ExplorePlace | null =>
+  p.region ? { countryCode: p.countryCode, region: p.region, city: '', normalized: '' } : null;
+
 /** A town whose name is its country's (Luxembourg, Singapore): the word nearly always means the country. */
 export function isCountryItself(p: ExplorePlace): boolean {
   const names = countries.getName(p.countryCode, 'en', { select: 'all' }) ?? [];
@@ -56,7 +62,7 @@ function cleaned(entries: readonly unknown[]): ExplorePlace[] {
       city: text(raw.city),
       normalized: text(raw.normalized),
     };
-    if (!place.countryCode || !place.city || !place.normalized) continue;
+    if (!place.countryCode || !place.city !== !place.normalized || !(place.city || place.region)) continue;
     const id = explorePlaceId(place);
     if (!byId.has(id)) byId.set(id, place);
   }

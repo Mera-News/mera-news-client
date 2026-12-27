@@ -3,7 +3,7 @@
 // are the same whatever is typed, and what is typed is matched here, on the phone.
 import { ArticleService, type HeadlineTitle } from '../article-service';
 import { PLACE_TABS_ENABLED } from '../config/feature-gates';
-import { getBrowsePlaces } from '../explore/browse-places';
+import { getBrowsePlaces, isRegion } from '../explore/browse-places';
 import { alpha2ToAlpha3 } from '../explore/scopes';
 import { isOnDeviceMode } from '../llm/on-device-gate';
 import { warmWorldStories, worldHeadlines } from './follow-ideas';
@@ -28,7 +28,7 @@ const poolHeadline = (language: string) => (a: HeadlineTitle): PoolHeadline => {
 async function towns(language: string): Promise<PoolHeadline[]> {
   if (!PLACE_TABS_ENABLED) return [];
   const pages = await Promise.all(
-    (await getBrowsePlaces()).map((place) => ArticleService.getArticlesForPlace(place, { first: TOWN_HEADLINES, bestEffort: true }).then((p) => p.articles, () => [])),
+    (await getBrowsePlaces()).filter((place) => !isRegion(place)).map((place) => ArticleService.getArticlesForPlace(place, { first: TOWN_HEADLINES, bestEffort: true }).then((p) => p.articles, () => [])),
   );
   return pages.flat().map(poolHeadline(language));
 }
