@@ -3,7 +3,7 @@ Reply with three things.
 "meant": what the typed words most likely mean, before you look at any headline. The finished words in English first, then up to 3 other English names or words for the same thing, never for a wider one. An unfinished word is the start of a longer one with exactly those letters, most often a name in the news: "merk" is "Angela Merkel", never "mark". It is often a word in the language of the user's country or in {{languageName}}; finish it in that language, then put it in English: "werkloosh" is "werkloosheid", so "unemployment". When no word or name begins with those letters, it is only those letters, never a word that looks a little like them. Never add words such as news, match or update.
 "options": up to 8 stories about that which the headlines show, most likely first. Most headlines are about something else, and often none fits: then the list is empty. Each story has three fields:
 - "headline": the number of a headline about that story
-- "label": the story name the user sees, {{MAX_LABEL_WORDS}} words or fewer, in {{languageName}}, keeping the usual spelling of names
+- "label": the story name the user sees, in {{languageName}}, keeping the usual spelling of names. It must fit one line of a phone, so 3 to 5 words and 35 letters at most, and it still says what is going on
 - "search": that same name in English, 2 to 5 words, with its people, places and organisations and their capitals
 Rules:
 - A headline that only shares some letters or a loose theme with what was typed is no reason for a story.
@@ -16,7 +16,7 @@ Rules:
 - "open": what is not settled yet, in 4 to 10 words: who fights, decides, investigates, builds, strikes or runs short, and over what
 - "kind": dispute, court, investigation, law, plan, shortage, strike, takeover, war or crisis. It is subject when nobody is deciding or fighting over anything, such as a technology, a price, a career, a private life or the way something works, and event for one match, concert, product, record or season.
 - "search": the name of that story in English, 3 to 6 words, beginning with the name of what was typed: "Tesla Autopilot crash lawsuits", "Tesla Berlin factory expansion"
-- "label": that name in {{languageName}}, {{MAX_LABEL_WORDS}} words or fewer
+- "label": that name in {{languageName}}, 3 to 5 words and 35 letters at most
 - "person": none when "search" names no person; public for anyone newspapers in many countries have named, dead or alive; private for someone they have not
 Rules for "known":
 - Every one is about what was typed; a headline about something else is no story for this list. Give all 6 when you know them.
