@@ -71,6 +71,8 @@ export type NewsSearchResult =
 export async function searchNews(
   query: string,
   limit: number = SEARCH_NEWS_MAX_RESULTS,
+  /** Nobody asked for this search, so its failure is neither shown nor reported. */
+  { bestEffort }: { bestEffort?: true } = {},
 ): Promise<NewsSearchResult> {
   const trimmed = query.trim();
   if (trimmed.length < SEARCH_NEWS_MIN_QUERY_LENGTH) {
@@ -82,10 +84,12 @@ export async function searchNews(
       query: SEARCH_NEWS,
       variables: { query: trimmed, limit },
       fetchPolicy: 'no-cache',
+      ...(bestEffort && { context: { noSyncStatus: true, bestEffort } }),
     });
     return { ok: true, hits: data?.searchNews ?? [] };
   } catch (error) {
     const kind: NewsSearchErrorKind = isNotSubscribedError(error) ? 'not-subscribed' : 'unknown';
+    if (bestEffort) return { ok: false, kind };
     // A 402 here is Mera News Free working as designed, same as the other
     // guarded AI queries — a breadcrumb is enough, not a Sentry exception.
     if (kind === 'not-subscribed') {

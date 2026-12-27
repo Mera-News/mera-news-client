@@ -1,10 +1,12 @@
-// The headlines every typed suggestion comes from: the country's, the world's and the reader's added
-// towns', fetched in one go when a follow blank opens. The requests are the same whatever is typed, and
-// what is typed is matched here, on the phone.
+// The headlines typed suggestions are held to: the country's, the world's and the reader's added towns',
+// fetched in one go when a follow blank opens, and those of the world's long-running stories. The requests
+// are the same whatever is typed, and what is typed is matched here, on the phone.
 import { ArticleService, type HeadlineTitle } from '../article-service';
 import { PLACE_TABS_ENABLED } from '../config/feature-gates';
 import { getBrowsePlaces } from '../explore/browse-places';
 import { alpha2ToAlpha3 } from '../explore/scopes';
+import { isOnDeviceMode } from '../llm/on-device-gate';
+import { warmWorldStories, worldHeadlines } from './follow-ideas';
 import type { PoolHeadline } from './follow-match';
 
 /** The most the server keeps for one country or the world. */
@@ -31,24 +33,32 @@ async function towns(language: string): Promise<PoolHeadline[]> {
   return pages.flat().map(poolHeadline(language));
 }
 
+/** The world's long-running stories come last, so the headlines before them keep their numbers when they arrive. */
+const withWorld = async (headlines: Promise<PoolHeadline[] | null>, language: string): Promise<PoolHeadline[] | null> => {
+  const pool = await headlines;
+  return pool && [...new Map([...pool, ...worldHeadlines(language)].map((h) => [h.en, h])).values()];
+};
+
 /**
  * The pool in hand, or a new one: whatever arrived, null when nothing did. One that lacks a list is fetched
  * anew when a field opens, but only once while the reader is `typing`, never at every pause.
  */
 export function followPool(countryCode: string, language: string, typing = false): Promise<PoolHeadline[] | null> {
+  // Once a day for the process, whoever asks. The phone's own model would be busy naming them while the reader types.
+  if (!typing) void isOnDeviceMode().then((device) => void (device || warmWorldStories(language)));
   const key = `${countryCode}|${language}`;
   const known = pools.get(key);
   const fresh = !!known && Date.now() - known.at < POOL_AGE_MS;
-  if (fresh && (!known.lacks || (typing && known.again))) return known.headlines;
+  if (fresh && (!known.lacks || (typing && known.again))) return withWorld(known.headlines, language);
   const list = (code: string | null) => ArticleService.getHeadlineTitles(code, { first: HEADLINES_PER_LIST, windowHours: POOL_HOURS, language }).catch(() => null);
   const headlines = Promise.all([list(alpha2ToAlpha3(countryCode) ?? countryCode), list(null), towns(language).catch(() => [])]).then(([here, world, near]) => {
     pool.lacks = !here || !world;
     const all = [...near, ...[...(here ?? []), ...(world ?? [])].map(poolHeadline(language))].filter((h) => h.en);
-    return all.length > 0 ? [...new Map(all.map((h) => [h.en, h])).values()] : null;
+    return all.length > 0 ? all : null;
   });
   const pool = { at: Date.now(), lacks: false, again: typing && fresh, headlines };
   pools.set(key, pool);
-  return headlines;
+  return withWorld(headlines, language);
 }
 
 /** Tests: forget the headlines. */

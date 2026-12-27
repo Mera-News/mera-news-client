@@ -2,9 +2,10 @@
 // by side. One names the stories the whole world follows, from what the model knows, so a search on Mera's
 // news keeps only those still in the news; the other picks from today's headlines, which are Mera's own.
 import { ArticleService } from '../article-service';
+import { searchNews } from '../news-search/search-news-service';
 import { followSearchText } from '../tracking/follow-search-text';
 import { allLatin, isNonLatin, records, text, undated } from './clean';
-import { headlineShows } from './follow-match';
+import { headlineShows, type PoolHeadline } from './follow-match';
 import { MAX_HINT_HEADLINES, MAX_TODAY_HEADLINES, STORY_KINDS } from './prompts';
 import { runTask, type OnboardingCallOptions } from './run';
 
@@ -35,6 +36,8 @@ const MIN_ARTICLES = 5;
 /** How long today's rows wait for the world's stories to be named and checked. */
 export const WORLD_WAIT_MS = 1200;
 const MAX_ROWS = 8;
+/** Headlines fetched per checked story of the world; there are at most eight such stories. */
+const TITLES_PER_STORY = 20;
 const DROPPED_KINDS = new Set(['crime', 'accident', 'weather']);
 const OPEN_KINDS = new Set<string>(STORY_KINDS.filter((k) => !DROPPED_KINDS.has(k)));
 /** A trial for violence is often called a court case, whatever the prompt says. */
@@ -53,7 +56,7 @@ const ideas = (list: Record<string, unknown>[], language: string): FollowIdea[] 
 
 // ── The world's stories ───────────────────────────────────────────────────────
 
-type World = { live: Promise<WorldStories | null> };
+type World = { live: Promise<WorldStories | null>; titles: string[] };
 /** Per day and language for the process: every country shares it. A failure is asked again. */
 const worlds = new Map<string, World>();
 
@@ -84,12 +87,21 @@ export function warmWorldStories(language: string): World {
           disputes: ideas(records(value, 'disputes'), language),
         });
   const live = named.then((all) => all && stillNews(all, language)).catch(() => null);
-  const world = { live };
+  const world: World = { live, titles: [] };
   worlds.set(key, world);
-  void live.then((ok) => {
-    if (!ok) worlds.delete(key);
+  void live.then(async (ok) => {
+    if (!ok) return void worlds.delete(key);
+    // The search takes nothing from the daily reading, and gets only these names: the same for every reader.
+    const found = await Promise.all(Object.values(ok).flat().map((s) => searchNews(s.search, TITLES_PER_STORY, { bestEffort: true })));
+    world.titles = found.flatMap((r) => (r.ok ? r.hits.map((h) => h.title_en) : [])).filter(Boolean);
   });
   return world;
+}
+
+/** Headlines of the world's long-running stories, as many as are in: nobody waits for them. */
+export function worldHeadlines(language: string): PoolHeadline[] {
+  const today = new Date().toISOString().slice(0, 10);
+  return (worlds.get(`${today}|${language}`)?.titles ?? []).map((en) => ({ title: en, en }));
 }
 
 // ── The mix ───────────────────────────────────────────────────────────────────

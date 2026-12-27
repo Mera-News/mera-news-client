@@ -222,12 +222,85 @@ describe('cloud mode', () => {
         { headline: 1, label: 'Crete ferry disaster', search: 'Crete ferry disaster' },
         { headline: 2, label: 'Harbour bridge repairs', search: 'harbour bridge repairs' },
         { headline: 3, label: 'Longer bridge repairs', search: 'harbour bridge repairs delay' },
-        // Nothing in the headline says it, but the search does.
+        // Only the search says it, and Mera wrote that.
         { headline: 4, label: 'Piraeus sale', search: 'Piraeus harbour sale' },
       ], ['harbour']),
     );
     const rows = await complete({ typed: 'haven', country: NL, picked: [] }, OPTS);
-    expect(rows?.map((r) => r.label)).toEqual(['haven', 'Harbour bridge repairs', 'Piraeus sale']);
+    expect(rows?.map((r) => r.label)).toEqual(['haven', 'Harbour bridge repairs']);
+  });
+
+  describe('stories Mera knows itself', () => {
+    const known = (search: string, over: object = {}) => ({ open: 'who pays', kind: 'dispute', search, label: search, ...over });
+    const labels = async (value: unknown, typed = 'epstein files', opts = OPTS, headline?: true) => {
+      server.use(...mockGateway(reply(value)));
+      return (await complete({ typed, country: NL, picked: [], headline }, opts))?.map((r) => r.label);
+    };
+
+    it('come with no headline on the subject, are marked, and stand under a story a headline holds', async () => {
+      server.use(news(['Jeffrey Epstein estate sued again', 'Rents rise']));
+      server.use(...mockGateway(reply({
+        meant: ['Epstein files', 'Jeffrey Epstein'],
+        known: [known('Jeffrey Epstein files release'), known('Epstein Maxwell appeal', { kind: 'court' })],
+        options: [{ headline: 1, label: 'Epstein estate', search: 'Epstein estate' }],
+      })));
+      expect(await complete({ typed: 'epstein files', country: NL, picked: [] }, OPTS)).toEqual([
+        { label: 'epstein files', search: 'epstein files', own: true },
+        { label: 'Epstein estate', search: 'Epstein estate' },
+        { label: 'Jeffrey Epstein files release', search: 'Jeffrey Epstein files release', known: true },
+        { label: 'Epstein Maxwell appeal', search: 'Epstein Maxwell appeal', known: true },
+      ]);
+      resetFollowPool();
+      server.use(news(['Rents rise']));
+      expect(await labels({ meant: ['Epstein files'], options: [], known: [known('Epstein files release')] })).toEqual(['epstein files', 'Epstein files release']);
+    });
+
+    it('fill up to eight and no more', async () => {
+      const many = ['release', 'estate', 'flights', 'island', 'bank', 'prince', 'jail', 'trial', 'emails', 'lawyers'].map((w) => known(`Epstein ${w}`));
+      expect(await labels({ meant: ['Epstein'], options: [], known: many })).toHaveLength(9);
+    });
+
+    it('are never a bare subject, one event, a ticket page, the typed words again, another subject or a second name for one', async () => {
+      expect(await labels({ meant: ['Jeffrey Epstein', 'Epstein files'], options: [], known: [
+        known('Epstein island history', { kind: 'subject' }),
+        known('Epstein memorial evening', { kind: 'event' }),
+        known('Epstein maxims', { kind: undefined }),
+        known('Epstein exhibition tickets'),
+        known('Epstein files'),
+        known('Trump tariffs'),
+        known('Epstein bank settlement 2026'),
+        known('Epstein bank settlement talks'),
+        'no object',
+      ] })).toEqual(['epstein files', 'Epstein bank settlement']);
+    });
+
+    it("say the subject, not the reader's country, and keep two stories on it apart", async () => {
+      const housing = [known('Netherlands housing shortage'), known('Netherlands social housing rents'), known('Netherlands coalition talks')];
+      expect(await labels({ meant: ['housing shortage in the Netherlands', 'housing crisis'], options: [], known: housing }, 'woningnood'))
+        .toEqual(['woningnood', 'Netherlands housing shortage', 'Netherlands social housing rents']);
+    });
+
+    it("keep their label in the reader's language, and an English reader gets the search for a label said twice", async () => {
+      const both = [known('Epstein files release', { label: 'Epstein' }), known('Epstein bank settlement', { label: 'Epstein' })];
+      expect(await labels({ meant: ['Epstein'], options: [], known: both })).toEqual(['epstein files', 'Epstein', 'Epstein bank settlement']);
+      expect(await labels({ meant: ['Epstein'], options: [], known: [known('Epstein files release', { label: 'Vrijgave Epstein' })] }, 'epstein files', { language: 'nl' }))
+        .toEqual(['epstein files', 'Vrijgave Epstein']);
+    });
+
+    it("are not added to an article's own headline", async () => {
+      expect(await labels({ meant: ['rent caps'], options: [], known: [known('rent caps appeal')] }, 'Judges cap rents again', OPTS, true)).toEqual(['Judges cap rents again']);
+    });
+  });
+
+  it('keeps the good rows of an answer with a broken one', async () => {
+    server.use(...follow([{ headline: 1 }, { headline: 1, label: 'Rent Caps', search: 'rent caps' }], ['rents']));
+    expect((await complete({ typed: 'housing', country: NL, picked: [] }, OPTS))?.map((r) => r.label)).toEqual(['housing', 'Rent Caps']);
+  });
+
+  it('does not ask Mera about a held key', async () => {
+    server.use(...follow([]));
+    expect(await complete({ typed: 'mmmmm', country: NL, picked: [] }, OPTS)).toEqual([{ label: 'mmmmm', search: 'mmmmm', own: true }]);
+    expect(gatewayCalls('chat')).toHaveLength(0);
   });
 
   it("names the stories of an article's own headline, with or without the pool", async () => {
@@ -282,7 +355,11 @@ describe('cloud mode', () => {
       await complete({ typed: 'Zzheadline of an article', headline: true, country: NL, picked: [] }, OPTS);
       await run(suggestFollowIdeas({ country: NL, headlines: ['Zzheadline today'] }, OPTS));
     };
-    const good = () => follow([{ headline: 1, label: 'Zzstory', search: 'zzheadline zzstory' }], ['zzmeant']);
+    const good = () => mockGateway(reply({
+      meant: ['zzmeant', 'zztyped'],
+      options: [{ headline: 1, label: 'Zzstory', search: 'zzheadline zzstory' }],
+      known: [{ kind: 'dispute', label: 'Zzknown', search: 'zztyped zzknown' }],
+    }));
     for (const handlers of [
       () => [news(['Zzheadline one', 'Zztyped words here']), ...good()],
       () => [news(null), mockGql('GetArticlesForPlace', () => { throw new Error('down'); }), ...good()],
@@ -310,14 +387,14 @@ describe('cloud mode', () => {
     const english = { meant: ['space'], options: [{ headline: 1, label: 'ISRO Gaganyaan Mission', search: 'ISRO space mission' }] };
     const hindi = { meant: ['space'], options: [{ headline: 1, label: 'इसरो गगनयान मिशन', search: 'ISRO space mission' }] };
     let n = 0;
-    server.use(news(['ISRO readies Gaganyaan mission']), ...mockGateway(() => JSON.stringify(n++ === 0 ? english : hindi)));
+    server.use(news(['ISRO readies Gaganyaan space mission']), ...mockGateway(() => JSON.stringify(n++ === 0 ? english : hindi)));
     const rows = await complete({ typed: 'अंतरिक्ष', country: NL, picked: [] }, { language: 'hi' });
     expect(rows?.map((r) => r.label)).toEqual(['अंतरिक्ष', 'इसरो गगनयान मिशन']);
     expect(gatewayCalls('chat')).toHaveLength(2);
   });
 
   it('drops Latin-only labels from a mixed answer for a non-Latin reader, with no second ask', async () => {
-    server.use(news(['ISRO probe lands', 'NASA delays Artemis', 'SpaceX Starship explodes']), ...follow([
+    server.use(news(['ISRO space probe lands', 'NASA delays Artemis space flight', 'SpaceX Starship lost in space']), ...follow([
       { headline: 1, label: 'ISRO चंद्रयान मिशन', search: 'ISRO space probe' },
       { headline: 2, label: 'NASA Artemis Moon Program', search: 'NASA Artemis space program' },
       { headline: 3, label: 'SpaceX Starship Launch', search: 'SpaceX Starship space launch' },
@@ -328,7 +405,7 @@ describe('cloud mode', () => {
   });
 
   it('keeps the second answer as it is, and never asks again for a Latin-script reader', async () => {
-    server.use(news(['ISRO readies Gaganyaan mission']), ...follow([{ headline: 1, label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }]));
+    server.use(news(['ISRO readies Gaganyaan space mission']), ...follow([{ headline: 1, label: 'ISRO Gaganyaan Mission', search: 'ISRO Gaganyaan mission' }]));
     const hi = await complete({ typed: 'isro', country: NL, picked: [] }, { language: 'hi' });
     expect(hi?.map((r) => r.label)).toEqual(['isro', 'ISRO Gaganyaan Mission']);
     expect(gatewayCalls('chat')).toHaveLength(2);

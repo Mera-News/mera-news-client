@@ -28,14 +28,20 @@ it("holds the added towns', the country's and the world's headlines once each, i
     })),
   );
   await addBrowsePlace({ countryCode: 'NL', region: 'Overijssel', city: 'Deventer', normalized: 'deventer' });
-  const pool = followPool('NL', 'nl');
-  expect(await pool).toEqual([
+  let requests = 0;
+  const count = () => void requests++;
+  server.events.on('request:start', count);
+  const pool = await followPool('NL', 'nl', true);
+  const once = requests;
+  expect(pool).toEqual([
     { title: 'Brug dicht', en: 'Bridge closed' },
     { title: 'Kabinet valt', en: 'Cabinet falls' },
     { title: 'Truce in Ukraine', en: 'Truce in Ukraine' },
     { title: 'Rents rise', en: 'Rents rise' },
   ]);
-  expect(followPool('NL', 'nl')).toBe(pool);
+  expect(await followPool('NL', 'nl', true)).toEqual(pool);
+  expect(requests).toBe(once);
+  server.events.removeListener('request:start', count);
 });
 
 it('serves the list that came when the other failed, and asks again next time', async () => {

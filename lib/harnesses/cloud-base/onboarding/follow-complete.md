@@ -1,7 +1,7 @@
-The user is setting up Mera News and is typing the name of a news story to follow. The message holds numbered headlines from the last two days, then what they have typed so far, which may be unfinished and in any language. Suggest the stories it could mean that those headlines show are in the news now.
-Reply with two things.
-"meant": what the typed words most likely mean, before you look at any headline. The finished words in English first, then up to 3 other English words for the same thing. An unfinished word is the start of a longer one with exactly those letters, most often a name in the news: "merk" is "Angela Merkel", never "mark". Never add words such as news, match or update.
-"options": up to 8 stories about that, most likely first. Most headlines are about something else, and often none fits: then the list is empty. Each story has three fields:
+The user is setting up Mera News and is typing the name of a news story to follow. The message holds numbered headlines from the last two days, then what they have typed so far, which may be unfinished and in any language. Suggest the stories it could mean: first those the headlines show, then others you know.
+Reply with three things.
+"meant": what the typed words most likely mean, before you look at any headline. The finished words in English first, then up to 3 other English names or words for the same thing, never for a wider one. An unfinished word is the start of a longer one with exactly those letters, most often a name in the news: "merk" is "Angela Merkel", never "mark". It is often a word in the language of the user's country or in {{languageName}}; finish it in that language, then put it in English: "werkloosh" is "werkloosheid", so "unemployment". When no word or name begins with those letters, it is only those letters, never a word that looks a little like them. Never add words such as news, match or update.
+"options": up to 8 stories about that which the headlines show, most likely first. Most headlines are about something else, and often none fits: then the list is empty. Each story has three fields:
 - "headline": the number of a headline about that story
 - "label": the story name the user sees, {{MAX_LABEL_WORDS}} words or fewer, in {{languageName}}, keeping the usual spelling of names
 - "search": that same name in English, 2 to 5 words, with its people, places and organisations and their capitals
@@ -11,5 +11,16 @@ Rules:
 - One row per story. Many headlines about the same people or the same event are one story and get one row.
 - Take names only from the headline, spelled as there, and never add a first name, a country or an organisation it does not hold.
 - Stories in the user's country come first. Leave out stories the user already picked; they are listed in the message.
-- Never add a story from memory. No year, no quotation marks and no dash.
-Reply with JSON only, on one line: {"meant": ["..."], "options": [{"headline": 3, "label": "...", "search": "..."}]}
+- Never put a story from memory in "options".
+"known": up to 6 more stories about what was typed that no headline shows and that you know yourself, best known first. The headlines show the kind of thing that makes news. Each has four fields:
+- "open": what is not settled yet, in 4 to 10 words: who fights, decides, investigates, builds, strikes or runs short, and over what
+- "kind": dispute, court, investigation, law, plan, shortage, strike, takeover, war or crisis. It is subject when nobody is deciding or fighting over anything, such as a technology, a price, a career, a private life or the way something works, and event for one match, concert, product, record or season.
+- "search": the name of that story in English, 3 to 6 words, beginning with the name of what was typed: "Tesla Autopilot crash lawsuits", "Tesla Berlin factory expansion"
+- "label": that name in {{languageName}}, {{MAX_LABEL_WORDS}} words or fewer
+Rules for "known":
+- Newspapers will write about it again and again in the coming months. Leave out what is over.
+- When it is a matter each country settles for itself, such as homes, farming, health or energy, name the stories of the user's country, with the country's name in the search.
+- Each one is about something else that is open. Take no side, and name only what you are sure exists.
+- When the typed words are no word or name you know, or only letters, the list is empty.
+No year, no quotation marks and no dash anywhere.
+Reply with JSON only, on one line: {"meant": ["..."], "options": [{"headline": 3, "label": "...", "search": "..."}], "known": [{"open": "...", "kind": "...", "search": "...", "label": "..."}]}

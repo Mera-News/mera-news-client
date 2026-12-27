@@ -5,7 +5,7 @@ import type { Place } from '../mera-harness';
 import { isOnDeviceMode } from '../llm/on-device-gate';
 import { lookupPlace } from '../place-service';
 import { allLatin, cleanModelText, isNonLatin, namesKept, records, text, undated } from './clean';
-import { aboutTyped, headlineShows, narrowPool, sameFollow, type PoolHeadline } from './follow-match';
+import { aboutTyped, headlineShows, goesOn, narrowPool, sameFollow, sharedWords, telling, type PoolHeadline } from './follow-match';
 import { followPool } from './follow-pool';
 import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_HEADLINES, MAX_FOLLOW_OPTIONS, MAX_HINTS, MAX_PLACES, MAX_TODAY_TOPICS, type FactKind } from './prompts';
 import { runTask, type OnboardingCallOptions } from './run';
@@ -28,6 +28,8 @@ export interface FollowSuggestion {
   label: string;
   search: string;
   own?: true;
+  /** A long-running story Mera knows itself, with no headline on the phone behind it: under the others. */
+  known?: true;
 }
 
 export interface PlaceSuggestion {
@@ -123,15 +125,25 @@ interface Asked {
   sent: readonly PoolHeadline[];
 }
 
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** What a story Mera knows itself may be; a bare subject or one event is none. */
+const OPEN_KNOWN = /^(dispute|court|investigation|law|plan|shortage|strike|takeover|war|crisis)$/i;
+
 // The typed text is not taken: a model row equal to it replaces the reader's own row.
 function followRows(value: unknown, { typed, language, headline, country, picked, sent }: Asked): FollowSuggestion[] {
   const taken = new Set(picked.map(norm));
   const said = (value as { meant?: unknown } | null)?.meant;
   const meant = (Array.isArray(said) ? said : []).map(undated).filter(Boolean);
   const rows: FollowSuggestion[] = [];
+  const add = (label: string, search: string, about: readonly string[], known?: true) => {
+    if (rows.length === MAX_FOLLOW_OPTIONS || !label || !search || taken.has(norm(label)) || taken.has(norm(search))) return;
+    if (rows.some((o) => sameFollow(o.search, search, about))) return;
+    taken.add(norm(label)).add(norm(search));
+    rows.push({ label, search, ...(known && { known }) });
+  };
   for (const r of records(value, 'options')) {
     const search = undated(r.search);
-    // A story no headline shows is from the model's memory: a follow of it would find nothing.
     const h = sent[Number(r.headline) - 1];
     if (!h) continue;
     const holds = (name: string) => headlineShows(name, h.en, country, headline ? '' : typed);
@@ -139,12 +151,20 @@ function followRows(value: unknown, { typed, language, headline, country, picked
     if (!headline && !aboutTyped(typed, meant, h, search)) continue;
     // An English label the headline does not hold ("Glastonbury Tickets") gives way to the search it does hold.
     const named = text(r.label);
-    const label = language !== 'en' || holds(named) ? named : search.charAt(0).toUpperCase() + search.slice(1);
-    if (!label || !search || taken.has(norm(label)) || taken.has(norm(search))) continue;
-    if (rows.some((o) => sameFollow(o.search, search, headline ? [] : [typed, ...meant]))) continue;
-    taken.add(norm(label)).add(norm(search));
-    rows.push({ label, search });
-    if (rows.length === MAX_FOLLOW_OPTIONS) break;
+    add(language !== 'en' || holds(named) ? named : capital(search), search, headline ? [] : [typed, ...meant]);
+  }
+  // Under those, the long-running stories Mera knows itself: no headline to hold them to, so only their own words.
+  if (headline) return rows;
+  const known = records(value, 'known').filter((r) => OPEN_KNOWN.test(text(r.kind))).map((r) => ({ label: undated(r.label), search: undated(r.search) }));
+  const about = [typed, country, ...sharedWords(known.map((k) => k.search))];
+  // One word of what was meant is enough here ("asylum" of "asylum seekers"): Mera was asked for nothing else.
+  const subjects = meant.flatMap((m) => telling(m, country));
+  // From memory, the typed words again are no story; the reader's own row holds them.
+  taken.add(norm(typed));
+  for (const { label, search } of known) {
+    if (!goesOn(typed, label, search, country) || !aboutTyped(typed, subjects, { title: label, en: search }, search)) continue;
+    // One label for every row ("Climate change") tells an English reader nothing; the search says which story it is.
+    add(language === 'en' && (!label || taken.has(norm(label))) ? capital(search) : label, search, about, true);
   }
   return rows;
 }
@@ -154,9 +174,10 @@ export const FOLLOW_WAIT_MS = 6_000;
 
 /**
  * Story options for what the reader has typed: the typed text first, unless Mera has a row for the same
- * words. Every other row names a story from the headlines already on the phone (`followPool`), so a pick
- * has news behind it, and what is typed goes to no news server. `headline` says the text is itself a
- * published headline (a story followed from its article). Null when the headlines or the model did not answer in time.
+ * words. Then stories the headlines on the phone show (`followPool`), so a pick has news behind it, then
+ * long-running ones Mera knows itself (`known`, cloud only: the phone's prompt has no room). What is typed
+ * goes to no news server. `headline` says the text is itself a published headline (a story followed from its
+ * article); it gets no known ones. Null when the headlines or the model did not answer in time.
  */
 export async function completeFollow(
   input: { typed: string; country: OnboardingCountry; picked: readonly string[]; headline?: true },
@@ -164,6 +185,9 @@ export async function completeFollow(
 ): Promise<FollowSuggestion[] | null> {
   const typed = input.typed.trim();
   if (!typed || opts.signal?.aborted) return null;
+  const own: FollowSuggestion = { label: typed, search: typed, own: true };
+  // A held key is no word in any language; the model reads one into it ("mmmmm": mammals).
+  if (/(\p{L})\1{3}/iu.test(typed)) return [own];
   const late = new AbortController();
   const stop = () => late.abort();
   opts.signal?.addEventListener('abort', stop, { once: true });
@@ -173,7 +197,6 @@ export async function completeFollow(
     const pool = await Promise.race([followPool(input.country.code, opts.language, !input.headline), gone]);
     if (late.signal.aborted || (!pool && !input.headline)) return null;
     const device = await isOnDeviceMode();
-    const own: FollowSuggestion = { label: typed, search: typed, own: true };
     // The phone's model has no room for the pool, so the phone picks out what could fit.
     const found = device ? narrowPool(typed, pool ?? [], MAX_FOLLOW_HEADLINES.device) : (pool ?? []);
     const sent = input.headline ? [{ title: typed, en: typed }, ...found] : found;

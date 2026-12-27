@@ -47,9 +47,9 @@ function cloudSchema(task: OnboardingPromptInput['task']): JsonSchema {
     return loose as unknown as JsonSchema;
   }
   if (task === 'follow-complete') {
-    // A story with no headline number fails in the caller, alone.
+    // A story with a field missing fails in the caller, alone, and so does one Mera knows itself (`known`).
     const loose = JSON.parse(JSON.stringify(schema)) as { properties: { options: { items: { required: string[]; properties: Record<string, unknown> } } } };
-    loose.properties.options.items.required = ['label', 'search'];
+    loose.properties.options.items.required = [];
     delete loose.properties.options.items.properties.headline;
     // What the words were taken to mean; the phone's prompt asks for it no more than its schema does.
     (loose.properties as Record<string, unknown>).meant = { type: 'array', items: { type: 'string' } };

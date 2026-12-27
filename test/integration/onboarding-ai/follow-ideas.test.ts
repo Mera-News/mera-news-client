@@ -1,12 +1,13 @@
 // The first rows of "I want to follow": what the world follows, kept only while Mera's news has it, mixed
 // with today's stories. The gateway answers each ask by its message; the news search is the mocked server.
 import { resetWorldStories, suggestFollowIdeas, warmWorldStories, WORLD_WAIT_MS } from '@/lib/onboarding-ai/follow-ideas';
+import { followPool, resetFollowPool } from '@/lib/onboarding-ai/follow-pool';
 import { platform } from '@/lib/platform';
 import { useChatReadiness } from '@/lib/llm/prewarm';
 import { ProcessingMode } from '@/lib/generated/graphql-types';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
 import { useNetworkStore } from '@/lib/stores/network-store';
-import { authState, gatewayCalls, mockGateway, mockGql, server } from '@/test/helpers';
+import { authState, gatewayCalls, mockGateway, mockGql, sentryCalls, server } from '@/test/helpers';
 import { fakeClock, resetTransport, run } from '@/test/integration/chat/transport/transport-kit';
 
 const name = (search: string, text?: string) => ({ search, ...(text ? { text } : {}) });
@@ -69,6 +70,7 @@ beforeEach(async () => {
   useNetworkStore.setState({ isConnected: true });
   useChatReadiness.setState({ status: 'idle' });
   resetWorldStories();
+  resetFollowPool();
   searched.length = 0;
 });
 
@@ -212,4 +214,35 @@ it('names the world once a day per language, ahead of the rows, and again after 
   expect(await ask('en', 'India')).toContain('Epstein files');
   expect(searched).toHaveLength(2);
   expect(gatewayCalls('chat').filter((c) => String(c.messages[1].content).startsWith('Today:'))).toHaveLength(2);
+});
+
+it("adds the world's headlines on each checked story to the typed suggestions' pool, late, and once a day", async () => {
+  serve();
+  const names: string[] = [];
+  let down = true;
+  server.use(
+    mockGql('GetHeadlineTitles', () => ({ worldHeadlines: { headlines: [{ article: { title: 'Rents rise', title_en_internal_only: 'Rents rise', original_language_code: 'en' } }] } })),
+    mockGql('SearchNews', (v) => {
+      names.push(String(v.query));
+      if (down) throw new Error('down');
+      return { searchNews: [{ _id: String(v.query), title_en: `${v.query} goes on`, image_url: null, publication_name: null, country_code: null, pubDate: null, score: 1 }] };
+    }),
+  );
+  const titles = async (language = 'en') => (await run(followPool('NL', language), 60_000, 5))?.map((h) => h.en);
+  // Nobody waits for them, and a failure is silent.
+  expect(await titles()).toEqual(['Rents rise']);
+  await run(warmWorldStories('en').live);
+  await run(new Promise((r) => setTimeout(r, 500)));
+  expect(await titles()).toEqual(['Rents rise']);
+  expect(sentryCalls.exceptions).toHaveLength(0);
+  down = false;
+  names.length = 0;
+  expect(await titles('nl')).toEqual(['Rents rise']);
+  await run(warmWorldStories('nl').live);
+  await run(new Promise((r) => setTimeout(r, 500)));
+  const checked = ['Russia Ukraine war', 'Israel Gaza war', 'Sudan civil war', 'Epstein files', 'US China trade war'];
+  expect(await titles('nl')).toEqual(['Rents rise', ...checked.map((s) => `${s} goes on`)]);
+  await titles('nl');
+  // The hush money trial is over, so it is not searched, and no story is searched twice.
+  expect(names).toEqual(checked);
 });

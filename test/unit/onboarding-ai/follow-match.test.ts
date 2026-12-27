@@ -1,5 +1,5 @@
 // Typed words against the headlines on the phone, and what makes a headline show a story.
-import { aboutTyped, headlineShows, namesFromPool, narrowPool, sameFollow } from '@/lib/onboarding-ai/follow-match';
+import { aboutTyped, goesOn, headlineShows, namesFromPool, narrowPool, sameFollow, sharedWords } from '@/lib/onboarding-ai/follow-match';
 
 const pool = (...titles: (string | [string, string])[]) => titles.map((t) => (typeof t === 'string' ? { title: t, en: t } : { title: t[0], en: t[1] }));
 
@@ -82,11 +82,27 @@ describe('aboutTyped', () => {
     ['glastonb', [], 'Supermoon over Glastonbury Tor', 'Glastonbury Tor', true],
     ['glastonb', ['Wimbledon'], 'Supermoon over Glastonbury Tor', 'Glastonbury Tor', true],
     ['asiel', ['asylum'], 'Village split over asylum centre', 'asylum centre', true],
-    // The headline never says the sport; the search does.
-    ['cricket', ['cricket'], 'India beat Sri Lanka', 'India Sri Lanka cricket series', true],
+    // The headline has to say some of it: a search says whatever Mera puts there.
+    ['epst', ['Jeffrey Epstein'], 'New Epstein files row', 'Jeffrey Epstein files', true],
+    ['gaza', ['Gaza', 'Gaza war'], 'Russia attacks Kyiv after truce', 'Russia attacks Gaza Kyiv', false],
+    ['stikst', ['nitrogen', 'nitrogen crisis'], 'Health premiums rise', 'health premiums nitrogen', false],
     ['form', ['form'], 'Former minister jailed', 'minister jailed', false],
     ['junior doc', ['junior doctors'], 'Vinicius Junior to Arsenal', 'Vinicius Junior', false],
     ['liver', ['liver transplant'], 'Dad thanks heart transplant team', 'heart transplant', false],
   ])('typed %s, taken as %j, "%s" for %s: %s', (typed, meant, headline, search, about) =>
     expect(aboutTyped(typed, meant, { title: headline, en: headline }, search)).toBe(about));
 });
+
+it.each([
+  ['epstein files', 'Epstein files', false],
+  ['epstein files', 'Epstein files release', true],
+  ['taylor swift', 'Taylor Swift tour dates', false],
+  ['ajax', 'Ajax ticket prices', false],
+  ['ajax', 'Netherlands Ajax', false],
+])('typed %s, a story Mera knows called %s goes on: %s', (typed, search, on) => expect(goesOn(typed, search, search, 'Netherlands')).toBe(on));
+
+it.each([
+  [['Jeffrey Epstein documents', 'Epstein files', 'Epstein archive'], ['epstein']],
+  [['housing shortage', 'housing crisis', 'homelessness'], ['housing']],
+  [['asylum seekers', 'refugees', 'migrants'], []],
+])('%j share %j', (names, shared) => expect(sharedWords(names)).toEqual(shared));
