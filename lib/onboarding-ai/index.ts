@@ -344,7 +344,8 @@ export async function cleanFact(
   const whole = out.length === 1 && Array.isArray(things) && things.length === 1 && namesKept(typed, out[0].statement);
   if (!whole) for (const v of out) delete v.same;
   const ask = readAsk((value as { ask?: unknown } | null)?.ask);
-  // About someone else the model asked where the reader lives, whatever the prompt said.
-  if (ask && out.some((v) => v.skillId !== 'topics/family')) out[0] = { ...out[0], ask };
+  // The question stands on the first fact's card. On one about someone else it asked where the reader lives,
+  // or was about another fact of the text.
+  if (ask && out.length > 0 && out[0].skillId !== 'topics/family') out[0] = { ...out[0], ask };
   return out;
 }

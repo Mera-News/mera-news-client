@@ -567,6 +567,19 @@ describe('cloud mode', () => {
     expect((await run(cleanFact({ typed: 'mijn broer werkt in Oslo', country: NL }, OPTS)))?.[0]).not.toHaveProperty('ask');
   });
 
+  it('drops a question that would stand on the card about someone else, whatever the other fact is', async () => {
+    const ask = { question: 'Voor welke plaats wil je het weer?', options: ['Amsterdam'] };
+    const parents = { display: 'Mijn ouders wonen in Nagpur', statement: 'Has parents living in Nagpur', fact: 1, kind: 'family' };
+    const weather = { display: 'Ik wil weernieuws', statement: 'Wants to follow weather news', kind: 'interest' };
+    const typed = 'mijn ouders wonen in Nagpur, toon het weer';
+    server.use(...mockGateway(reply({ versions: [parents, { ...weather, fact: 2 }], ask })));
+    const family = await run(cleanFact({ typed, country: NL }, OPTS));
+    expect(family).toHaveLength(2);
+    expect(family?.some((v) => v.ask)).toBe(false);
+    server.use(...mockGateway(reply({ versions: [{ ...weather, fact: 1 }, { ...parents, fact: 2 }], ask })));
+    expect((await run(cleanFact({ typed: 'toon het weer, mijn ouders wonen in Nagpur', country: NL }, OPTS)))?.[0].ask).toEqual(ask);
+  });
+
   it('reads a home kind written in capitals or as home or location as residence, so the home key is not lost', async () => {
     server.use(...mockGateway(reply({ versions: [
       { display: 'Ik woon in Amsterdam', statement: 'Lives in Amsterdam', kind: 'Residence' },
