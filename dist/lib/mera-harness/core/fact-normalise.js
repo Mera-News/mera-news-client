@@ -20,6 +20,7 @@ exports.statesHome = statesHome;
 exports.withExactKey = withExactKey;
 exports.withHomeVerb = withHomeVerb;
 var _prose = require("./prose");
+var _livesIn = require("../../algorithms/lives-in");
 var _factSubject = require("./fact-subject");
 var _combinedFact = require("./combined-fact");
 // mera-harness/core: normalising the facts a model proposes (third person, exact keys,
@@ -146,7 +147,7 @@ function withExactKey(entry) {
       questionnaire_attribute: _combinedFact.ORIGIN_KEY
     };
   }
-  if (((0, _factSubject.isLocationKey)(attribute) || looseHome && /^lives in\b/i.test(statement.trim())) && !(0, _factSubject.isRelationalStatement)(statement)) {
+  if (((0, _factSubject.isLocationKey)(attribute) || looseHome && _livesIn.LIVES_IN.test(statement)) && !(0, _factSubject.isRelationalStatement)(statement)) {
     return {
       ...entry,
       questionnaire_attribute: _combinedFact.CANONICAL_LOCATION_KEY
@@ -160,7 +161,7 @@ function withExactKey(entry) {
 function isHomeEntry(entry) {
   const attribute = typeof entry.questionnaire_attribute === 'string' ? entry.questionnaire_attribute : null;
   if (attribute) return (0, _factSubject.isLocationKey)(attribute);
-  return /^lives in\b/i.test(String(entry.statement ?? '').trim());
+  return _livesIn.LIVES_IN.test(String(entry.statement ?? ''));
 }
 
 /** "Lives in Porto, Porto, Portugal" gives "Lives in Porto, Portugal": a rung
@@ -201,7 +202,7 @@ function resolveDeleteTargets(args, facts) {
 
 /** The user's own current home among the facts on file, or null. */
 function currentHomeFact(facts, statement) {
-  const isResidenceStatement = s => /^(?:lives|living|based|resides?)\s+in\b/i.test(s.trim());
+  const isResidenceStatement = s => _livesIn.LIVES_IN.test(s) || /^(?:living|based|resides?)\s+in\b/i.test(s.trim());
   return facts.find(f => !(0, _combinedFact.isCombinedOriginFact)(f.attribute) && ((0, _factSubject.isLocationKey)(f.attribute) || isResidenceStatement(f.statement)) && (0, _factSubject.mayReplace)(statement, f.statement) && (0, _prose.comparableStatement)(f.statement) !== (0, _prose.comparableStatement)(statement)) ?? null;
 }
 
@@ -213,7 +214,7 @@ function placeRungs(statement) {
 /** The statement says where the user lives ("Lives in ...", "Moved to ..."),
  *  as opposed to a commute, an office or a tenancy filed under a home key. */
 function statesHome(statement) {
-  return /^(?:lives|living|based|resides?|moved|relocated)\b/i.test((statement ?? '').trim());
+  return _livesIn.LIVES_IN.test(statement ?? '') || /^(?:lives|living|based|resides?|moved|relocated)\b/i.test((statement ?? '').trim());
 }
 
 /** A home written as a bare place ("Manhattan, New York") gets its verb back: the model copied a chip. */
@@ -229,7 +230,7 @@ function isHomeFact(fact) {
 }
 const BLOC_RUNG = /^(?:eu|european union|europe|asia|africa|americas?|north america|south america|oceania|middle east)$/i;
 function homeRungs(statement) {
-  return statement.replace(/^(?:lives|living|based|resides?|moved|relocated)\s+(?:in|to)\s+/i, '').split(',').map(r => r.trim().toLowerCase()).filter(r => r && !BLOC_RUNG.test(r));
+  return statement.replace(/^(?:(?:i\s+)?lives?|living|based|resides?|moved|relocated)\s+(?:in|to)\s+/i, '').split(',').map(r => r.trim().toLowerCase()).filter(r => r && !BLOC_RUNG.test(r));
 }
 
 /**

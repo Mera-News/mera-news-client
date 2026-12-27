@@ -9,10 +9,12 @@ exports.holdFactOnScreen = holdFactOnScreen;
 exports.isFactOnScreen = isFactOnScreen;
 exports.promisesRemoval = promisesRemoval;
 exports.sweepTopicLifecycle = sweepTopicLifecycle;
+exports.topUpThinFacts = topUpThinFacts;
 var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _inferenceJobService = require("./inference-job-service");
 var _topicService = require("./topic-service");
 var _factService = require("./fact-service");
+var _topicRegenerationService = require("./topic-regeneration-service");
 var _personaChangeLogService = require("./persona-change-log-service");
 var _topicGenerationStatusService = require("./topic-generation-status-service");
 var _networkStore = require("../../stores/network-store");
@@ -21,6 +23,9 @@ var _topicGenHandler = require("../../inference/handlers/topic-gen-handler");
 var _InferenceQueue = require("../../inference/InferenceQueue");
 var _meraProtocolStore = require("../../stores/mera-protocol-store");
 var _graphqlTypes = require("../../generated/graphql-types");
+var _topicCall = require("../../mera-harness/core/topic-call");
+var _firstRun = require("../../services/first-run");
+var _platform = require("../../platform");
 var _logger = _interopRequireDefault(require("../../logger"));
 var _command = require("../../sync/command");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
@@ -237,4 +242,41 @@ async function sweepTopicLifecycle({
   } finally {
     sweeping = false;
   }
+}
+const MAX_TOP_UPS_PER_SWEEP = 3;
+/** Facts asked since the app started. A failed run leaves no stamp on its fact, and must not keep the others waiting. */
+const toppedUpThisRun = new Set();
+
+/**
+ * Facts with fewer topics than they should hold (`topicTarget`) are asked for more, a few per
+ * foreground, once per topic version. The run adds to what is there and shows nothing. Waits while
+ * any other topic run is queued, and until this version's rebuild and the first Feed run are over.
+ * Cloud only. Returns the number of runs queued.
+ */
+async function topUpThinFacts() {
+  if (!(0, _aiAccessGate.meraAiAllowed)() || (0, _platform.platform)('lib/database/services/topic-planning-service').podCommand) return 0;
+  if (_meraProtocolStore.useMeraProtocolStore.getState().processingMode !== _graphqlTypes.ProcessingMode.Cloud) return 0;
+  if (!_networkStore.useNetworkStore.getState().isConnected || (0, _firstRun.firstRunOpen)()) return 0;
+  if ((await (0, _topicRegenerationService.readTopicGenerationVersion)()) < _topicRegenerationService.TOPIC_GENERATION_VERSION) return 0;
+  if ((await (0, _inferenceJobService.getActiveTopicGenFactIds)()).size > 0) return 0;
+  let queued = 0;
+  for (const fact of await (0, _factService.getFacts)()) {
+    if (queued >= MAX_TOP_UPS_PER_SWEEP) break;
+    if (toppedUpThisRun.has(fact.id) || !(0, _topicRegenerationService.isTopUpAllowed)(fact)) continue;
+    if (fact.topicsStatus === 'pending' || fact.topicsStatus === 'error') continue;
+    const active = (await (0, _topicService.getByFact)(fact.id)).filter(t => t.status === 'active' && !t.pendingDeleteAt).length;
+    // None at all is the empty-fact lifecycle's.
+    if (active === 0 || active >= (0, _topicCall.topicTarget)((0, _factService.topicSkillFor)(fact))) continue;
+    toppedUpThisRun.add(fact.id);
+    await (0, _inferenceJobService.enqueueJob)('topic_gen', {
+      factId: fact.id,
+      factStatement: fact.statement,
+      useCloud: true,
+      mode: 'append',
+      background: true
+    });
+    queued++;
+  }
+  if (queued > 0) _InferenceQueue.inferenceQueue.notify();
+  return queued;
 }

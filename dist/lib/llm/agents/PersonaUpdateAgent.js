@@ -393,12 +393,14 @@ class PersonaUpdateAgent {
           };
 
           // Same executor as the article surface — one seam, one audit trail.
+          const done = await (0, _proposalHandlers.executeProposalActions)(applicable);
           const {
             applied,
             errors,
             summaries,
             changeLogIds
-          } = await (0, _proposalHandlers.executeProposalActions)(applicable);
+          } = done;
+          const outcome = (0, _proposalHandlers.proposalOutcome)(done);
           return {
             result: {
               applied,
@@ -411,9 +413,10 @@ class PersonaUpdateAgent {
             },
             // Only resolve when nothing is still waiting on a tap — otherwise the
             // card would vanish before the user could confirm it.
-            ...(uiOnly.length === 0 ? {
+            // It stays after a failure too, for another try.
+            ...(uiOnly.length === 0 && outcome !== 'failed' && outcome !== 'blocked' ? {
               sideEffects: {
-                proposalResolved: 'applied'
+                proposalResolved: outcome
               }
             } : {})
           };

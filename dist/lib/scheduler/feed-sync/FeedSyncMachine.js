@@ -8,6 +8,7 @@ var _networkStore = require("../../stores/network-store");
 var _logger = _interopRequireDefault(require("../../logger"));
 var coldstartTimeline = _interopRequireWildcard(require("../../diagnostics/coldstart-timeline"));
 var _SuggestionSyncService = require("../../services/SuggestionSyncService");
+var _firstRun = require("../../services/first-run");
 var _forYouStore = require("../../stores/for-you-store");
 var _articleService = require("../../article-service");
 var feedPersistence = _interopRequireWildcard(require("./feed-sync-persistence"));
@@ -433,9 +434,10 @@ class FeedSyncMachine {
         //
         // Skipped while suppressed: a live scoring run owns the unscored backlog
         // and will stamp its own finalize, so claiming "finished" here would
-        // resolve the card while work is genuinely still in flight.
+        // resolve the card while work is genuinely still in flight. A first run
+        // with topics or a scoring run still on their way is not stamped either.
         if (!suppressScoring && this._isCurrentRun(runId)) {
-          _forYouStore.useForYouStore.getState().markProcessingRunFinished();
+          await (0, _firstRun.finishProcessingRun)(runStartedAt);
         }
         try {
           await feedPersistence.clearMachineSnapshot();
@@ -531,6 +533,12 @@ class FeedSyncMachine {
       this._transitionTo('done', runId);
       publish('done');
       _forYouStore.useForYouStore.getState().setLastSyncAt(Date.now());
+      // A scoring run that ended while articles were still arriving left the end
+      // of a first run to this sync. With everything read, nothing else ends it.
+      const allRead = _forYouStore.useForYouStore.getState().unscoredCount === 0;
+      if (aiAllowed && !bg && allRead && (0, _firstRun.firstRunOpen)() && this._isCurrentRun(runId)) {
+        await (0, _firstRun.finishProcessingRun)(runStartedAt);
+      }
       try {
         await feedPersistence.clearMachineSnapshot();
       } catch (snapErr) {

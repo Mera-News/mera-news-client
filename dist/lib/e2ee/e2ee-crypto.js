@@ -10,9 +10,12 @@ exports.buildE2EEV2Headers = buildE2EEV2Headers;
 exports.bytesToHex = bytesToHex;
 exports.decryptContent = decryptContent;
 exports.encryptContent = encryptContent;
+exports.hasNativeSecp256k1 = void 0;
 exports.hexToBytes = hexToBytes;
 exports.openField = openField;
 exports.sealField = sealField;
+exports.setNativeSecp256k1 = setNativeSecp256k1;
+exports.setNativeX25519 = setNativeX25519;
 exports.v2Aad = v2Aad;
 var _ed = require("@noble/curves/ed25519.js");
 var _secp256k = require("@noble/curves/secp256k1.js");
@@ -233,6 +236,25 @@ function decryptContent(hexBlob, privateKey, algo = 'ed25519', endpoint = '') {
 
 // ─── ed25519: X25519 ECDH + XChaCha20-Poly1305 ───────────────────────────────
 
+/** Raw X25519 (RFC 7748): a 32-byte secret and a 32-byte public key in, the 32-byte shared value out. */
+
+let nativeX25519 = null;
+
+/** Lets a host lend its own X25519, which is far faster than JS on Hermes. Null goes back to JS. */
+function setNativeX25519(fn) {
+  nativeX25519 = fn;
+}
+
+/** JS answers whenever the host's function cannot, and it refuses an all-zero shared value by throwing. */
+function sharedX25519(secret, publicKey) {
+  try {
+    const shared = nativeX25519?.(secret, publicKey);
+    if (shared?.length === 32 && shared.some(b => b !== 0)) return shared;
+  } catch {
+    // Not on this phone, or a key it refuses: JS gives the verdict.
+  }
+  return _ed.x25519.getSharedSecret(secret, publicKey);
+}
 function encryptEd25519(plaintext, modelPubKeyHex) {
   // Model's Ed25519 pubkey → X25519 pubkey
   const modelX25519Pub = _ed.ed25519.utils.toMontgomery(hexToBytes(modelPubKeyHex));
@@ -242,7 +264,7 @@ function encryptEd25519(plaintext, modelPubKeyHex) {
   const ephPublic = _ed.x25519.getPublicKey(ephSecret);
 
   // ECDH + HKDF
-  const shared = _ed.x25519.getSharedSecret(ephSecret, modelX25519Pub);
+  const shared = sharedX25519(ephSecret, modelX25519Pub);
   const key = (0, _hkdf.hkdf)(_sha.sha256, shared, undefined, HKDF_INFO_ED25519, 32);
   const nonce = (0, _utils.randomBytes)(ED25519_NONCE_LEN);
   const ct = (0, _chacha.xchacha20poly1305)(key, nonce).encrypt(new TextEncoder().encode(plaintext));
@@ -265,7 +287,7 @@ function decryptEd25519(hexBlob, edPrivateKey) {
   // Our Ed25519 secret → X25519 secret, then ECDH with server's ephemeral
   // X25519 pubkey from the blob.
   const xSecret = _ed.ed25519.utils.toMontgomerySecret(edPrivateKey);
-  const shared = _ed.x25519.getSharedSecret(xSecret, ephPub);
+  const shared = sharedX25519(xSecret, ephPub);
   const key = (0, _hkdf.hkdf)(_sha.sha256, shared, undefined, HKDF_INFO_ED25519, 32);
   const plaintext = (0, _chacha.xchacha20poly1305)(key, nonce).decrypt(ct);
   return new TextDecoder().decode(plaintext);
@@ -276,12 +298,45 @@ function decryptEd25519(hexBlob, edPrivateKey) {
 // directly (no Ed25519→Montgomery conversion). The 32-byte x-coordinate of the
 // shared point feeds HKDF. Blob: ephPub(65, uncompressed) ‖ iv(12) ‖ ct+tag.
 
-/** ECDH → HKDF-SHA256 → AES-256 key for the shared point between `secret` and
- *  the 65-byte uncompressed `peerPub65`. */
+/** `secret` times `publicKey` on secp256k1: a 32-byte secret and a 65-byte uncompressed point in, the
+ *  product out in the same 65-byte form. It must refuse, by throwing, a point off the curve. */
+
+let nativeSecp256k1 = null;
+
+/** Lets a host lend its own secp256k1, which is far faster than JS on Hermes. Null goes back to JS. */
+function setNativeSecp256k1(fn) {
+  nativeSecp256k1 = fn;
+}
+
+/** True while a host lends its own. Without it every secp256k1 step costs tens of milliseconds. */
+const hasNativeSecp256k1 = () => nativeSecp256k1 !== null;
+
+/** Null whenever the host's function cannot answer: JS then does, or gives the verdict on a bad key. */
+exports.hasNativeSecp256k1 = hasNativeSecp256k1;
+function nativePoint(secret, publicKey) {
+  try {
+    const point = nativeSecp256k1?.(secret, publicKey);
+    if (point?.length === 65 && point[0] === 0x04 && point.some((b, i) => i > 0 && b !== 0)) return point;
+  } catch {
+    // Not on this phone, or a key it refuses.
+  }
+  return null;
+}
+
+/** The 32-byte x-coordinate of the shared point between `secret` and the 65-byte uncompressed `peerPub65`. */
+function sharedX(secret, peerPub65) {
+  return (nativePoint(secret, peerPub65) ?? _secp256k.secp256k1.getSharedSecret(secret, peerPub65)).slice(1, 33);
+}
+const BASE_POINT = _secp256k.secp256k1.Point.BASE.toBytes(false);
+
+/** The 65-byte uncompressed public key of `secret`: the secret times the curve's base point. */
+function publicKeyOf(secret) {
+  return nativePoint(secret, BASE_POINT) ?? _secp256k.secp256k1.getPublicKey(secret, false);
+}
+
+/** ECDH → HKDF-SHA256 → AES-256 key. */
 function deriveEcdsaKey(secret, peerPub65) {
-  const sharedPoint = _secp256k.secp256k1.getSharedSecret(secret, peerPub65);
-  const x = sharedPoint.slice(1, 33); // 32-byte x-coordinate
-  return (0, _hkdf.hkdf)(_sha.sha256, x, undefined, HKDF_INFO_ECDSA, 32);
+  return (0, _hkdf.hkdf)(_sha.sha256, sharedX(secret, peerPub65), undefined, HKDF_INFO_ECDSA, 32);
 }
 function encryptEcdsa(plaintext, modelPubKeyHex) {
   // 64-byte raw x‖y attestation key → 65-byte uncompressed point (0x04 ‖ x ‖ y).
@@ -289,7 +344,7 @@ function encryptEcdsa(plaintext, modelPubKeyHex) {
   modelPub65[0] = 0x04;
   modelPub65.set(hexToBytes(modelPubKeyHex), 1);
   const ephSecret = _secp256k.secp256k1.utils.randomSecretKey();
-  const ephPublic = _secp256k.secp256k1.getPublicKey(ephSecret, false); // 65-byte uncompressed
+  const ephPublic = publicKeyOf(ephSecret);
   const key = deriveEcdsaKey(ephSecret, modelPub65);
   const iv = (0, _utils.randomBytes)(ECDSA_IV_LEN);
   const ct = (0, _aes.gcm)(key, iv).encrypt(new TextEncoder().encode(plaintext)); // tag appended
@@ -340,8 +395,7 @@ function v2Aad(algo, p, field, responseId) {
   return new TextEncoder().encode(`{${body}}`);
 }
 function deriveV2Key(secret, peerPub65) {
-  const x = _secp256k.secp256k1.getSharedSecret(secret, peerPub65).slice(1, 33);
-  return (0, _hkdf.hkdf)(_sha.sha256, x, undefined, HKDF_INFO_V2, 32);
+  return (0, _hkdf.hkdf)(_sha.sha256, sharedX(secret, peerPub65), undefined, HKDF_INFO_V2, 32);
 }
 
 /** The v2 request headers. `modelPubKeyHex` is the raw 64-byte key; RedPill's keyset lists
@@ -367,7 +421,7 @@ function sealField(plaintext, ctx, field, endpoint = '') {
   const iv = (0, _utils.randomBytes)(ECDSA_IV_LEN);
   const ct = (0, _aes.gcm)(deriveV2Key(eph, modelPub65), iv, v2Aad(V2_ALGO, ctx.v2, field)).encrypt(new TextEncoder().encode(plaintext));
   const blob = new Uint8Array(ECDSA_EPH_PUB_LEN + ECDSA_IV_LEN + ct.length);
-  blob.set(_secp256k.secp256k1.getPublicKey(eph, false), 0);
+  blob.set(publicKeyOf(eph), 0);
   blob.set(iv, ECDSA_EPH_PUB_LEN);
   blob.set(ct, ECDSA_EPH_PUB_LEN + ECDSA_IV_LEN);
   return bytesToHex(blob);

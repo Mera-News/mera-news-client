@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.ASKED_POLL_INTERVAL_MS = exports.ASKED_POLL_CEILING_MS = void 0;
+exports.ASKED_POLL_CEILING_MS = void 0;
 exports.ensureAskedFactCheckPoller = ensureAskedFactCheckPoller;
 exports.fetchFactCheck = fetchFactCheck;
 exports.reconcileAskedFactChecks = reconcileAskedFactChecks;
@@ -268,7 +268,7 @@ async function fetchFactCheck(articleId) {
  *   - the chat's async pill (Q1's tool handler) calls this once to lodge the
  *     request and get back an immediate answer if one is already cached;
  *   - `useFactCheck`'s poll loop calls this repeatedly (bounded — see
- *     `POLL_INTERVAL_MS`/`POLL_CEILING_MS`) to advance a `pending` row to a
+ *     `pollDelayMs`/`POLL_CEILING_MS`) to advance a `pending` row to a
  *     terminal one.
  *
  * Idempotent from the caller's point of view either way: a terminal row comes
@@ -331,9 +331,6 @@ explicit = false) {
       tags: {
         service: 'fact-check-graphql-client',
         method: 'requestFactCheck'
-      },
-      extra: {
-        articleId
       }
     });
     return {
@@ -428,9 +425,6 @@ async function requestFactCheckAgain(articleId, articleTitle) {
         tags: {
           service: 'fact-check-graphql-client',
           method: 'requestFactCheckAgain'
-        },
-        extra: {
-          articleId
         }
       });
     }
@@ -494,9 +488,6 @@ async function rereadFactCheck(articleId, articleTitle) {
       tags: {
         service: 'fact-check-graphql-client',
         method: 'rereadFactCheck'
-      },
-      extra: {
-        articleId
       }
     });
     return null;
@@ -579,18 +570,14 @@ async function reaskMissingFactCheck(ask) {
       tags: {
         service: 'fact-check-graphql-client',
         method: 'reaskMissingFactCheck'
-      },
-      extra: {
-        articleId: ask.articleId
       }
     });
     return true;
   }
 }
 
-/** How often, and for how long, the in-session poller re-reads. Most checks
- *  settle within 30s; past the ceiling the foreground task takes over. */
-const ASKED_POLL_INTERVAL_MS = exports.ASKED_POLL_INTERVAL_MS = 6_000;
+/** How long the in-session poller re-reads, on `pollDelayMs`'s cadence; past
+ *  the ceiling the foreground task takes over. */
 const ASKED_POLL_CEILING_MS = exports.ASKED_POLL_CEILING_MS = 10 * 60_000;
 let pollerTimer = null;
 let pollerRunning = false;
@@ -609,7 +596,7 @@ function ensureAskedFactCheckPoller(now = Date.now) {
   const schedule = () => {
     pollerTimer = setTimeout(() => {
       void tick();
-    }, ASKED_POLL_INTERVAL_MS);
+    }, (0, _factCheckState.pollDelayMs)(now() - startedAt));
   };
   const tick = async () => {
     pollerTimer = null;

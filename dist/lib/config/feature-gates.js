@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.WORLD_TOPIC_PILL_ENABLED = exports.SIMILAR_ARTICLES_LINE_ENABLED = exports.DEV_FORCE_LAPSED = exports.DEV_FORCE_AI_ACCESS = void 0;
+exports.WORLD_TOPIC_PILL_ENABLED = exports.SIMILAR_ARTICLES_LINE_ENABLED = exports.PLACE_TABS_ENABLED = exports.DEV_FORCE_LAPSED = exports.DEV_FORCE_AI_ACCESS = void 0;
 // Ship-gates for features whose app code is finished but whose SERVER side has
 // not reached production yet. Plain module-level booleans, deliberately: no
 // env var, no remote config, no server capability probe. A gate here is read at
@@ -58,3 +58,6 @@ const WORLD_TOPIC_PILL_ENABLED = exports.WORLD_TOPIC_PILL_ENABLED = false;
  * still pass their counts; flipping this back is the whole activation.
  */
 const SIMILAR_ARTICLES_LINE_ENABLED = exports.SIMILAR_ARTICLES_LINE_ENABLED = false;
+
+/** City tabs in Explore: the reader's towns, the town search and their tab. */
+const PLACE_TABS_ENABLED = exports.PLACE_TABS_ENABLED = true;

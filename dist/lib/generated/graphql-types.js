@@ -52,6 +52,7 @@ let HeadlineScope = exports.HeadlineScope = /*#__PURE__*/function (HeadlineScope
 /** A single top-headlines scope. COUNTRY requires countryCode; GLOBAL takes none. */
 /** Top-headline article ids for one scope. clusterSizes and stableClusterIds are positionally aligned with articleIds. */
 /** A hybrid (text + semantic) search hit. Deliberately headline-only: hydrate the ids you want through articlesForTopicsByIds to get body text and the link. */
+/** One page of searchNews hits. Best effort: each page ranks the same frozen 48h window again, so a hit can repeat or be missed across pages. */
 /** Monotonic onboarding progress marker. Values: NOTIFICATIONS, PROCESSING_MODE, PERSONA_CHAT, FINISHED. The user resumes at this stage on app launch; only FINISHED skips the wizard. */
 let OnboardingStage = exports.OnboardingStage = /*#__PURE__*/function (OnboardingStage) {
   OnboardingStage["Finished"] = "FINISHED";
@@ -77,7 +78,7 @@ let ProcessingMode = exports.ProcessingMode = /*#__PURE__*/function (ProcessingM
 let PublisherArticleOrder = exports.PublisherArticleOrder = /*#__PURE__*/function (PublisherArticleOrder) {
   /** Newest first across all feeds over 48h, deduped by canonical URL, at most 50 per page. */
   PublisherArticleOrder["Newest"] = "NEWEST";
-  /** Last 24h. articlesForPublisher ranks by how many other publications carry the story; articlesForCountry ranks by largest cluster size. */
+  /** Last 24h. articlesForPublisher (the last 48h when the publisher has none in 24h) ranks by how many other publications carry the story; articlesForCountry ranks by largest cluster size. */
   PublisherArticleOrder["TopHeadlines"] = "TOP_HEADLINES";
   return PublisherArticleOrder;
 }({});

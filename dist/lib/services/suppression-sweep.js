@@ -167,7 +167,7 @@ async function screenExcludeAndEvict(rows, hard, topicWeights, nowMs, logLabel) 
     scanned: rows.length,
     excluded: excludedIds.length,
     evictedFromFeed,
-    values: [...new Set(valueById.values())].slice(0, 10)
+    valueCount: new Set(valueById.values()).size
   });
   await refreshUi();
   return {
@@ -212,7 +212,7 @@ async function refreshHardFilterLabels(nowMs = Date.now()) {
     _logger.default.info('[suppression-sweep] labelled filtered-but-shown headlines', {
       scanned: rows.length,
       labelled: exempted.size,
-      values: [...new Set(exempted.values())].slice(0, 10)
+      valueCount: new Set(exempted.values()).size
     });
   }
   return publish(exempted);

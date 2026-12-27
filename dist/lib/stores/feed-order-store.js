@@ -91,7 +91,9 @@ const initialState = {
   hydrated: false,
   verdicts: {},
   cardStates: {},
-  hydrateStats: null
+  hydrateStats: null,
+  purgedPending: new Set(),
+  purgedGone: new Set()
 };
 function parsePersisted(raw) {
   if (!raw) return {
@@ -491,6 +493,35 @@ const useFeedOrderStore = exports.useFeedOrderStore = (0, _zustand.create)()((se
       itemsById
     });
     persist(order, s.builtAt);
+  },
+  notePurged: articleIds => {
+    if (articleIds.length === 0) return;
+    set({
+      purgedPending: new Set([...get().purgedPending, ...articleIds])
+    });
+  },
+  dropPurged: () => {
+    const {
+      purgedPending: purged,
+      purgedGone,
+      hydrated,
+      order,
+      itemsById
+    } = get();
+    if (!hydrated || purged.size === 0) return;
+    // Lazy: for-you-store's imports reach back here. The store goes first, so
+    // nothing re-ingests a card from a row that is no longer stored.
+    const {
+      useForYouStore
+    } = require("./for-you-store");
+    useForYouStore.setState(s => ({
+      suggestions: s.suggestions.filter(r => !purged.has(r.articleId))
+    }));
+    get().removeIds(order.filter(id => itemsById[id]?.memberIds.every(m => purged.has(m))));
+    set({
+      purgedPending: new Set(),
+      purgedGone: new Set([...purgedGone, ...purged])
+    });
   },
   markSkipped: (ids, nowMs = Date.now()) => {
     const s = get();

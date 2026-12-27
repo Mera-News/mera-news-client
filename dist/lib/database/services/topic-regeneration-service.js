@@ -7,12 +7,16 @@ exports.TOPIC_GENERATION_VERSION_KEY = exports.TOPIC_GENERATION_VERSION = export
 exports.afterFactRegenerated = afterFactRegenerated;
 exports.catchUpTopicRegeneration = catchUpTopicRegeneration;
 exports.ensureTopicsRegenerated = ensureTopicsRegenerated;
+exports.hasWaitingTopicRun = hasWaitingTopicRun;
+exports.isTopUpAllowed = isTopUpAllowed;
+exports.markToppedUp = markToppedUp;
 exports.maybeFinishTopicRegeneration = maybeFinishTopicRegeneration;
 exports.noteRegenerateFailure = noteRegenerateFailure;
 exports.readTopicGenerationVersion = readTopicGenerationVersion;
 exports.regenerateFactTopics = regenerateFactTopics;
 exports.regenerateForHomeChange = regenerateForHomeChange;
 exports.retireReplacedFactTopics = retireReplacedFactTopics;
+exports.rewordFactWithTopics = rewordFactWithTopics;
 var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _watermelondb = require("@nozbe/watermelondb");
 var _index = _interopRequireDefault(require("../index"));
@@ -26,6 +30,7 @@ var _inferenceJobService = require("./inference-job-service");
 var _personaChangeLogService = require("./persona-change-log-service");
 var _comboPassService = require("./combo-pass-service");
 var _factService = require("./fact-service");
+var _topicGenerationStatusService = require("./topic-generation-status-service");
 var _settingService = require("./setting-service");
 var _topicService = require("./topic-service");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
@@ -54,6 +59,8 @@ const FACT_TOPIC_GEN_VERSION = exports.FACT_TOPIC_GEN_VERSION = 'topic_gen_versi
 const FACT_OWED = 0;
 /** Fact metadata key: failed regenerate runs so far. */
 const FACT_TOPIC_GEN_ATTEMPTS = exports.FACT_TOPIC_GEN_ATTEMPTS = 'topic_gen_attempts';
+/** Fact metadata key: the version for which a fact short of topics was already asked for more. */
+const FACT_TOPIC_TOPUP_VERSION = 'topic_topup_version';
 /** After this many failed runs a fact keeps its old topics and is stamped, so the rest can finish. */
 const REGEN_MAX_ATTEMPTS = exports.REGEN_MAX_ATTEMPTS = 3;
 /** The feed window: rows scored against a retired text age out within it. */
@@ -67,6 +74,16 @@ async function readTopicGenerationVersion() {
   return Number.isFinite(n) && n > 0 ? n : 1;
 }
 const factGenVersion = f => Number(f.metadata?.[FACT_TOPIC_GEN_VERSION]);
+
+/** May this fact be asked for more topics? Once per version, and never when it is owed a rebuild. */
+function isTopUpAllowed(fact) {
+  return (0, _factService.isFactTopicsAuto)(fact) && !(0, _factService.isNewsStopped)(fact) && factGenVersion(fact) !== FACT_OWED && Number(fact.metadata?.[FACT_TOPIC_TOPUP_VERSION]) !== TOPIC_GENERATION_VERSION;
+}
+async function markToppedUp(factId) {
+  await (0, _factService.patchMetadata)(factId, {
+    [FACT_TOPIC_TOPUP_VERSION]: TOPIC_GENERATION_VERSION
+  });
+}
 
 /** Facts still waiting for this version's regeneration (a fact marked owed included). */
 async function factsStillOwed() {
@@ -121,6 +138,8 @@ async function retireReplacedFactTopics(factId, keepKeys) {
       ...(fact.metadata ?? {})
     };
     delete metadata[FACT_TOPIC_GEN_ATTEMPTS];
+    // A fresh set may be short too, so it may be asked once more.
+    delete metadata[FACT_TOPIC_TOPUP_VERSION];
     if (Array.isArray(metadata.topics)) {
       metadata.topics = metadata.topics.filter(t => !retiredKeys.has((0, _topicService.normalizeTopicText)(t)));
     }
@@ -250,6 +269,47 @@ async function regenerateFactTopics(factId) {
       error: String(err)
     });
     return false;
+  }
+}
+
+/** A run for this fact that has not started: it will read the fact's words as they are then. */
+async function hasWaitingTopicRun(factId) {
+  const waiting = await jobsCollection.query(_watermelondb.Q.where('job_type', 'topic_gen'), _watermelondb.Q.where('status', 'pending')).fetch();
+  return waiting.some(j => {
+    const p = j.payload;
+    return p.factId === factId && p.mode !== 'append';
+  });
+}
+
+/**
+ * Rewords a fact in place and has its topics made again for the new words, the old ones retired once those
+ * land. A run still waiting covers it; otherwise the fact is marked owed in the SAME write as its words, so
+ * an app closed before the job is queued makes them at the next launch.
+ */
+async function rewordFactWithTopics(fact, statement, patch) {
+  const reworded = fact.statement !== statement;
+  const covered = !reworded || (await hasWaitingTopicRun(fact.id));
+  await (0, _factService.rewordFact)(fact.id, statement, covered ? patch : {
+    ...patch,
+    [FACT_TOPIC_GEN_VERSION]: FACT_OWED
+  });
+  if (covered || !(0, _factService.isFactTopicsAuto)(fact) || (0, _factService.isNewsStopped)(fact) || !(0, _aiAccessGate.meraAiAllowed)()) return;
+  if (_meraProtocolStore.useMeraProtocolStore.getState().processingMode !== _graphqlTypes.ProcessingMode.Cloud) return;
+  try {
+    // Not `background`: the reader is waiting for these topics, and the old ones are about other words.
+    await (0, _inferenceJobService.enqueueJob)('topic_gen', {
+      factId: fact.id,
+      factStatement: statement,
+      useCloud: true,
+      mode: 'regenerate'
+    });
+    await (0, _topicGenerationStatusService.beginTopicGeneration)([fact.id]);
+    _InferenceQueue.inferenceQueue.notify();
+  } catch (err) {
+    _logger.default.warn('[topic-regen] reworded fact not queued', {
+      factId: fact.id,
+      error: String(err)
+    });
   }
 }
 let sweep = null;

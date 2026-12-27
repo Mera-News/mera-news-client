@@ -36,6 +36,7 @@ var _locationService = require("../database/services/location-service");
 var _appLanguageStore = require("../stores/app-language-store");
 var _supportedLanguages = require("../supported-languages");
 var _languageCodes = require("../algorithms/language-codes");
+var _livesIn = require("../algorithms/lives-in");
 var _readerPhrase = require("../news-harness/on-device/follow-story/reader-phrase");
 var _factPlaces = require("../news-harness/persona-management/fact-places");
 var _logger = _interopRequireDefault(require("../logger"));
@@ -334,7 +335,7 @@ const HOME_KINDS = new Set(['residence', 'location', 'home']);
 function isOwnHomeFact(f) {
   if ((0, _meraHarness.isCombinedOriginFact)(f.questionnaireAttribute)) return false;
   if ((0, _meraHarness.isRelationalStatement)(f.statement)) return false;
-  return (0, _meraHarness.isLocationKey)(f.questionnaireAttribute) || /^(?:lives|living|based|resides?)\s+in\b/i.test(f.statement.trim());
+  return (0, _meraHarness.isLocationKey)(f.questionnaireAttribute) || _livesIn.LIVES_IN.test(f.statement) || /^(?:living|based|resides?)\s+in\b/i.test(f.statement.trim());
 }
 
 /** The engine's hooks for the three card tools: its own `executeTool` (so no
@@ -394,6 +395,9 @@ function makeAgentToolPort(userMessage, onPhase, cards, onTool, stop) {
     lookupPlace: args => live('lookup_place', args, () => lookupPlaceWithFallback(args)),
     readProfile: () => live('read_profile', {}, readProfile),
     saveExtractedFacts: args => live('saveExtractedFacts', args, () => (0, _toolHandlers.handleSaveExtractedFacts)(args)),
+    ...(cards?.saveTrip ? {
+      saveTrip: cards.saveTrip
+    } : {}),
     deleteUserFacts: args => live('deleteUserFacts', args, () => (0, _toolHandlers.handleDeleteUserFacts)(args)),
     // Mera's own reference text; pure and lazy, no network, so no live row.
     explainMera: a => (0, _toolHandlers.handleExplainMera)(a),
@@ -575,7 +579,8 @@ async function callModelOnce(req, messages, onPhase, stop) {
     error: null
   };
 }
-function makeAgentDeps(userMessage, onDelta, onPhase,
+function makeAgentDeps(userMessage, /** Leave out when nobody watches the text arrive: the marked leg is then one envelope too. */
+onDelta, onPhase,
 /** The Stop button. Once aborted, no further model call or tool runs: the
  *  loop sees a resolved `error` and ends the turn with no new legs. */
 stop, cards, onTool) {
@@ -621,8 +626,8 @@ function stoppedModelResult() {
 
 /** After Stop, every tool answers "stopped" without touching the device. A tool
  *  already past its guard (a write in flight) finishes on its own: each is a
- *  single atomic call. A web search in flight takes `stop` itself and ends at once. Mid-turn tools only read or STAGE a card; nothing is
- *  committed until the reader taps it, so a stopped turn leaves nothing behind. */
+ *  single atomic call. A web search in flight takes `stop` itself and ends at once. Mid-turn tools only read or STAGE a card, and nothing is
+ *  committed until the reader taps it, except `saveTrip`: a trip stored before Stop stays stored. */
 function haltable(port, stop) {
   const halted = run => stop.aborted ? Promise.resolve({
     error: 'stopped'
@@ -634,6 +639,9 @@ function haltable(port, stop) {
       readProfile: () => halted(() => port.readProfile())
     } : {}),
     saveExtractedFacts: a => halted(() => port.saveExtractedFacts(a)),
+    ...(port.saveTrip ? {
+      saveTrip: a => halted(() => port.saveTrip(a))
+    } : {}),
     deleteUserFacts: a => halted(() => port.deleteUserFacts(a)),
     ...(port.webSearch ? {
       webSearch: a => halted(() => port.webSearch(a))

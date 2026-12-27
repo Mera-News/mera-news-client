@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", {
 exports.buildMatchedTopicsJson = buildMatchedTopicsJson;
 exports.buildStageCandidateInput = buildStageCandidateInput;
 exports.canonicalClusterMembershipsJson = canonicalClusterMembershipsJson;
+exports.geoTagNames = geoTagNames;
 exports.geoTextFromTags = geoTextFromTags;
 exports.groundedReasonFor = groundedReasonFor;
 exports.hasReadableReason = hasReadableReason;
@@ -140,6 +141,11 @@ function toGroupingRow(row) {
   };
 }
 
+/** The names in the row's place tags. */
+function geoTagNames(row, fields) {
+  return parseJsonArray(row.geoTagsJson).flatMap(g => fields.map(f => g?.[f]).filter(v => typeof v === 'string' && v.length > 0));
+}
+
 /**
  * THE choke point for "may this sentence be persisted onto this row?".
  *
@@ -169,7 +175,7 @@ function groundedReasonFor(row, reason,
  *  this whole change exists to answer. */
 source) {
   if (reason.trim().length === 0) return '';
-  const geoTags = parseJsonArray(row.geoTagsJson).flatMap(g => [g?.city, g?.region, g?.countryCode].filter(v => typeof v === 'string' && v.length > 0));
+  const geoTags = geoTagNames(row, ['city', 'region', 'countryCode']);
   const entities = parseJsonArray(row.entitiesJson).filter(e => typeof e === 'string' && e.length > 0);
   const grounded = (0, _reasonGrounding.isReasonGrounded)(reason, {
     title: row.titleEn,
@@ -184,7 +190,6 @@ source) {
   if (grounded) return reason;
   _logger.default.warn('[article-suggestion-service] dropped an ungrounded reason', {
     source,
-    suggestionId: row.id,
     // Never the note or the title: together they say what concerns the person.
     reasonChars: reason.length
   });

@@ -7,6 +7,7 @@ exports.nextProfileSubject = nextProfileSubject;
 exports.profileSetupNote = profileSetupNote;
 var _combinedFact = require("./combined-fact");
 var _factSubject = require("./fact-subject");
+var _livesIn = require("../../algorithms/lives-in");
 // mera-harness/core: the next subject a profile setup turn asks about. PURE, RN-free.
 //
 // Computed from Known Facts rather than left to the model: asked to pick the
@@ -18,7 +19,7 @@ const ORIGIN_KEYS = new Set(['background', 'nationality', 'passport_countries', 
 function subjectOf(fact) {
   const key = (0, _factSubject.attributeKey)(fact.attribute);
   const statement = (fact.statement ?? '').trim();
-  if ((0, _factSubject.isLocationKey)(fact.attribute) || /^lives\s+in\b/i.test(statement) && !(0, _factSubject.isRelationalStatement)(statement)) return 'home';
+  if ((0, _factSubject.isLocationKey)(fact.attribute) || _livesIn.LIVES_IN.test(statement) && !(0, _factSubject.isRelationalStatement)(statement)) return 'home';
   if (WORK_KEYS.has(key) || /^(works|studies|retired|self-employed)\b/i.test(statement)) return 'work';
   if (ORIGIN_KEYS.has(key) || (0, _combinedFact.isOriginStatement)(statement) || (0, _combinedFact.isExpatStatement)(statement)) return 'origin';
   if (FAMILY_KEYS.has(key) || (0, _factSubject.isRelationalStatement)(statement)) return 'family';

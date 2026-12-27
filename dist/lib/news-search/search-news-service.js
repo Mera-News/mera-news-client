@@ -4,8 +4,11 @@ Object.defineProperty(exports, "__esModule", {
   value: true
 });
 exports.SEARCH_NEWS_MIN_QUERY_LENGTH = exports.SEARCH_NEWS_MAX_RESULTS = void 0;
+exports.__resetSearchPagingSupport = __resetSearchPagingSupport;
 exports.searchNews = searchNews;
+exports.searchNewsPage = searchNewsPage;
 var _client = require("@apollo/client");
+var _errors = require("@apollo/client/errors");
 var _apolloClient = _interopRequireDefault(require("../platform/apollo-client"));
 var _logger = _interopRequireDefault(require("../logger"));
 var _notSubscribedError = require("../subscription/not-subscribed-error");
@@ -61,12 +64,61 @@ const SEARCH_NEWS = (0, _client.gql)`
     }
   }
 `;
+
+/** The server refuses a longer query to `searchNewsPage`. */
+const SEARCH_NEWS_MAX_QUERY_LENGTH = 200;
+const SEARCH_NEWS_PAGE = (0, _client.gql)`
+  query SearchNewsPage($query: String!, $limit: Int, $after: String) {
+    searchNewsPage(query: $query, limit: $limit, after: $after) {
+      hits {
+        _id
+        title_en
+        image_url
+        publication_name
+        country_code
+        pubDate
+        score
+      }
+      nextCursor
+    }
+  }
+`;
+let pagingUnsupported = false;
+function __resetSearchPagingSupport() {
+  pagingUnsupported = false;
+}
+/** The query never leaves in a report: only its length does. */
+function reportFailure(error, method, queryLength) {
+  const kind = (0, _notSubscribedError.isNotSubscribedError)(error) ? 'not-subscribed' : 'unknown';
+  // A 402 here is Mera News Free working as designed, same as the other
+  // guarded AI queries — a breadcrumb is enough, not a Sentry exception.
+  if (kind === 'not-subscribed') {
+    _logger.default.addBreadcrumb(`[news-search-service] ${method} NOT_SUBSCRIBED`, 'news-search', {
+      queryLength
+    }, 'warning');
+  } else {
+    _logger.default.captureException(error, {
+      tags: {
+        service: 'news-search-service',
+        method
+      },
+      extra: {
+        queryLength
+      }
+    });
+  }
+  return kind;
+}
+
 /**
  * Run the search. `query` is trimmed here as well as by callers — a query that
  * trims below `SEARCH_NEWS_MIN_QUERY_LENGTH` resolves to an empty success
  * rather than round-tripping to a server that would reject it anyway.
  */
-async function searchNews(query, limit = SEARCH_NEWS_MAX_RESULTS) {
+async function searchNews(query, limit = SEARCH_NEWS_MAX_RESULTS, /** Nobody asked for this search, so its failure is neither shown nor reported. */
+{
+  bestEffort
+} = {}) {
   const trimmed = query.trim();
   if (trimmed.length < SEARCH_NEWS_MIN_QUERY_LENGTH) {
     return {
@@ -83,34 +135,87 @@ async function searchNews(query, limit = SEARCH_NEWS_MAX_RESULTS) {
         query: trimmed,
         limit
       },
-      fetchPolicy: 'no-cache'
+      fetchPolicy: 'no-cache',
+      ...(bestEffort && {
+        context: {
+          noSyncStatus: true,
+          bestEffort
+        }
+      })
     });
     return {
       ok: true,
       hits: data?.searchNews ?? []
     };
   } catch (error) {
-    const kind = (0, _notSubscribedError.isNotSubscribedError)(error) ? 'not-subscribed' : 'unknown';
-    // A 402 here is Mera News Free working as designed, same as the other
-    // guarded AI queries — a breadcrumb is enough, not a Sentry exception.
-    if (kind === 'not-subscribed') {
-      _logger.default.addBreadcrumb('[news-search-service] searchNews NOT_SUBSCRIBED', 'news-search', {
-        queryLength: trimmed.length
-      }, 'warning');
-    } else {
-      _logger.default.captureException(error, {
-        tags: {
-          service: 'news-search-service',
-          method: 'searchNews'
-        },
-        extra: {
-          queryLength: trimmed.length
-        }
-      });
+    if (bestEffort) {
+      return {
+        ok: false,
+        kind: (0, _notSubscribedError.isNotSubscribedError)(error) ? 'not-subscribed' : 'unknown'
+      };
     }
     return {
       ok: false,
-      kind
+      kind: reportFailure(error, 'searchNews', trimmed.length)
     };
   }
+}
+
+/**
+ * One page of search results. `after` is the `nextCursor` of the page before; a null
+ * `nextCursor` is the end. A server or pod without `searchNewsPage` answers with the one
+ * page `searchNews` has, for the rest of the session.
+ */
+async function searchNewsPage(query, after = null) {
+  const trimmed = query.trim();
+  if (trimmed.length < SEARCH_NEWS_MIN_QUERY_LENGTH) {
+    return {
+      ok: true,
+      hits: [],
+      nextCursor: null
+    };
+  }
+  if (!pagingUnsupported) {
+    try {
+      const {
+        data
+      } = await _apolloClient.default.query({
+        query: SEARCH_NEWS_PAGE,
+        variables: {
+          query: trimmed.slice(0, SEARCH_NEWS_MAX_QUERY_LENGTH),
+          limit: SEARCH_NEWS_MAX_RESULTS,
+          after
+        },
+        fetchPolicy: 'no-cache',
+        context: {
+          expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED']
+        }
+      });
+      const page = data?.searchNewsPage;
+      return {
+        ok: true,
+        hits: page?.hits ?? [],
+        nextCursor: page?.nextCursor ?? null
+      };
+    } catch (error) {
+      const codes = _errors.CombinedGraphQLErrors.is(error) ? error.errors.map(e => e.extensions?.code) : [];
+      if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) {
+        return {
+          ok: false,
+          kind: reportFailure(error, 'searchNewsPage', trimmed.length)
+        };
+      }
+      pagingUnsupported = true;
+    }
+  }
+  if (after) return {
+    ok: true,
+    hits: [],
+    nextCursor: null
+  };
+  const result = await searchNews(trimmed);
+  return result.ok ? {
+    ...result,
+    nextCursor: null
+  } : result;
 }

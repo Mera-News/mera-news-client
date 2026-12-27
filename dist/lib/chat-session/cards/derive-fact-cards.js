@@ -159,10 +159,11 @@ function deriveCard(toolCall) {
         // Prefer the rich result shape when available.
         const fromResult = fromSavedFacts(result.savedFacts);
         if (fromResult) return fromResult;
-        // Actual handler returns only { success, factsSaved }. If it explicitly
-        // saved nothing, don't surface a card.
-        if (typeof result.factsSaved === 'number' && result.factsSaved === 0) return null;
-        // Fall back to the message input (no ids available).
+        // The input is only what the model asked to save. A held, refused or
+        // already-waiting call stored nothing and carries no count, so the card
+        // needs the result to say that facts were stored.
+        if (typeof result.factsSaved !== 'number' || result.factsSaved <= 0) return null;
+        // An older result with a count but no statements: read them off the input.
         const statements = statementsFromFactInput(input.extracted_user_information ?? input.facts);
         return statements.length > 0 ? {
           action: 'saved',
@@ -314,6 +315,7 @@ function emitFactChoiceGroups(cards, messageId, idx, result, resolutions, stale,
         replacesFactId: group.replaces ?? null,
         topicSkillId: group.topicSkillId ?? null,
         endsAt: group.endsAt ?? null,
+        firstDay: group.firstDay ?? null,
         dismissed: false,
         // A card derived from an EARLIER conversation can never be committed —
         // its context is gone — so it renders inert and, crucially, is not
@@ -412,7 +414,8 @@ function emitFactChoiceGroups(cards, messageId, idx, result, resolutions, stale,
         questionnaireAttribute: g.questionnaireAttribute,
         topicSkillId: g.topicSkillId ?? null,
         replaces: g.replaces ?? null,
-        endsAt: g.endsAt ?? null
+        endsAt: g.endsAt ?? null,
+        firstDay: g.firstDay ?? null
       }))
     });
   }

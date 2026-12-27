@@ -13,6 +13,8 @@ exports.parseTopics = parseTopics;
 exports.parseTopicsDetailed = parseTopicsDetailed;
 exports.topicCountRange = topicCountRange;
 exports.topicSkillForAttribute = topicSkillForAttribute;
+exports.topicTarget = topicTarget;
+var _livesIn = require("../../algorithms/lives-in");
 var _skillLoader = require("./skill-loader");
 var _stateLine = require("./state-line");
 var _topicDedupe = require("./topic-dedupe");
@@ -45,7 +47,7 @@ const TOPIC_COUNT_RANGE = {
   },
   'topics/origin': {
     min: 6,
-    max: 12
+    max: 8
   }
 };
 function topicCountRange(skillId) {
@@ -53,6 +55,12 @@ function topicCountRange(skillId) {
     min: MIN_TOPICS_PER_FACT,
     max: MAX_TOPICS_PER_FACT
   };
+}
+
+/** How many topics a fact should hold. A fact with fewer is topped up once in the background, but a
+ *  narrow kind stops at its own cap: past it the added topics were mostly loose. */
+function topicTarget(skillId) {
+  return Math.min(15, topicCountRange(skillId).max);
 }
 
 /** Output budget. Thinking is OFF, so no reasoning headroom is added: measured,
@@ -98,9 +106,6 @@ function topicSkillForAttribute(attribute) {
   if (has('hobbies', 'sport', 'sports', 'teams', 'entertainment', 'artists', 'interest', 'interests', 'topics', 'exercise', 'trips')) return 'topics/interest';
   return FALLBACK_SKILL;
 }
-
-/** A statement about where the user themselves lives. */
-const RESIDENCE_OPENING = /^\s*lives\s+in\b/i;
 
 /** The place as the USER said it: the first rung after "live(s) in", with a
  *  canonical name in brackets dropped ("Porto Santo (Vila Baleira)" gives
@@ -318,11 +323,13 @@ async function generateTopicsForFact(params) {
   // A residence fact always carries "<smallest rung> news", whatever skill ran and whatever else
   // names that rung: a neighbourhood topic of another shape retrieves too little to stand for it.
   let topics = capitalizePlaceNames(deduped.kept.slice(0, ceiling), params.fact.places);
-  const residence = params.skillId === 'topics/residence' || RESIDENCE_OPENING.test(params.fact.statement);
+  const residence = params.skillId === 'topics/residence' || _livesIn.LIVES_IN.test(params.fact.statement);
   const term = residence || params.skillId === 'topics/family' ? userPlaceTerm(params.fact.statement) : null;
   if (term) {
     const added = `${term} news`;
-    const covered = residence ? topics.some(t => normalizeTopicText(t) === normalizeTopicText(added)) : topics.some(t => t.toLowerCase().includes(term.toLowerCase()));
+    // An added set only needs it when the fact has none: the caller would drop the repeat.
+    const have = appending ? [...(params.existingTopics ?? []), ...topics] : topics;
+    const covered = residence ? have.some(t => normalizeTopicText(t) === normalizeTopicText(added)) : have.some(t => t.toLowerCase().includes(term.toLowerCase()));
     if (!covered && !declined.has(normalizeTopicText(added))) {
       topics = [added, ...topics].slice(0, ceiling);
     }

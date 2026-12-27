@@ -15,7 +15,9 @@ exports.validateChoiceOptions = validateChoiceOptions;
 // block built to measure non-compliance.
 
 /**
- * `id` ONLY.
+ * `parts`: a fact skill cannot look anything up, so a message that also asks something is
+ * answered by another skill first, and only the model can tell in any language. One list, before
+ * `id`: as separate yes/no slots, each took the value that fits the id ("asks nothing" on a fact).
  *
  * There is deliberately no `answerPending` argument. The loop computes whether
  * the user left the previous question unanswered from its own turn state and
@@ -30,12 +32,20 @@ const LOAD_SKILL_TOOL = exports.LOAD_SKILL_TOOL = {
     parameters: {
       type: 'object',
       properties: {
+        parts: {
+          type: 'array',
+          items: {
+            type: 'string',
+            enum: ['tells_about_them', 'asks_question', 'asks_about_mera', 'asks_for_change']
+          },
+          description: 'EVERY thing the message does, in their order; a message often does two. tells_about_them: a fact about them, someone close to them, or a trip. asks_question: they want to know something about the news, the world or their profile, with or without a question mark. asks_about_mera: they want to know how Mera works, what it keeps, privacy, plans. asks_for_change: add, remember, follow, hide or show less of something.'
+        },
         id: {
           type: 'string',
-          description: 'One id from the skill index, e.g. facts/residence.'
+          description: 'One id from the skill index, e.g. facts/residence. When they also state something about themselves or a trip, the id for that part: the app answers the question first by itself.'
         }
       },
-      required: ['id']
+      required: ['parts', 'id']
     }
   }
 };

@@ -11,11 +11,13 @@ exports.requestSuggestionsRefresh = requestSuggestionsRefresh;
 exports.runScoringPass = runScoringPass;
 var _articleSuggestionReads = require("../database/services/article-suggestion-reads");
 var _articleSuggestionStatus = require("../database/article-suggestion-status");
+var _firstRun = require("./first-run");
 var _scoringError = require("./scoring-error");
 var _logger = _interopRequireDefault(require("../logger"));
 var _scoringService = require("../mera-protocol/scoring-service");
 var _cloudComplete = require("../llm/cloudComplete");
 var _runInferenceHandler = require("../background/run-inference-handler");
+var _factRowsSelector = require("../stores/fact-rows-selector");
 var _forYouStore = require("../stores/for-you-store");
 var _meraProtocolStore = require("../stores/mera-protocol-store");
 var _graphqlTypes = require("../generated/graphql-types");
@@ -80,7 +82,7 @@ async function runScoringPass(batchSize = 20) {
     // Terminal exactness: cancel any pending throttled refresh and reflect the
     // final DB state before the run is marked finished.
     await flushSuggestionsRefresh();
-    _forYouStore.useForYouStore.getState().markProcessingRunFinished();
+    await (0, _firstRun.finishProcessingRun)();
     return scored;
   } catch (error) {
     _logger.default.captureException(error, {
@@ -219,7 +221,6 @@ function __resetSuggestionsRefreshThrottleForTests() {
 
 // --- Internal helpers ---
 
-const RELEVANCE_DISPLAY_THRESHOLD = 0.3;
 async function refreshSuggestionsInStore() {
   const suggestions = await (0, _articleSuggestionReads.loadSuggestions)();
   suggestions.sort(byRelevanceDesc);
@@ -235,7 +236,7 @@ async function refreshSuggestionsInStore() {
   for (const s of merged) {
     if (s.status === _articleSuggestionStatus.ArticleSuggestionStatus.Unscored) {
       unscoredCount++;
-    } else if (s.relevance > RELEVANCE_DISPLAY_THRESHOLD) {
+    } else if ((0, _factRowsSelector.relevancePassesGate)(s)) {
       relevantArticleCount++;
     }
   }

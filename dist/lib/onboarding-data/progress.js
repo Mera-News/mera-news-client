@@ -51,9 +51,9 @@ async function clearOnboardingStep() {
   await (0, _settingService.deleteSetting)(ONBOARDING_STEP_SETTING_KEY);
 }
 
-/** The country step's own row: no city, typed by the reader, never an older family or travel row. */
+/** The country step's row: the news country asked for, or an older build's home country. */
 function isCountryRow(l) {
-  return (0, _placeOrder.isOwnCountryRow)(l);
+  return (0, _placeOrder.isNewsRow)(l) || (0, _placeOrder.isOwnCountryRow)(l);
 }
 /** Named publications marked preferred, one group per publication. */
 function preferredSourceGroups(prefs) {
@@ -71,12 +71,13 @@ function isCountryStepFact(fact, country) {
   return !!country && fact.questionnaireAttribute === _combinedFact.CANONICAL_LOCATION_KEY && fact.statement === countryFactStatement(country);
 }
 function countsOf(facts, stories, locations, prefs) {
-  // The reader's own country: the newest residence fact's, else the country step's row.
-  const country = (0, _factPlaces.ownCountry)(facts, locations);
+  // The reader's own country: the newest residence fact's, else their own row.
+  const home = (0, _factPlaces.ownCountry)(facts, locations);
   return {
-    country,
+    // The country asked for news wins: it is what setup and the follow ideas are about.
+    country: locations.find(_placeOrder.isNewsRow)?.countryCode ?? home,
     follows: stories.length,
-    facts: facts.filter(f => !isCountryStepFact(f, country)).length,
+    facts: facts.filter(f => !isCountryStepFact(f, home)).length,
     sources: preferredSourceGroups(prefs).length
   };
 }

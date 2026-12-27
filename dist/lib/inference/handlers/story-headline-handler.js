@@ -89,7 +89,7 @@ async function handleStoryHeadlineJob(payload) {
   } catch (err) {
     // Model produced non-JSON garbage — keep the fallback title.
     _logger.default.warn('[story-headline] parse failed', {
-      error: String(err)
+      error: err instanceof Error ? err.name : typeof err
     });
     return {
       ok: false

@@ -654,12 +654,14 @@ const ACTION_VALUES = new Set(Object.values(_actionNames.ACTION_NAMES));
 /** Apply a candidate's ops, resolving topic text→id and validating shapes. */
 async function applyOps(ops, fingerprint, errors) {
   let applied = 0;
+  // A fingerprint is `kind:targetKey`, and the key is the reader's topic: log the kind only.
+  const kind = fingerprint.split(':')[0];
   for (const raw of ops) {
     const action = await toValidPersonaAction(raw);
     if (!action) {
       errors.push(`${fingerprint}: skipped invalid op ${raw?.action_type ?? '?'}`);
       _logger.default.warn('[optimisation-plan-service] skipped invalid op', {
-        fingerprint,
+        kind,
         actionType: raw?.action_type
       });
       continue;
@@ -673,7 +675,7 @@ async function applyOps(ops, fingerprint, errors) {
         tags: {
           service: 'optimisation-plan-service',
           method: 'applyOps',
-          fingerprint
+          kind
         }
       });
     }

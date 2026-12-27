@@ -22,11 +22,47 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 const OVERALL_TIMEOUT_MS = exports.OVERALL_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = exports.REQUEST_TIMEOUT_MS = 6_000;
 const HINT_TOKENS = 160;
+/** Ten hints, each with its headline number. */
+const TODAY_TOKENS = 400;
 const REPLY_TOKENS = 1000;
+/** Tasks that stay open to readers without Mera AI access. */
+const FOLLOW_TASKS = new Set(['follow-hints', 'follow-world', 'follow-today', 'follow-complete']);
 
 /** The cloud reply is read loosely on the kind, which the caller maps to generic. */
 function cloudSchema(task) {
   const schema = _prompts.ONBOARDING_SCHEMAS[task];
+  if (task === 'follow-hints') {
+    // A hint that lost its headline number is still a hint; on device the schema asks for it.
+    const hints = JSON.parse(JSON.stringify(schema));
+    hints.properties.hints.items.required = ['text'];
+    return hints;
+  }
+  if (task === 'follow-world' || task === 'follow-today') {
+    // An English reader's reply has no text, and a story that lost its number or kind fails in the caller, alone.
+    const loose = JSON.parse(JSON.stringify(schema));
+    loose.required = [];
+    for (const {
+      items
+    } of Object.values(loose.properties)) {
+      items.required = ['search'];
+      for (const key of ['headline', 'kind', 'news', 'person']) delete items.properties[key];
+    }
+    return loose;
+  }
+  if (task === 'follow-complete') {
+    // A story with a field missing fails in the caller, alone, and so does one Mera knows itself (`known`).
+    const loose = JSON.parse(JSON.stringify(schema));
+    loose.properties.options.items.required = [];
+    delete loose.properties.options.items.properties.headline;
+    // What the words were taken to mean; the phone's prompt asks for it no more than its schema does.
+    loose.properties.meant = {
+      type: 'array',
+      items: {
+        type: 'string'
+      }
+    };
+    return loose;
+  }
   if (task !== 'clean-fact') return schema;
   const loose = JSON.parse(JSON.stringify(schema));
   delete loose.properties.versions.items.properties.kind.enum;
@@ -95,7 +131,9 @@ async function runTask(input, opts) {
       prompt,
       schema
     } = (0, _prompts.buildOnboardingPrompt)(input, device ? 'device' : 'cloud', (0, _supportedLanguages.promptLanguageName)(opts.language));
-    const maxTokens = input.task === 'follow-hints' || input.task === 'fact-hints' ? HINT_TOKENS : REPLY_TOKENS;
+    const maxTokens = input.task === 'follow-hints' ? TODAY_TOKENS : input.task === 'fact-hints' ? HINT_TOKENS : REPLY_TOKENS;
+    // The same names every time, so the news check's searches are ones the server already knows.
+    const temperature = input.task === 'follow-world' ? 0 : 0.3;
     let value;
     if (device) {
       const reply = await until((0, _completeLocal.completeLocalStructured)({
@@ -103,7 +141,7 @@ async function runTask(input, opts) {
         prompt,
         schema,
         maxTokens,
-        temperature: 0.3
+        temperature
       }), controller.signal);
       value = reply !== undefined && (0, _structuredJson.fitsSchema)(reply, schema) ? reply : undefined;
     } else {
@@ -112,13 +150,12 @@ async function runTask(input, opts) {
         prompt,
         route: 'chat-single',
         maxTokens,
-        temperature: 0.3
+        temperature
       }, {
         lane: 'interactive',
         requestTimeoutMs: REQUEST_TIMEOUT_MS,
         signal: controller.signal,
-        // Follow suggestions stay open to readers without Mera AI access.
-        ...(input.task === 'follow-hints' || input.task === 'follow-complete' ? {
+        ...(FOLLOW_TASKS.has(input.task) ? {
           meraLane: 'follow'
         } : {})
       });

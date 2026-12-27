@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.getFlagEmoji = exports.getCountryName = void 0;
+exports.isCountryName = exports.getFlagEmoji = exports.getCountryName = void 0;
 var _i18nIsoCountries = _interopRequireDefault(require("i18n-iso-countries"));
 var _en = _interopRequireDefault(require("i18n-iso-countries/langs/en.json"));
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
@@ -41,4 +41,8 @@ const getCountryName = alpha3Code => {
     select: 'alias'
   }) || alpha3Code;
 };
+
+/** An English country name ("Japan"), in any of its usual spellings. */
 exports.getCountryName = getCountryName;
+const isCountryName = name => _i18nIsoCountries.default.getAlpha2Code(name.trim(), 'en') !== undefined;
+exports.isCountryName = isCountryName;

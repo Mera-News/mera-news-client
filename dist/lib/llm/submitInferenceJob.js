@@ -222,15 +222,11 @@ async function sendInferenceRequest(args) {
     authHeader = `Bearer ${capabilityToken}`;
   }
 
-  // Serial FIFO gate shared by every inference-gateway HTTP call (submits and
-  // polls) — enforces the gateway's per-IP throttle (30 req/60s counting
-  // both) well under the limit before we even attempt the POST.
-  //
-  // SKIPPED when the caller already holds a grant — the slot is paid either
-  // way, so charging twice only delays the POST (see `grantAlreadyHeld`).
+  // The device's allowance for job submits. SKIPPED when the caller already
+  // holds a grant: it is paid either way (see `grantAlreadyHeld`).
   if (!grantAlreadyHeld) {
     try {
-      await (0, _abortRace.raceSignal)(gatewayRateLimiter.acquire('background'), signal);
+      await (0, _abortRace.raceSignal)(gatewayRateLimiter.acquire('submit', 'background', signal), signal);
     } catch {
       // The deadline passed while waiting for a slot: nothing was sent.
       return {
@@ -261,7 +257,14 @@ async function sendInferenceRequest(args) {
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   // Set when the gateway fast-failed the job for a down model: never retried, the next profile is.
   let modelDown = null;
+  // The grant above pays for one POST. Every later one, a retry or the re-send
+  // after a re-mint, takes its own: the gateway counts them all.
+  let granted = true;
   const doSubmitPost = bearer => (0, _retry.withRetry)(async () => {
+    if (!granted) {
+      await (0, _abortRace.raceSignal)(gatewayRateLimiter.acquire('submit', 'background', signal), signal);
+    }
+    granted = false;
     const attempt = (0, _abortRace.linkedAbort)(signal, SUBMIT_TIMEOUT_MS);
     let r;
     try {

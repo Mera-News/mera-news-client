@@ -12,6 +12,7 @@ exports.extendPin = extendPin;
 exports.extendPinnedIds = extendPinnedIds;
 exports.freshnessScore = freshnessScore;
 exports.isAwaitingNote = isAwaitingNote;
+exports.isLowStory = isLowStory;
 exports.isNewCard = isNewCard;
 exports.isViewedEntry = isViewedEntry;
 exports.layoutFeed = layoutFeed;
@@ -25,6 +26,7 @@ exports.seenTierOfEntry = seenTierOfEntry;
 exports.sortFeedEntries = sortFeedEntries;
 var _priorityOrder = require("./priority-order");
 var _notePendingMode = require("./note-pending-mode");
+var _config = require("../news-harness/core/config");
 var _articleSuggestionStatus = require("../database/article-suggestion-status");
 var _publicationTags = require("./publication-tags");
 var _supportedLanguages = require("../supported-languages");
@@ -55,8 +57,9 @@ var _notReadTail = require("./not-read-tail");
 // article would be pre-sunk merely because the user read a DIFFERENT article in
 // the same story up to 30 days ago.
 //
-// Within tier 0 a story sorts by priority × freshness, and a story whose card
-// is still waiting for its note sinks below the rest; see the freshness and
+// Within tier 0 Low stories come after High and Medium, each group sorts by
+// priority × freshness, and a story whose card is still waiting for its note
+// sinks to the end of its group; see the freshness and
 // pending-note blocks below, the two places this module knowingly departs from
 // the shared banding rule.
 //
@@ -194,11 +197,11 @@ function seenTierOfEntry(item, cardStates, openedArticleIds) {
 // Inside the UNSEEN tier a row sorts by its priority times its freshness:
 // `rankedRelevance × 2^(−ageHours / FEED_FRESHNESS_HALF_LIFE_HOURS)`. A fresh
 // Medium outranks a day-old High, and a story kept past 48h (an unread High,
-// up to IMPORTANT_KEEP_MS) sinks to the bottom of the unseen stories instead
-// of leading them. An Emergency leads at any age. Seen and opened rows keep
+// up to IMPORTANT_KEEP_MS) sinks to the bottom of the unseen High and Medium
+// stories instead of leading them. Every Low sorts after every High and Medium. An Emergency leads at any age. Seen and opened rows keep
 // the band-then-incoming order: they are the reader's own history.
 //
-// The band no longer decides unseen order, so a "High" chip can render below
+// Above Low the band no longer decides unseen order, so a "High" chip can render below
 // a "Medium" one; every card prints its age (`formatTimeAgo`, off the same
 // `firstPubDate` used here), so "High · 1d ago" under "Med · 2h ago" reads as
 // intended. This lives in the Feed's projection only: the Dashboard's
@@ -240,16 +243,17 @@ function freshnessScore(item, nowMs, ctx = null) {
 // ── Pending-note sink (Feed only) ──────────────────────────────────────────
 //
 // The Feed shows scored rows whose note is still being written. An UNSEEN card
-// with no note sorts below every unseen card that has one (owner): it lands
-// after them but above the seen tiers, and pending cards keep freshness order
-// among themselves. Once the note lands the list re-sorts and the card rises,
+// with no note sorts below the noted cards of its own group (High and Medium,
+// or Low), so it stays above the seen tiers and never drops a High under a Low. Once the note lands the list re-sorts and the card rises,
 // below the pinned prefix like any other move. Tier 0 only.
 
-/** Unseen sort groups: an Emergency first, then every other row with a note,
- *  then the rows still waiting for one. */
+/** Unseen sort groups: an Emergency first, then High and Medium (noted, then
+ *  waiting), then Low (noted, then waiting). */
 const EMERGENCY_GROUP = 0;
 const SCORED_GROUP = 1;
-const PENDING_GROUP = 5;
+const PENDING_GROUP = 2;
+const LOW_GROUP = 3;
+const PENDING_LOW_GROUP = 4;
 
 /**
  * True when a row's note is pending (`reason_pending` with no note), whether
@@ -261,8 +265,19 @@ function isAwaitingNote(s) {
   return (0, _notePendingMode.notePendingMode)(s, false) !== undefined;
 }
 
+/** The article a row's card shows. */
+
+/** By default, the row's own representative. The screen passes the article the
+ *  card actually SHOWS instead, frozen for the session. */
+const representative = it => it.suggestion;
+
+/** Low or below by the card's chip, so publication tags never lift a Low over a Medium. */
+function isLowStory(s) {
+  return (0, _priorityOrder.relevanceBandRank)(s.relevance ?? 0) > (0, _priorityOrder.relevanceBandRank)(_config.DEFAULT_HARNESS_CONFIG.articlePipeline.mediumPriorityCutoff);
+}
+
 /** Project a Feed row onto the shared ordering facts. */
-function feedPriorityFacts(item, cardStates, openedArticleIds, nowMs, awaitingNote, ctx = null) {
+function feedPriorityFacts(item, cardStates, openedArticleIds, nowMs, shown, ctx = null) {
   const tier = seenTierOfEntry(item, cardStates, openedArticleIds);
   const band = baseBand(item, ctx);
   const facts = {
@@ -274,10 +289,17 @@ function feedPriorityFacts(item, cardStates, openedArticleIds, nowMs, awaitingNo
     ...facts,
     band
   };
-  if (awaitingNote(item)) return {
+  const low = isLowStory(shown(item));
+  const score = freshnessScore(item, nowMs, ctx);
+  if (isAwaitingNote(shown(item))) return {
     ...facts,
-    band: PENDING_GROUP,
-    score: freshnessScore(item, nowMs, ctx)
+    band: low ? PENDING_LOW_GROUP : PENDING_GROUP,
+    score
+  };
+  if (low) return {
+    ...facts,
+    band: LOW_GROUP,
+    score
   };
   if (band === 0) return {
     ...facts,
@@ -286,13 +308,9 @@ function feedPriorityFacts(item, cardStates, openedArticleIds, nowMs, awaitingNo
   return {
     ...facts,
     band: SCORED_GROUP,
-    score: freshnessScore(item, nowMs, ctx)
+    score
   };
 }
-
-/** Whether the row's own representative is awaiting its note. The screen
- *  passes a predicate over the article the card actually SHOWS instead. */
-const representativeAwaitingNote = it => isAwaitingNote(it.suggestion);
 
 /**
  * Order the feed: a STATIC PINNED PREFIX (everything the user has already read
@@ -309,15 +327,16 @@ const representativeAwaitingNote = it => isAwaitingNote(it.suggestion);
  * filtered out of `data`, because filtering would silently re-derive the order
  * from `data` and lose the reading order, which is the entire point.
  *
- * `awaitingNote` says whether a row's card has no note yet (see the pending-note
- * sink). It defaults to the row's representative; FeedScreen passes one over
- * the session-frozen article the card shows (`displayedSuggestionOf`).
+ * `shown` is the article a row's card shows: it decides whether the row is Low
+ * and whether it still waits for its note. It defaults to the row's
+ * representative; FeedScreen passes the session-frozen article
+ * (`displayedSuggestionOf`).
  *
  * Pure and total: returns NEW arrays, never mutates `data`, and returns an empty
  * result for an empty feed so the screen's empty-state chain renders. Omitting
  * `pinnedIds` reproduces the pre-pin ordering exactly.
  */
-function sortFeedEntries(data, cardStates, openedArticleIds, pinnedIds = [], nowMs = Date.now(), awaitingNote = representativeAwaitingNote,
+function sortFeedEntries(data, cardStates, openedArticleIds, pinnedIds = [], nowMs = Date.now(), shown = representative,
 /** The session's ranking context: publication tags weigh the sort, and a
  *  muted publication's rows leave the list (pinned ones included). */
 ctx = null, /** `FeedPin.closed`: render the pinned rows only; arrivals wait for the next session. */
@@ -329,7 +348,7 @@ closed = false) {
     rows: [],
     pinnedCount: 0
   };
-  const facts = it => feedPriorityFacts(it, cardStates, openedArticleIds, nowMs, awaitingNote, ctx);
+  const facts = it => feedPriorityFacts(it, cardStates, openedArticleIds, nowMs, shown, ctx);
   if (pinnedIds.length === 0) {
     return closed ? {
       rows: [],
@@ -375,7 +394,6 @@ function layoutFeed(input) {
     show
   } = input;
   const ctx = input.ctx ?? null;
-  const awaiting = input.awaitingNote ?? representativeAwaitingNote;
   // Before the sort, so counts and pins never see a story the reader cannot read.
   const lang = ctx?.appLanguageBase ?? null;
   const readable = it => lang === null || (0, _supportedLanguages.isReadableArticle)(it.suggestion, lang);
@@ -384,7 +402,7 @@ function layoutFeed(input) {
   // Unclosed so every row comes back: the closed pin is applied here.
   const {
     rows: sorted
-  } = sortFeedEntries(data, cardStates, openedArticleIds, pin.ids, nowMs, awaiting, ctx);
+  } = sortFeedEntries(data, cardStates, openedArticleIds, pin.ids, nowMs, input.shown, ctx);
   const pinned = new Set(pin.ids);
   const above = pin.closed ? sorted.filter(it => pinned.has(it.id)) : sorted;
   const heldCount = sorted.length - above.length;
@@ -415,7 +433,7 @@ function layoutFeed(input) {
 function countUnviewed(data, cardStates, openedArticleIds) {
   // Freshness never changes the TIER, so the clock is irrelevant to this
   // count: pass a fixed value rather than letting it drift.
-  return (0, _priorityOrder.countUnviewedBy)(data, it => feedPriorityFacts(it, cardStates, openedArticleIds, 0, representativeAwaitingNote));
+  return (0, _priorityOrder.countUnviewedBy)(data, it => feedPriorityFacts(it, cardStates, openedArticleIds, 0, representative));
 }
 
 // ── "New" cards (FinalFeed #10-12: the halo, the bottom glow, the minimap) ──

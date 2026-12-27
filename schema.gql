@@ -129,6 +129,16 @@ type ArticleWithClusters {
   vector_sidecar_packed: String
 }
 
+type ArticlesForPlaceResponse {
+  articles: [NewsArticle!]!
+
+  """
+  One per article, in the same order: CITY for the town's own stories, REGION for its province's.
+  """
+  levels: [String!]!
+  pageInfo: CursorPageInfo!
+}
+
 type ArticlesForPublicationSourceResponse {
   articles: [NewsArticle!]!
 
@@ -359,6 +369,15 @@ type HeadlineScopeResult {
   stableClusterIds: [String]!
 }
 
+type HeadlineTitle {
+  articleId: ID!
+
+  """
+  Null: nothing to translate (already in this language, or the article is gone).
+  """
+  title: String
+}
+
 type IntercomIdentity {
   """
   ISO timestamp when the JWT expires (one hour after it was minted). Advisory only: re-fetch before each Messenger open rather than scheduling a refresh against this value.
@@ -521,6 +540,18 @@ type NewsSearchHit {
 
   """English headline (translated at ingest)."""
   title_en: String!
+}
+
+"""
+One page of searchNews hits. Best effort: each page ranks the same frozen 48h window again, so a hit can repeat or be missed across pages.
+"""
+type NewsSearchPage {
+  hits: [NewsSearchHit!]!
+
+  """
+  Passed as after, reads the next page. Null on the last page, or 2500 hits deep.
+  """
+  nextCursor: String
 }
 
 """
@@ -741,7 +772,7 @@ enum PublisherArticleOrder {
   NEWEST
 
   """
-  Last 24h. articlesForPublisher ranks by how many other publications carry the story; articlesForCountry ranks by largest cluster size.
+  Last 24h. articlesForPublisher (the last 48h when the publisher has none in 24h) ranks by how many other publications carry the story; articlesForCountry ranks by largest cluster size.
   """
   TOP_HEADLINES
 }
@@ -797,6 +828,11 @@ type Query {
     """
     order: PublisherArticleOrder = TOP_HEADLINES
   ): ArticlesForPublicationSourceResponse!
+
+  """
+  A town's stories of the last 48h, then its province's that the town does not show, one article per story. city is a placeSearch result's normalized, not its shown name; region is its region. Without a city, the region's stories alone.
+  """
+  articlesForPlace(after: String, city: String, countryCode: String!, first: Int = 20, region: String): ArticlesForPlaceResponse!
   articlesForPublicationSource(
     """Cursor to fetch items after"""
     after: String
@@ -807,7 +843,7 @@ type Query {
   ): ArticlesForPublicationSourceResponse!
 
   """
-  A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h ranked by how many other publications carry the story. order NEWEST: newest first over 48h.
+  A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h (48h when the publisher has nothing in 24h) ranked by how many other publications carry the story. order NEWEST: newest first over 48h.
   """
   articlesForPublisher(
     """Cursor to fetch items after"""
@@ -859,6 +895,7 @@ type Query {
   The versioned feedback tree. Pass the version you already hold as currentVersion to get a not-modified (empty treeJson) response.
   """
   feedbackTree(currentVersion: Int): FeedbackTreeResponse
+  headlineTitles(articleIds: [ID!]!): [HeadlineTitle!]!
   intercomIdentity: IntercomIdentity!
 
   """
@@ -954,6 +991,18 @@ type Query {
     limit: Int
     query: String!
   ): [NewsSearchHit!]!
+
+  """
+  searchNews in pages. The first page freezes the 48h window into nextCursor; paging is best effort: each page ranks that window again, and a re-ranked live corpus can repeat or skip an item between pages. At most 100 hits per page and 2500 in all.
+  """
+  searchNewsPage(
+    """nextCursor of the previous page."""
+    after: String
+
+    """Hits on this page, clamped to 1..100. Default 20."""
+    limit: Int
+    query: String!
+  ): NewsSearchPage!
   searchPublishers(
     """Cursor to fetch items after"""
     after: String
@@ -981,6 +1030,11 @@ type Query {
     """
     windowHours: Int = 24
   ): TopHeadlinesForCountryResponse!
+
+  """
+  The big ongoing stories of the past year in a country, most followed first. Empty for a country without a published list.
+  """
+  trendingThisYear(countryCode: String!, language: String): [TrendingYearItem!]!
   unblockRequestStatus(userId: ID!): UnblockRequest
   userBilling: UserBillingInfo!
   userPersonaByUserId(userId: ID!): UserPersona
@@ -1167,6 +1221,14 @@ input TopicPaginationInput {
   """articleId of the last item on the previous page; omit for first page"""
   afterCursor: String
   topicText: String!
+}
+
+type TrendingYearItem {
+  """The story's name in the reader's language, else in English."""
+  name: String!
+
+  """The English name, which is the text to follow the story by."""
+  searchText: String!
 }
 
 """

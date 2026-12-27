@@ -4,6 +4,7 @@ Object.defineProperty(exports, "__esModule", {
   value: true
 });
 exports.executeProposalActions = executeProposalActions;
+exports.proposalOutcome = proposalOutcome;
 var _factService = require("../database/services/fact-service");
 var _floatingChatStore = require("../stores/floating-chat-store");
 var _toolHandlers = require("./tool-handlers");
@@ -22,6 +23,17 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 
 /** Outcome of one executed proposal — richer than a bare count so the chat can
  *  render "what changed" and offer undo (changeLogIds power `revert_change`). */
+
+/**
+ * What a confirmed card may claim. `unchanged`: it was so already, or the topic
+ * had its day's nudges; `blocked`: nothing ran and the reader was told why.
+ */
+function proposalOutcome(r) {
+  const failed = r.errors.length > (r.unchanged ?? 0);
+  if (r.applied > 0) return failed ? 'partial' : 'applied';
+  if (failed) return 'failed';
+  return r.unchanged ? 'unchanged' : 'blocked';
+}
 
 /**
  * Resolve a matched-topic TEXT (all the feedback context exposes) to an ACTIVE
@@ -74,6 +86,12 @@ async function executeProposalActions(allActions, options = {}) {
   let applied = 0;
   let alreadyFollowed = 0;
   let followedNew = false;
+  let unchanged = 0;
+  /** Nothing to write: the model reads the line, the card does not call it a failure. */
+  const nothingToDo = line => {
+    errors.push(line);
+    unchanged++;
+  };
   const actions = options.confirmedByUser ? allActions : allActions.filter(a => {
     if (!USER_CONFIRMED_ONLY_ACTIONS.has(a.type)) return true;
     _logger.default.warn('[proposal-handlers] refused a user-confirmed-only action', {
@@ -92,7 +110,7 @@ async function executeProposalActions(allActions, options = {}) {
     } else {
       // The executor never throws — a non-applied result is a skip/no-op we
       // surface as an error line (e.g. "Nudge budget exhausted").
-      errors.push(`${label}: ${r.summary}`);
+      (r.unchanged ? nothingToDo : line => errors.push(line))(`${label}: ${r.summary}`);
     }
     return r.applied;
   };
@@ -114,7 +132,7 @@ async function executeProposalActions(allActions, options = {}) {
             const saved = await (0, _factService.addFact)(statement);
             newFactEntries.push({
               id: saved.id,
-              statement
+              statement: saved.statement
             });
             applied++;
             break;
@@ -131,14 +149,14 @@ async function executeProposalActions(allActions, options = {}) {
               errors.push(`update_fact: empty statement for ${action.fact_id}`);
               break;
             }
-            await (0, _factService.updateFact)(action.fact_id, {
+            const updated = await (0, _factService.updateFact)(action.fact_id, {
               statement
             });
             // A reworded fact gets topics for its new wording, isolated like
             // every other run; the job excludes what it already has.
             newFactEntries.push({
               id: action.fact_id,
-              statement
+              statement: updated.statement
             });
             applied++;
             break;
@@ -147,7 +165,7 @@ async function executeProposalActions(allActions, options = {}) {
           {
             const fact = factsById.get(action.fact_id);
             if (!fact) {
-              errors.push(`delete_fact: fact ${action.fact_id} not found`);
+              nothingToDo(`delete_fact: fact ${action.fact_id} not found`);
               break;
             }
             await (0, _factService.deleteFact)(action.fact_id);
@@ -161,8 +179,14 @@ async function executeProposalActions(allActions, options = {}) {
               errors.push(`add_topics: fact ${action.fact_id} not found`);
               break;
             }
+            const active = new Set((await (0, _topicService.getByFact)(action.fact_id)).filter(t => t.status === 'active').map(t => t.normalizedText));
+            const wanted = action.topics.filter(text => text.trim() && !active.has((0, _topicService.normalizeTopicText)(text)));
+            if (wanted.length === 0) {
+              nothingToDo('add_topics: no new topics');
+              break;
+            }
             // createTopics also pairs fact.metadata.topics and dedupes on (normalized text, fact).
-            await (0, _topicService.createTopics)(action.topics.filter(text => text.trim()).map(text => ({
+            await (0, _topicService.createTopics)(wanted.map(text => ({
               factId: action.fact_id,
               text,
               weight: _config.DEFAULT_HARNESS_CONFIG.topicGen.llmTopicWeight,
@@ -176,13 +200,14 @@ async function executeProposalActions(allActions, options = {}) {
           {
             const fact = factsById.get(action.fact_id);
             if (!fact) {
-              errors.push(`remove_topics: fact ${action.fact_id} not found`);
+              nothingToDo(`remove_topics: fact ${action.fact_id} not found`);
               break;
             }
             const remove = new Set(action.topics.map(_topicService.normalizeTopicText));
             // Only this fact's rows: followed and chat-feedback topics carry no factId.
             const rows = (await (0, _topicService.getByFact)(action.fact_id)).filter(t => t.status === 'active' && t.factId === action.fact_id && remove.has(t.normalizedText));
             const before = applied;
+            const failedBefore = errors.length;
             // A text whose retire the rails refused stays listed: its row still fetches.
             for (const row of rows) {
               if (!(await runRails({
@@ -192,8 +217,13 @@ async function executeProposalActions(allActions, options = {}) {
                 remove.delete(row.normalizedText);
               }
             }
+            const listed = fact.metadata?.topics ?? [];
+            const next = listed.filter(t => !remove.has((0, _topicService.normalizeTopicText)(t)));
+            if (applied === before && next.length === listed.length) {
+              if (errors.length === failedBefore) nothingToDo('remove_topics: none of these topics are on the fact');
+              break;
+            }
             applied = before + 1; // once per action, however many rows retired
-            const next = (fact.metadata?.topics ?? []).filter(t => !remove.has((0, _topicService.normalizeTopicText)(t)));
             await (0, _factService.patchMetadata)(action.fact_id, {
               topics: next
             });
@@ -320,7 +350,7 @@ async function executeProposalActions(allActions, options = {}) {
             // (stronger than a weight nudge — the topic stops matching entirely).
             const topicId = await resolveActiveTopicId(action.topicText);
             if (!topicId) {
-              errors.push(`retire_topic: no active topic matching "${action.topicText}"`);
+              nothingToDo(`retire_topic: no active topic matching "${action.topicText}"`);
               break;
             }
             await runRails({
@@ -343,7 +373,7 @@ async function executeProposalActions(allActions, options = {}) {
               summaries.push(`News for this fact now comes from ${action.label}`);
               if (r.changeLogId) changeLogIds.push(r.changeLogId);
             } else {
-              errors.push('set_fact_places: nothing changed');
+              nothingToDo('set_fact_places: nothing changed');
             }
             break;
           }
@@ -470,6 +500,9 @@ async function executeProposalActions(allActions, options = {}) {
     applied,
     alreadyFollowed,
     errors,
+    ...(unchanged > 0 ? {
+      unchanged
+    } : {}),
     summaries,
     changeLogIds
   };

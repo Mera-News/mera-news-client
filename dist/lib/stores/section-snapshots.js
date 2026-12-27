@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", {
 exports.loadSectionSnapshots = loadSectionSnapshots;
 var _topicService = require("../database/services/topic-service");
 var _factService = require("../database/services/fact-service");
+var _factExpiry = require("../database/services/fact-expiry");
 var _locationService = require("../database/services/location-service");
 var _factPlaces = require("../news-harness/persona-management/fact-places");
 // section-snapshots — the small RN-coupled loader that reads the persona-v3
@@ -22,7 +23,7 @@ var _factPlaces = require("../news-harness/persona-management/fact-places");
  * consume. Small tables (topics/facts/locations) — one shot per rebuild.
  */
 async function loadSectionSnapshots() {
-  const [topicRows, factRows, locationRows, topicCount, own] = await Promise.all([(0, _topicService.getActiveTopicSnapshots)(), (0, _factService.getFactSectionSnapshots)(), (0, _locationService.getAll)(), (0, _topicService.countAllTopics)(), (0, _locationService.readOwnCountry)()]);
+  const [topicRows, factRows, locationRows, topicCount, own, waiting] = await Promise.all([(0, _topicService.getActiveTopicSnapshots)(), (0, _factService.getFactSectionSnapshots)(), (0, _locationService.getAll)(), (0, _topicService.countAllTopics)(), (0, _locationService.readOwnCountry)(), (0, _factExpiry.waitingFactIds)()]);
   const topics = new Map();
   for (const t of topicRows) {
     topics.set(t.id, {
@@ -39,7 +40,10 @@ async function loadSectionSnapshots() {
       weight: f.weight,
       createdAtMs: f.createdAtMs,
       // Display title = generated section_title when present, else the statement.
-      statement: f.sectionTitle ?? f.statement
+      statement: f.sectionTitle ?? f.statement,
+      ...(waiting.has(f.id) ? {
+        waiting: true
+      } : {})
     });
     factStatements.set(f.id, f.statement);
   }

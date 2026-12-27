@@ -137,7 +137,7 @@ async function run(job, definition) {
         scope.setTag('scheduler.jobId', job.id);
         scope.setTag('scheduler.attempt', String(job.attempt));
         scope.setLevel(exhausted ? 'error' : 'warning');
-        Sentry.captureException(err);
+        Sentry.captureException(err instanceof Error ? (0, _logger.withoutInputText)(err) : err);
       });
     }
     if (retryAt) {

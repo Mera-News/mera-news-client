@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.TRANSLATION_CACHE_TTL_DAYS = exports.TRANSLATION_CACHE_HYDRATE_LIMIT = exports.TRANSLATION_CACHE_FLUSH_MAX_BUFFER = exports.TRANSLATION_CACHE_FLUSH_DEBOUNCE_MS = void 0;
+exports.TRANSLATION_CACHE_TTL_DAYS = exports.TRANSLATION_CACHE_HYDRATE_LIMIT = exports.TRANSLATION_CACHE_FLUSH_MAX_BUFFER = exports.TRANSLATION_CACHE_FLUSH_DEBOUNCE_MS = exports.ARTICLE_TITLE_SOURCE = void 0;
 exports.__resetTranslationCacheBufferForTests = __resetTranslationCacheBufferForTests;
 exports.__translationCacheBufferSizeForTests = __translationCacheBufferSizeForTests;
 exports.flushTranslationCacheWrites = flushTranslationCacheWrites;
@@ -68,8 +68,11 @@ function normalizeCacheSource(source) {
  */
 const translationCacheKey = (text, source) => `${normalizeCacheSource(source)}:${text.trim()}`;
 
-/** Rows untouched for this long are swept on the next hydrate. */
+/** The source of rows a host keeps by article id, loaded by the host itself. */
 exports.translationCacheKey = translationCacheKey;
+const ARTICLE_TITLE_SOURCE = exports.ARTICLE_TITLE_SOURCE = 'article';
+
+/** Rows untouched for this long are swept on the next hydrate. */
 const TRANSLATION_CACHE_TTL_DAYS = exports.TRANSLATION_CACHE_TTL_DAYS = 30;
 
 /**
@@ -226,7 +229,7 @@ async function loadTranslationCache(targetLang, limit = TRANSLATION_CACHE_HYDRAT
   const out = new Map();
   if (!targetLang || targetLang === 'en') return out;
   try {
-    const rows = await _index.default.get('translation_cache').query(_watermelondb.Q.where('target_lang', targetLang), _watermelondb.Q.sortBy('last_used_at', _watermelondb.Q.desc), _watermelondb.Q.take(limit)).fetch();
+    const rows = await _index.default.get('translation_cache').query(_watermelondb.Q.where('target_lang', targetLang), _watermelondb.Q.where('id', _watermelondb.Q.notLike(`%:${ARTICLE_TITLE_SOURCE}:%`)), _watermelondb.Q.sortBy('last_used_at', _watermelondb.Q.desc), _watermelondb.Q.take(limit)).fetch();
     for (const row of rows) {
       const parts = row.id.split(':');
       if (parts.length !== 3 || !row.sourceText || !row.translatedText) continue;

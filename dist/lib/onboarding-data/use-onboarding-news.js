@@ -11,6 +11,7 @@ var _locationService = require("../database/services/location-service");
 var _trackedStoryService = require("../database/services/tracked-story-service");
 var _schedulerStore = require("../scheduler/scheduler-store");
 var _forYouStore = require("../stores/for-you-store");
+var _prompts = require("../onboarding-ai/prompts");
 var _newsFetch = require("./news-fetch");
 var _newsGroups = require("./news-groups");
 var _progress = require("./progress");
@@ -22,6 +23,7 @@ var _progress = require("./progress");
 
 const TICK_MS = 1_000;
 const FEED_SYNC = 'feed-sync';
+const NONE_SHOWN = new Map();
 const NO_ANSWERS = {
   country: null,
   facts: [],
@@ -102,10 +104,11 @@ function useOnboardingNews() {
   const answers = useAnswers();
   const suggestions = (0, _forYouStore.useForYouStore)(s => s.suggestions);
   // shortcut: the preview list and hot topics fetch the same first page twice; share it if onboarding load time matters
-  const world = (0, _newsFetch.useHeadlineGroup)(null);
-  const country = (0, _newsFetch.useHeadlineGroup)(answers.country?.code ?? null, answers.country !== null);
+  const world = (0, _newsFetch.useHeadlineGroup)(null, true, _prompts.MAX_HINT_HEADLINES);
+  const country = (0, _newsFetch.useHeadlineGroup)(answers.country?.code ?? null, answers.country !== null, _prompts.MAX_TODAY_HEADLINES);
   const [clock, setClock] = (0, _react.useState)(() => Date.now());
   const syncedFrom = useSyncedFrom();
+  const [shown, setShown] = (0, _react.useState)(NONE_SHOWN);
   // An answer saved since the last tick must not read as being in the future.
   const now = Math.max(clock, answers.at);
   const groups = (0, _react.useMemo)(() => (0, _newsGroups.buildOnboardingNewsGroups)({
@@ -123,8 +126,12 @@ function useOnboardingNews() {
     facts: answers.facts,
     stories: answers.stories,
     now,
-    syncedFrom
-  }), [world.status, world.articles, country.status, country.articles, answers, suggestions, now, syncedFrom]);
+    syncedFrom,
+    shown
+  }), [world.status, world.articles, country.status, country.articles, answers, suggestions, now, syncedFrom, shown]);
+  // Taken during render, as useSyncedFrom does: the rebuild it causes draws the same rows, so it settles at once.
+  const nowShown = (0, _newsGroups.withShown)(shown, groups);
+  if (nowShown !== shown) setShown(nowShown);
   const moving = isMoving(groups);
   (0, _react.useEffect)(() => {
     if (!moving) return;

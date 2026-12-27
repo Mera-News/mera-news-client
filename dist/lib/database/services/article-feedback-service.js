@@ -233,7 +233,6 @@ async function revertAppliedChanges(changeLogIds, articleId, sentiment) {
         },
         extra: {
           changeLogId,
-          articleId,
           sentiment
         }
       });
@@ -241,7 +240,6 @@ async function revertAppliedChanges(changeLogIds, articleId, sentiment) {
   }
   if (reverted < changeLogIds.length) {
     _logger.default.addBreadcrumb('[article-feedback] un-vote reverted only part of the applied change', 'article-feedback', {
-      articleId,
       sentiment,
       reverted,
       total: changeLogIds.length

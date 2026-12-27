@@ -266,7 +266,6 @@ known) {
     }
   } catch (err) {
     _logger.default.warn('[track-actions] member retention failed', {
-      articleId: id,
       error: String(err)
     });
   }

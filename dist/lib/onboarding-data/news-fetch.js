@@ -25,7 +25,7 @@ const serverCountry = code => code && code.length === 2 ? (0, _scopes.alpha2ToAl
  * `countryCode` null is World. `retry()` refetches; a connection that returns refetches by itself.
  * `enabled` false sends nothing (the country group before step 1 is answered) and reads as loading.
  */
-function useHeadlineGroup(countryCode, enabled = true) {
+function useHeadlineGroup(countryCode, enabled = true, first = HEADLINES_PER_GROUP) {
   const isConnected = (0, _networkStore.useIsConnected)();
   const language = (0, _appLanguageStore.useAppLanguage)();
   const country = serverCountry(countryCode);
@@ -38,16 +38,19 @@ function useHeadlineGroup(countryCode, enabled = true) {
     if (!enabled || !isConnected || doneKey.current === key) return;
     let live = true;
     _articleService.ArticleService.getWorldHeadlines(country, {
-      first: HEADLINES_PER_GROUP,
-      language
+      first,
+      language,
+      counted: true
     }).then(page => {
       if (!live) return;
-      const articles = page.headlines.map(h => h.article).slice(0, HEADLINES_PER_GROUP);
+      const articles = page.headlines.map(h => h.article).slice(0, first);
       doneKey.current = key;
+      const publisherCounts = Object.fromEntries(page.headlines.map(h => [h.article._id, h.publisherCount ?? 0]));
       setSettled({
         key,
         status: articles.length ? 'ready' : 'empty',
-        articles
+        articles,
+        publisherCounts
       });
     }).catch(error => {
       if (!live) return;
@@ -63,7 +66,7 @@ function useHeadlineGroup(countryCode, enabled = true) {
     return () => {
       live = false;
     };
-  }, [key, country, language, isConnected, attempt, enabled]);
+  }, [key, country, language, isConnected, attempt, enabled, first]);
   const retry = (0, _react.useCallback)(() => {
     doneKey.current = null;
     setSettled(null);
@@ -73,6 +76,7 @@ function useHeadlineGroup(countryCode, enabled = true) {
   if (mine && mine.status !== 'error') return {
     status: mine.status,
     articles: mine.articles,
+    publisherCounts: mine.publisherCounts,
     retry
   };
   // Nothing usable for this key: say why. A failure that landed while offline reads as offline.

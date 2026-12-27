@@ -4,6 +4,7 @@ Object.defineProperty(exports, "__esModule", {
   value: true
 });
 exports._resetNetworkTrackingForTests = _resetNetworkTrackingForTests;
+exports.checkMeraHosts = checkMeraHosts;
 exports.initNetworkListener = initNetworkListener;
 exports.isOnline = isOnline;
 exports.markServerUnreachable = markServerUnreachable;
@@ -244,10 +245,17 @@ const NEUTRAL_PROBE_HOSTS = [{
   // exactly what a captive portal's login page also returns.
   verify: async res => res.status === 200 && (await res.text()).includes('Success')
 }];
+
+// Apple's page allows a year of caching, and Expo's fetch on iOS uses the shared cache: without this an
+// offline phone is answered from it. `cache: 'no-store'` would do nothing, Expo's fetch ignores it.
+const UNCACHED = {
+  'Cache-Control': 'no-cache'
+};
 async function probeOneNeutralHost(target, signal) {
   try {
     const res = await fetch(target.https, {
       method: 'GET',
+      headers: UNCACHED,
       signal
     });
     return await target.verify(res);
@@ -261,6 +269,7 @@ async function probeOneNeutralHost(target, signal) {
     try {
       const res = await fetch(target.http, {
         method: 'GET',
+        headers: UNCACHED,
         signal
       });
       return await target.verify(res);
@@ -288,10 +297,17 @@ async function probeOneNeutralHost(target, signal) {
 async function probeInternetReachable(timeoutMs = INTERNET_PROBE_TIMEOUT_MS) {
   // No link at all — already a certain answer, not worth a round trip.
   if (!useNetworkStore.getState().isConnected) return false;
+  const reachable = await neutralHostAnswers(timeoutMs);
+  useNetworkStore.getState().setInternetReachable(reachable);
+  return reachable;
+}
+
+/** The race itself, without touching the store. */
+async function neutralHostAnswers(timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const reachable = await new Promise(resolve => {
+    return await new Promise(resolve => {
       let remaining = NEUTRAL_PROBE_HOSTS.length;
       let settled = false;
       for (const host of NEUTRAL_PROBE_HOSTS) {
@@ -310,17 +326,84 @@ async function probeInternetReachable(timeoutMs = INTERNET_PROBE_TIMEOUT_MS) {
         });
       }
     });
-    useNetworkStore.getState().setInternetReachable(reachable);
-    return reachable;
   } finally {
     clearTimeout(timer);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Which Mera host is down (reporting only)
+// ---------------------------------------------------------------------------
+
+/** One cheap public route per host. Any HTTP answer counts, a 4xx or 5xx included. */
+const MERA_HOSTS = {
+  graphql: `${_endpoints.GRAPHQL_SERVER_ENDPOINT}/graphql?query=%7B__typename%7D`,
+  inference: `${_endpoints.INFERENCE_ENDPOINT}/v1/routing`,
+  auth: `${_endpoints.AUTH_ENDPOINT}${PROBE_PATH}`
+};
+/** A burst of failed requests is one question. */
+const HOST_CHECK_INTERVAL_MS = 60_000;
+const reportedHosts = new Set();
+let hostCheck = null;
+let hostCheckedAt = 0;
+async function answers(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  try {
+    await fetch(url, {
+      method: 'GET',
+      signal: controller.signal
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function reportSilentHosts() {
+  const silent = async hosts => {
+    const up = await Promise.all(hosts.map(host => answers(MERA_HOSTS[host])));
+    return hosts.filter((_, i) => !up[i]);
+  };
+  const suspects = await silent(Object.keys(MERA_HOSTS).filter(h => !reportedHosts.has(h)));
+  if (suspects.length === 0 || !(await neutralHostAnswers(INTERNET_PROBE_TIMEOUT_MS))) return;
+  // Asked again now the internet has answered: a link that dropped for a moment is not an outage.
+  for (const host of await silent(suspects)) {
+    reportedHosts.add(host);
+    _logger.default.captureMessage('mera-unreachable', {
+      level: 'error',
+      tags: {
+        host
+      },
+      fingerprint: ['mera-unreachable', host]
+    });
+  }
+}
+
+/**
+ * Sends `mera-unreachable` for each Mera host that gives no answer while the open internet does,
+ * once per host per launch. `logger` starts it for every request it suppresses as `transport`.
+ * It only reports: the banner's flags and the failure count above stay as they are.
+ */
+function checkMeraHosts() {
+  if (hostCheck) return hostCheck;
+  const now = Date.now();
+  if (now - hostCheckedAt < HOST_CHECK_INTERVAL_MS) return Promise.resolve();
+  hostCheckedAt = now;
+  hostCheck = reportSilentHosts().catch(() => {}).finally(() => {
+    hostCheck = null;
+  });
+  return hostCheck;
 }
 
 /** Test-only: reset module-level reachability/slow bookkeeping. */
 function _resetNetworkTrackingForTests() {
   consecutiveTransportFailures = 0;
   slowInFlight = 0;
+  reportedHosts.clear();
+  hostCheck = null;
+  hostCheckedAt = 0;
 }
 
 // Unsubscribe handle for cleanup

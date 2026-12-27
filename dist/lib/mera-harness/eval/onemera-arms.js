@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.STAY_ROUTER_BODY = exports.SETUP_ROUTER_BODY = exports.S3_ROUTER_BODY = exports.S3B_ROUTER_BODY = exports.S1_5_ROUTER_BODY = exports.ROUTINE_ROUTER_BODY = exports.PLACELESS_ASK_ROUTER_BODY = exports.NEWS_ASK_ROUTER_BODY = exports.ACK_REQUEST_ROUTER_BODY = exports.ACK_CAPABILITY_ROUTER_BODY = void 0;
+exports.STAY_ROUTER_BODY = exports.SETUP_ROUTER_BODY = exports.S3_ROUTER_BODY = exports.S3B_ROUTER_BODY = exports.S1_5_ROUTER_BODY = exports.ROUTINE_ROUTER_BODY = exports.PLACELESS_ASK_ROUTER_BODY = exports.NEWS_ASK_ROUTER_BODY = exports.ANSWER_FIRST_ROUTER_BODY = exports.ACK_REQUEST_ROUTER_BODY = exports.ACK_CAPABILITY_ROUTER_BODY = void 0;
 exports.ensureOnemeraArms = ensureOnemeraArms;
 // mera-harness/eval: the router step arms (one step's control and candidate).
 //
@@ -16,8 +16,8 @@ exports.ensureOnemeraArms = ensureOnemeraArms;
 // the floor the candidate is judged against. The recent-conversation, feed-tuning and
 // follow-story steps shipped into router.md, and so did ack-capability and identity-ack; their arms are
 // gone. The bodies stay because each is derived from the one before it:
-// PLACELESS_ASK_ROUTER_BODY is router.md byte for byte (a test pins it), and
-// ROUTINE_ROUTER_BODY is the router before it.
+// ANSWER_FIRST_ROUTER_BODY is router.md byte for byte (a test pins it), and
+// PLACELESS_ASK_ROUTER_BODY is the router before it.
 
 /** The recent-conversation router: feed_tuning, the card exception and routing a message that
  *  points back by the action it asks for. The base the later bodies swap from. */
@@ -77,6 +77,9 @@ const ROUTINE_ROUTER_BODY = exports.ROUTINE_ROUTER_BODY = [['- Only asking to se
 /** The routine router with the news-ask rule also covering an ask that names no place
  *  ("show me weather" went to the question skill). */
 const PLACELESS_ASK_ROUTER_BODY = exports.PLACELESS_ASK_ROUTER_BODY = [['- Asking to see news ("show me storm warnings for Lyon") without saying follow or track is\n' + '  **new_fact** interest: it is added as a fact.\n', '- Asking to see news ("show me storm warnings", with or without a place) without saying follow or\n' + '  track is **new_fact** interest.\n']].reduce((body, [from, to]) => swap(body, from, to), ROUTINE_ROUTER_BODY);
+
+/** The placeless-ask router with a question answered before the fact beside it is offered. */
+const ANSWER_FIRST_ROUTER_BODY = exports.ANSWER_FIRST_ROUTER_BODY = [['- Volunteered information plus a question in one turn is **new_fact**. Offering comes first, and the\n' + '  loaded skill still answers.\n', '- Volunteered information plus a question is **new_fact**. The app answers first, then\n' + '  loads your skill.\n'], ['| question | `conversation/question` |', '| question, nothing stated | `conversation/question` |'], ['`load_skill` takes an id and nothing else.', '`load_skill` takes `parts` and an id.'], ['call carrying an id and nothing else, or the', 'call with `parts` and an id, or the']].reduce((body, [from, to]) => swap(body, from, to), PLACELESS_ASK_ROUTER_BODY);
 
 /** Registers the current step's arms. None now: the next step adds its control
  *  (ACK_CAPABILITY_ROUTER_BODY or router.md with its skill hidden), a twin and a candidate. */

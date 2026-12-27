@@ -142,9 +142,6 @@ async function upsertFactCheck(input) {
       tags: {
         service: 'fact-check-record-service',
         method: 'upsertFactCheck'
-      },
-      extra: {
-        articleId: input.articleId
       }
     });
   }
@@ -189,9 +186,6 @@ function captureListFailure(err, articleId) {
     tags: {
       service: 'fact-check-record-service',
       method: 'listFactChecksForArticle'
-    },
-    extra: {
-      articleId
     }
   });
 }
@@ -212,9 +206,6 @@ async function getFactCheckForClaim(articleId, claimKey) {
       tags: {
         service: 'fact-check-record-service',
         method: 'getFactCheckForClaim'
-      },
-      extra: {
-        articleId
       }
     });
     return null;

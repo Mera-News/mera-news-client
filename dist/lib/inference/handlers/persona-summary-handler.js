@@ -95,7 +95,7 @@ async function handlePersonaSummaryJob(payload) {
   } catch (err) {
     // Model produced non-JSON garbage — keep the previous strings.
     _logger.default.warn('[persona-summary] parse failed', {
-      error: String(err)
+      error: err instanceof Error ? err.name : typeof err
     });
     return {
       count: 0

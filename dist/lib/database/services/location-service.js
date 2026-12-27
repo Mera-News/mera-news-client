@@ -46,7 +46,7 @@ async function upsertLocation(input) {
         if (byUser) {
           // The reader gave this country: the row becomes their own country row.
           l.provenance = 'user';
-          l.role = _placeOrder.PLACE_ROLE;
+          l.role = input.role ?? _placeOrder.PLACE_ROLE;
           l.city = null;
           l.region = null;
         }
@@ -58,7 +58,7 @@ async function upsertLocation(input) {
       l.city = null;
       l.region = null;
       l.countryCode = input.countryCode;
-      l.role = _placeOrder.PLACE_ROLE;
+      l.role = input.role ?? _placeOrder.PLACE_ROLE;
       l.weight = _placeOrder.PLACE_WEIGHT; // a required column nothing reads
       l.validUntil = input.validUntil ?? null;
       l.pinnedForWeather = input.pinnedForWeather ?? false;

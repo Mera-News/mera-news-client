@@ -333,7 +333,7 @@ async function batchScoreAndReason(candidates) {
     _logger.default.info('[batchScoreAndReason] hard filters excluded rows', {
       excluded: excludedIds.size,
       of: eligible.length,
-      values: [...new Set(excludedValueById.values())].slice(0, 10)
+      valueCount: new Set(excludedValueById.values()).size
     });
   }
 
@@ -547,7 +547,7 @@ config = ARTICLE_CFG) {
 
 /**
  * Phase-2 of the two-phase async flow: reason-only calls for the subset of
- * candidates whose relevance exceeds `subsetThreshold`.
+ * candidates whose relevance is at or above `subsetThreshold`.
  */
 async function buildReasonCallsForSubset(candidates, relevanceMap, subsetThreshold,
 /**
@@ -579,7 +579,7 @@ config = ARTICLE_CFG) {
     // `reason_pending`, and isVisible would keep it invisible.
     if (!(0, _scoring.isScorableCandidate)(c)) return false;
     const rel = relevanceMap[c.id];
-    return typeof rel === 'number' && rel > subsetThreshold;
+    return typeof rel === 'number' && rel >= subsetThreshold;
   });
 
   // ADD 2, mirroring the harness twin exactly (`article-pipeline/scoring.ts`).
@@ -856,9 +856,7 @@ async function scoreUnscoredRows(onProgress, batchSize, onBatchComplete, shouldC
           reason: reason || null
         });
       } catch (err) {
-        _logger.default.error('[processAllUnscored] saveScoringResult failed', err, {
-          id: candidate.id
-        });
+        _logger.default.error('[processAllUnscored] saveScoringResult failed', err);
       }
     }));
     if (succeeded.length > 0 && onBatchComplete) onBatchComplete(succeeded);
@@ -981,7 +979,6 @@ async function writeNotesOnDevice() {
       if ((0, _jobDefer.isOnDeviceDeferrable)(err)) break;
       (0, _scorePropagation.noteStoryNoteFailure)(candidate.id, plan.coveredByRep[candidate.id] ?? []);
       _logger.default.warn('[writeNotesOnDevice] note failed', {
-        id: candidate.id,
         error: err instanceof Error ? err.message : String(err)
       });
     }
@@ -1061,7 +1058,6 @@ async function retryMissingReasons(batchSize = 10) {
           const serverId = result.id.slice('reason:'.length);
           if (result.error) {
             _logger.default.warn('[retryMissingReasons] cloud reason failed', {
-              id: serverId,
               error: result.error
             });
             continue;
@@ -1106,9 +1102,7 @@ async function retryMissingReasons(batchSize = 10) {
         }
         totalRecovered += 1;
       } catch (err) {
-        _logger.default.error('[retryMissingReasons] saveReason failed', err, {
-          id
-        });
+        _logger.default.error('[retryMissingReasons] saveReason failed', err);
       }
     }));
 

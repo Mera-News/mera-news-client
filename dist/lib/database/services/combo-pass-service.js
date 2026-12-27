@@ -24,6 +24,7 @@ exports.runPendingComboPass = runPendingComboPass;
 var _watermelondb = require("@nozbe/watermelondb");
 var _index = _interopRequireDefault(require("../index"));
 var _logger = _interopRequireDefault(require("../../logger"));
+var _actionNames = require("../../news-harness/persona-management/action-names");
 var _graphqlTypes = require("../../generated/graphql-types");
 var _config = require("../../news-harness/core/config");
 var _factService = require("./fact-service");
@@ -68,11 +69,29 @@ const PROCESSING_MODE_KEY = 'mera_processing_mode';
 
 /** Epoch ms until which the end-of-pass refresh keeps suggestions whose topic text left the persona. */
 const PRUNE_HOLD_UNTIL_KEY = exports.PRUNE_HOLD_UNTIL_KEY = 'prune_hold_until';
+
+/** The hold's length while the combo pass it was set for is still to drain. */
+const PRUNE_HOLD_PASS_KEY = 'prune_hold_pass';
 async function holdOrphanPrune(forMs) {
   await (0, _settingService.setSetting)(PRUNE_HOLD_UNTIL_KEY, String(Date.now() + forMs));
+  await (0, _settingService.setSetting)(PRUNE_HOLD_PASS_KEY, String(forMs));
 }
+
+/** A regeneration's pass can be deferred past the hold, so the hold restarts when the pass runs. */
+async function renewPassHold() {
+  const forMs = Number((await (0, _settingService.getSetting)(PRUNE_HOLD_PASS_KEY)) ?? 0);
+  if (forMs > 0) await holdOrphanPrune(forMs);
+}
+
+/** Held for a time, and for as long as this device's topics are behind the current generation. */
 async function pruneHeld() {
-  return Number((await (0, _settingService.getSetting)(PRUNE_HOLD_UNTIL_KEY)) ?? 0) > Date.now();
+  if (Number((await (0, _settingService.getSetting)(PRUNE_HOLD_UNTIL_KEY)) ?? 0) > Date.now()) return true;
+  // Lazy: the regeneration service imports this module.
+  const {
+    readTopicGenerationVersion,
+    TOPIC_GENERATION_VERSION
+  } = require("./topic-regeneration-service");
+  return (await readTopicGenerationVersion()) < TOPIC_GENERATION_VERSION;
 }
 const COMBO_JOB_TYPE = exports.COMBO_JOB_TYPE = 'topic_combo';
 /** Behind topic_gen (10): the isolated topics a chat just saved drain first. */
@@ -241,6 +260,18 @@ function observeActiveComboJobCount() {
 
 // ── The per-fact diff ──────────────────────────────────────────────────────
 
+/** Topic ids some logged action retired. */
+async function loggedRetireTargets() {
+  const rows = await _index.default.get('persona_change_log').query(_watermelondb.Q.where('action_type', _actionNames.ACTION_NAMES.RETIRE_TOPIC)).fetch();
+  return new Set(rows.map(r => {
+    try {
+      return String(JSON.parse(r.actionJson).targetId);
+    } catch {
+      return '';
+    }
+  }));
+}
+
 /**
  * Write one fact's combination topics as a DIFF against that fact's
  * `provenance: 'combo'` rows, in one write that also marks `jobId` done.
@@ -251,9 +282,13 @@ function observeActiveComboJobCount() {
  *   text is never re-minted (it is in the existing-text veto, and was declined).
  * - A stale combo row a `tracked_stories.topic_id` points at is RETIRED, never
  *   destroyed: the FK would dangle and that story would stop matching forever.
+ * - While the prune hold is on every stale row is retired: its id stays alive,
+ *   so no purge takes the articles it found.
+ * - A retired row the model returns again comes back, unless it was declined,
+ *   turned down, or retired by a logged `retire_topic` (the reader's or Mera's).
  * - A stale combo row the user suppressed or down-ranked (weight < 0) is left:
  *   destroying it would erase the user's own filter.
- * - Every other stale combo row is destroyed; new texts are inserted after the
+ * - Outside the hold every other stale combo row is destroyed; new texts are inserted after the
  *   FULL declined list and every normalized text on the device veto them.
  * - `fact.metadata.topics` is pruned and appended in the same batch.
  * - Non-combo rows are never read into the diff, so never touched.
@@ -304,11 +339,16 @@ async function applyComboTopicsForFact(factId, texts, jobId) {
   const stale = combo.filter(t => !returnedKeys.has(t.normalizedText) && t.status !== 'suppressed' && !(typeof t.weight === 'number' && t.weight < 0));
   const trackedRows = stale.length > 0 ? await _index.default.get('tracked_stories').query(_watermelondb.Q.where('topic_id', _watermelondb.Q.oneOf(stale.map(t => t.id)))).fetch() : [];
   const guarded = new Set(trackedRows.map(r => r.topicId ?? '').filter(Boolean));
-  const toRetire = stale.filter(t => guarded.has(t.id));
-  const toDestroy = stale.filter(t => !guarded.has(t.id));
+  await renewPassHold();
+  const held = await pruneHeld();
+  const toRetire = stale.filter(t => held || guarded.has(t.id));
+  const toDestroy = stale.filter(t => !held && !guarded.has(t.id));
   const [declined, existing] = await Promise.all([(0, _topicDeclineService.getAllDeclinedNormalizedTexts)(), (0, _topicService.getAllNormalizedTexts)()]);
   const keptKeys = new Set(kept.map(t => t.normalizedText));
   const toInsert = returned.filter(r => !keptKeys.has(r.key) && !declined.has(r.key) && !existing.has(r.key));
+  const wasRetired = kept.filter(t => t.status === 'retired' && !declined.has(t.normalizedText) && !(t.weight < 0));
+  const retiredOnPurpose = wasRetired.length > 0 ? await loggedRetireTargets() : new Set();
+  const revived = wasRetired.filter(t => !retiredOnPurpose.has(t.id));
   result.kept = kept.length;
   result.inserted = toInsert.length;
   result.retired = toRetire.filter(t => t.status !== 'retired').length;
@@ -323,7 +363,10 @@ async function applyComboTopicsForFact(factId, texts, jobId) {
   const before = Array.isArray(current.topics) ? current.topics : [];
   const nextTopics = before.filter(t => !dropKeys.has((0, _topicService.normalizeTopicText)(t)));
   const seen = new Set(nextTopics.map(t => (0, _topicService.normalizeTopicText)(t)));
-  for (const r of toInsert) {
+  for (const r of [...toInsert, ...revived.map(t => ({
+    text: t.text,
+    key: t.normalizedText
+  }))]) {
     if (seen.has(r.key)) continue;
     seen.add(r.key);
     nextTopics.push(r.text);
@@ -360,7 +403,10 @@ async function applyComboTopicsForFact(factId, texts, jobId) {
       };
       f.updatedAt = now;
     })] : [];
-    await _index.default.batch([...creates, ...retires, ...toDestroy.map(t => t.prepareDestroyPermanently()), ...factUpdate, ...markDone(result)]);
+    await _index.default.batch([...creates, ...retires, ...revived.map(t => t.prepareUpdate(row => {
+      row.status = 'active';
+      row.updatedAt = now;
+    })), ...toDestroy.map(t => t.prepareDestroyPermanently()), ...factUpdate, ...markDone(result)]);
   });
 
   // A destroy changes the topic-id liveness set; suggestions only this topic
@@ -469,6 +515,7 @@ function runEndOfPassRefresh() {
 async function finishComboPassIfDrained() {
   if ((await countActiveComboJobs()) > 0) return false;
   await runEndOfPassRefresh();
+  await (0, _settingService.setSetting)(PRUNE_HOLD_PASS_KEY, '0');
   return true;
 }
 

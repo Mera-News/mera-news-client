@@ -11,6 +11,7 @@ exports.describeOrganisationVerdict = describeOrganisationVerdict;
 exports.describeVerdict = describeVerdict;
 exports.isTerminalStatus = isTerminalStatus;
 exports.normalizeVerdict = normalizeVerdict;
+exports.pollDelayMs = pollDelayMs;
 exports.recheckState = recheckState;
 exports.shouldShowProgress = shouldShowProgress;
 /**
@@ -86,11 +87,11 @@ const PROGRESS_DELAY_MS = exports.PROGRESS_DELAY_MS = 400;
  * open screen polling before saying so honestly and stopping."
  *
  * Chosen values, and why:
- *   - `POLL_INTERVAL_MS = 6s` — frequent enough that a check landing while the
+ *   - `POLL_INTERVAL_MS = 6s` (after `pollDelayMs`'s faster first 30s) — frequent enough that a check landing while the
  *     reader is still on the article feels immediate, infrequent enough that
- *     30 polls (see below) is a trivial request volume for a subscription-
+ *     the polls up to the ceiling is a trivial request volume for a subscription-
  *     gated feature, not a hammering pattern.
- *   - `POLL_CEILING_MS = 3 minutes` (30 polls) — long enough to cover the
+ *   - `POLL_CEILING_MS = 3 minutes` — long enough to cover the
  *     realistic worst case measured for this pipeline (several search rounds
  *     plus one synthesis call, occasionally retried on a transient failure),
  *     short enough that a reader who genuinely stays on one article for three
@@ -110,6 +111,12 @@ const PROGRESS_DELAY_MS = exports.PROGRESS_DELAY_MS = 400;
  */
 const POLL_INTERVAL_MS = exports.POLL_INTERVAL_MS = 6_000;
 const POLL_CEILING_MS = exports.POLL_CEILING_MS = 180_000;
+
+/** The wait before the next poll: 2s for the first 30s, where most checks settle,
+ *  then `POLL_INTERVAL_MS`. */
+function pollDelayMs(elapsedMs) {
+  return elapsedMs < 30_000 ? 2_000 : POLL_INTERVAL_MS;
+}
 
 /** i18n key for the opening chat turn that asks Mera AI to propose checkable
  *  claims — what Mera AI's "Quick fact check" starter chip sends

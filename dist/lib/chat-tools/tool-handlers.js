@@ -14,6 +14,7 @@ exports.handleExplainMera = handleExplainMera;
 exports.handleIssueWarning = handleIssueWarning;
 exports.handleSaveExtractedFacts = handleSaveExtractedFacts;
 exports.handleUpdateUserConfig = handleUpdateUserConfig;
+exports.requeueOwedTopicRuns = requeueOwedTopicRuns;
 exports.retryTopicGeneration = void 0;
 exports.startTopicGeneration = startTopicGeneration;
 exports.triggerTopicGeneration = triggerTopicGeneration;
@@ -27,6 +28,7 @@ var _userStore = require("../stores/user-store");
 var _graphqlTypes = require("../generated/graphql-types");
 var _inferenceJobService = require("../database/services/inference-job-service");
 var _InferenceQueue = require("../inference/InferenceQueue");
+var _firstRun = require("../services/first-run");
 var _logger = _interopRequireDefault(require("../logger"));
 var _factRules = require("../news-harness/persona-management/fact-rules");
 var _factChoiceResolution = require("./fact-choice-resolution");
@@ -222,6 +224,9 @@ async function handleSaveExtractedFacts(args) {
       } : {}),
       ...(g.endsAt ? {
         endsAt: g.endsAt
+      } : {}),
+      ...(g.firstDay ? {
+        firstDay: g.firstDay
       } : {})
     }))
   };
@@ -275,6 +280,7 @@ opts = {}) {
         // Deliberately NO excludeTopics: the handler reads the live lists at
         // RUN time. A snapshot here is durable and stale by the time it runs.
       });
+      (0, _firstRun.reopenFirstRun)();
       _InferenceQueue.inferenceQueue.notify();
     } catch (err) {
       _logger.default.warn('Failed to enqueue topic gen', {
@@ -285,6 +291,41 @@ opts = {}) {
       enqueuingTopicGen.delete(entry.id);
     }
   }));
+}
+
+/**
+ * No fact waits on a run nobody queued: one saved while Mera AI read as off, whose job was lost, or
+ * that the orphan sweep gave up on for that reason, gets its job again. Run at launch, on every
+ * foreground and when access begins. Never rejects.
+ */
+async function requeueOwedTopicRuns() {
+  // A paired phone's facts and jobs are the pod's.
+  if (!(0, _aiAccessGate.meraAiAllowed)() || (0, _platform.platform)('lib/chat-tools/tool-handlers').podCommand) return;
+  try {
+    const live = await (0, _inferenceJobService.getActiveTopicGenFactIds)();
+    const owed = (await (0, _factService.getFacts)()).filter(f => !live.has(f.id) && (0, _factService.isOwedTopicRun)(f.metadata) && (f.topicsStatus === 'pending' || f.topicsStatus === 'error' && f.metadata?.topicGenError?.[0] === _factService.ORPHANED_TOPICS_ERROR)).slice(0, 3);
+    // Counted before the run: one that takes the app down is still counted.
+    for (const f of owed) {
+      const runs = Number(f.metadata?.[_topicGenerationStatusService.TOPICS_REQUEUES] ?? 0);
+      await (0, _factService.patchMetadata)(f.id, {
+        [_topicGenerationStatusService.TOPICS_REQUEUES]: runs + 1
+      });
+    }
+    const failed = owed.filter(f => f.topicsStatus === 'error');
+    for (const f of failed) await clearTopicGenError(f.id);
+    await (0, _topicGenerationStatusService.beginTopicGeneration)(failed.map(f => f.id));
+    await startTopicGeneration(owed.map(({
+      id,
+      statement
+    }) => ({
+      id,
+      statement
+    })));
+  } catch (err) {
+    _logger.default.warn('[topicGen] owed runs not queued', {
+      error: String(err)
+    });
+  }
 }
 
 /** Read one fact's current metadata (empty object if it can't be read). */
@@ -311,6 +352,9 @@ async function clearTopicGenError(factId) {
 async function retryTopicGenerationLocal(factId, factStatement, skillId) {
   try {
     await clearTopicGenError(factId);
+    await (0, _factService.patchMetadata)(factId, {
+      [_topicGenerationStatusService.TOPICS_REQUEUES]: undefined
+    });
     // Back to 'pending' for the duration of the run. Clearing the marker alone
     // left the column on 'error', so the card and the profile row kept reading
     // failed while the retry was actually in flight.

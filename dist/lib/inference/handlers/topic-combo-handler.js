@@ -119,7 +119,8 @@ async function handleTopicComboJob(payload, ctx) {
 
     // Every topic on the device and every declined text, then each accepted
     // text as it lands, so two facts in one batch cannot mint near twins.
-    const seen = new Set([...(await (0, _topicService.getAllNormalizedTexts)()), ...(await (0, _topicDeclineService.getAllDeclinedNormalizedTexts)())]);
+    const declined = await (0, _topicDeclineService.getAllDeclinedNormalizedTexts)();
+    const seen = new Set([...(await (0, _topicService.getAllNormalizedTexts)()), ...declined]);
     let headError = null;
     for (const w of work) {
       const call = calls.find(c => c.id === w.jobId);
@@ -139,7 +140,12 @@ async function handleTopicComboJob(payload, ctx) {
       // Every combination topic names its own fact: the prompt says
       // so, and this drops the ones that still do not.
       const aboutFact = (0, _topicGeneration.parseTopicsFromOutput)(result.output, statement).filter(t => (0, _meraHarness.namesFact)(t, statement));
-      const texts = (0, _topicTopup.planTopupTopicRows)(seen, (0, _meraHarness.capitalizePlaceNames)(aboutFact, (0, _factPlaces.describeFactPlaces)(byId.get(w.factId))), _topicService.normalizeTopicText).map(row => row.text).slice(0, _personaPrompts.COMBO_PASS_MAX_TOPICS);
+      // The fact's own combinations are not duplicates: a returned one keeps (or revives) its row.
+      const taken = new Set(seen);
+      for (const t of await (0, _topicService.getByFact)(w.factId)) {
+        if (t.provenance === 'combo' && !t.pendingDeleteAt && !declined.has(t.normalizedText)) taken.delete(t.normalizedText);
+      }
+      const texts = (0, _topicTopup.planTopupTopicRows)(taken, (0, _meraHarness.capitalizePlaceNames)(aboutFact, (0, _factPlaces.describeFactPlaces)(byId.get(w.factId))), _topicService.normalizeTopicText).map(row => row.text).slice(0, _personaPrompts.COMBO_PASS_MAX_TOPICS);
       for (const t of texts) seen.add((0, _topicService.normalizeTopicText)(t));
       await (0, _comboPassService.applyComboTopicsForFact)(w.factId, texts, w.jobId);
       outstanding.delete(w.jobId);

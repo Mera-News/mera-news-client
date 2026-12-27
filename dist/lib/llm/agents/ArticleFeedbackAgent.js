@@ -469,12 +469,14 @@ class ArticleFeedbackAgent {
           if (applicable.length === 0) return {
             result: (0, _proposals.userTapOnlyRefusal)()
           };
+          const done = await (0, _proposalHandlers.executeProposalActions)(applicable);
           const {
             applied,
             errors,
             summaries,
             changeLogIds
-          } = await (0, _proposalHandlers.executeProposalActions)(applicable);
+          } = done;
+          const outcome = (0, _proposalHandlers.proposalOutcome)(done);
           // A Feed-verdict handoff whose proposals just APPLIED has folded that
           // verdict into the persona — stamp its feedback row processed so the
           // deferred daily plan won't double-count it. Best-effort; gated on
@@ -501,9 +503,10 @@ class ArticleFeedbackAgent {
             },
             // Only resolve when nothing is still waiting on a tap — otherwise the
             // card would vanish before the user could confirm the rest.
-            ...(uiOnly.length === 0 ? {
+            // It stays after a failure too, for another try.
+            ...(uiOnly.length === 0 && outcome !== 'failed' && outcome !== 'blocked' ? {
               sideEffects: {
-                proposalResolved: 'applied'
+                proposalResolved: outcome
               }
             } : {})
           };

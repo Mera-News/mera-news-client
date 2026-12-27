@@ -116,10 +116,11 @@ async function saveSuggestionLocal(s, list) {
   // as the tap; the write is local SQLite and does not fail in practice, and a
   // stale-true is self-correcting on the next mount read.
   (0, _savedState.publishSavedState)(s._id, true);
-  const existing = await findRow(s._id);
-  const target = list ?? (existing ? listOf(existing) : 'later');
-  (0, _savedState.publishSavedList)(s._id, target);
+  // The read is INSIDE the write: outside it, a double tap inserted the row twice.
   await _index.default.write(async () => {
+    const existing = await findRow(s._id);
+    const target = list ?? (existing ? listOf(existing) : 'later');
+    (0, _savedState.publishSavedList)(s._id, target);
     if (existing) {
       await existing.update(r => {
         applySnapshot(r, s);
@@ -150,10 +151,11 @@ async function saveStandaloneArticleLocal(article, _context, list) {
   if (!id) return;
   const now = new Date();
   (0, _savedState.publishSavedState)(id, true);
-  const existing = await findRow(id);
-  const target = list ?? (existing ? listOf(existing) : 'later');
-  (0, _savedState.publishSavedList)(id, target);
+  // The read is INSIDE the write: outside it, a double tap inserted the row twice.
   await _index.default.write(async () => {
+    const existing = await findRow(id);
+    const target = list ?? (existing ? listOf(existing) : 'later');
+    (0, _savedState.publishSavedList)(id, target);
     if (existing) {
       await existing.update(r => {
         applyArticleSnapshot(r, article);
@@ -478,7 +480,6 @@ async function keepArticleForRetention(input, origin) {
         method: 'keepArticleForRetention'
       },
       extra: {
-        articleId,
         origin
       }
     });
@@ -544,7 +545,6 @@ async function releaseRetention(articleId, reason) {
         method: 'releaseRetention'
       },
       extra: {
-        articleId: id,
         reason
       }
     });

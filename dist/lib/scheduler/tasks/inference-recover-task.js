@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", {
 exports.BACKGROUND_COLLECT_WAIT_MS = void 0;
 exports.__resetColdStartLatchForTests = __resetColdStartLatchForTests;
 var _cycleStateMachine = require("../../services/cycle-state-machine");
+var _toolHandlers = require("../../chat-tools/tool-handlers");
 var _factService = require("../../database/services/fact-service");
 var _topicDeclineService = require("../../database/services/topic-decline-service");
 var _topicService = require("../../database/services/topic-service");
@@ -93,6 +94,7 @@ _AppScheduler.AppScheduler.register({
     // and not only on InferenceQueue.start(): that path is reached from
     // useModelLifecycle and, in on-device mode, waits for the model to load,
     // so a device whose model never loads would never sweep.
+    await (0, _toolHandlers.requeueOwedTopicRuns)();
     const rescued = await (0, _factService.rescueStalePendingTopicFacts)();
     if (rescued > 0) ctx.log(`rescued ${rescued} stale pending facts`);
 
@@ -117,6 +119,8 @@ _AppScheduler.AppScheduler.register({
     try {
       const swept = await (0, _topicPlanningService.sweepTopicLifecycle)();
       if (swept.ladders + swept.removed > 0) ctx.log(`topic lifecycle: ${swept.ladders} retries, ${swept.removed} removed`);
+      const toppedUp = await (0, _topicPlanningService.topUpThinFacts)();
+      if (toppedUp > 0) ctx.log(`asked for more topics on ${toppedUp} facts`);
     } catch (err) {
       // Never fail recovery over it: the next foreground sweeps again.
       _logger.default.captureException(err, {

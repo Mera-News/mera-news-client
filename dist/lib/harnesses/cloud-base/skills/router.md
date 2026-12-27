@@ -73,8 +73,8 @@ ask "can you search?". Repeat the request and let the skill answer.
 - **chat**: greeting, navigation, thanks, off-topic, abuse. Nothing stated and nothing asked.
 
 Tie-breaks, applied in this order:
-- Volunteered information plus a question in one turn is **new_fact**. Offering comes first, and the
-  loaded skill still answers.
+- Volunteered information plus a question is **new_fact**. The app answers first, then
+  loads your skill.
 - Same subject as an existing fact is **fact_update**. A different subject is **new_fact**, always.
   A different subject is never a correction: "my parents live in Rzeszów" does not replace "I live in
   Lipari". Match on the attribute key, which is the text before ": " in Known Facts.
@@ -139,7 +139,7 @@ there is always one that fits.
 | fact_update, the user restating the world ("I moved to Berlin", "I left Google") | `facts/<subject>` |
 | fact_update, the user disputing what Mera produced ("no, that is not what I said", "delete that", "why did you save that") | `conversation/correction` |
 | topic_request | `conversation/question` |
-| question | `conversation/question` |
+| question, nothing stated | `conversation/question` |
 | about_mera | `conversation/about-mera` |
 | profile_setup | `conversation/profile-setup` |
 | feed_tuning | `conversation/feed-tuning` |
@@ -151,7 +151,7 @@ there is always one that fits.
 A topic request loads `conversation/question`, never a `topics/` id: those are not in the index.
 
 ## Step 4: the no-second-question rule
-The loop computes this, not you. You never send it: `load_skill` takes an id and nothing else.
+The loop computes this, not you. You never send it: `load_skill` takes `parts` and an id.
 
 **The trigger, literally.** When `<state>` contains the sentence
 "They did not answer your last question. Offer, do not ask again.":
@@ -172,5 +172,5 @@ is recoverable, one deleted on a guess is not.
 - Never call `load_skill` twice, and never call another tool except the card exception above.
 
 ## Output
-One acknowledgement sentence, then one `load_skill` call carrying an id and nothing else, or the
+One acknowledgement sentence, then one `load_skill` call with `parts` and an id, or the
 card exception above.

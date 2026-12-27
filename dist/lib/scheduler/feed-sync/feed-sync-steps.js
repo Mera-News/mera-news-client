@@ -19,6 +19,7 @@ var _articleSuggestionReads = require("../../database/services/article-suggestio
 var _articleSuggestionPersist = require("../../database/services/article-suggestion-persist");
 var _trackedStoryService = require("../../database/services/tracked-story-service");
 var _factService = require("../../database/services/fact-service");
+var _factExpiry = require("../../database/services/fact-expiry");
 var _settingService = require("../../database/services/setting-service");
 var _topicService = require("../../database/services/topic-service");
 var _personaMigrationService = require("../../services/persona-migration-service");
@@ -214,7 +215,9 @@ async function stepFetchTopicIds(_userPersonaId, ctx, opts = {}) {
   // Only the reader's topics are fetched: fact topics and followed stories, never top headlines.
   // No fact and no place at all is terminal; otherwise a reader with no topic yet (a fact whose
   // topics are not made, a place with no fact, every topic staged for deletion) fetches nothing.
-  const allTopics = await (0, _topicService.getActive)();
+  // A fact whose start day is still ahead has its topics made and shown, and fetches nothing yet.
+  const waiting = await (0, _factExpiry.waitingFactIds)();
+  const allTopics = (await (0, _topicService.getActive)()).filter(t => !t.factId || !waiting.has(t.factId));
   // Without Mera AI access only followed stories are fetched. A reader who follows nothing has
   // nothing to fetch.
   const aiAllowed = (0, _aiAccessGate.meraAiAllowed)();
@@ -466,7 +469,7 @@ async function fetchTopicIdsPersona(activeTopics, ctx, background = false) {
   // Invert per-topic results → per-article matched topics.
   for (const tr of res.topicResults ?? []) {
     if (freeTopicTexts.has((0, _topicService.normalizeTopicText)(tr.topicText))) {
-      ctx.log(`followed story "${tr.topicText}": server returned ${tr.articleIds?.length ?? 0} ids`);
+      ctx.log(`followed story ${textToTopicId.get(tr.topicText) ?? '?'}: server returned ${tr.articleIds?.length ?? 0} ids`);
     }
     const topicId = textToTopicId.get(tr.topicText) ?? null;
     const metaByArticle = new Map((tr.matchMeta ?? []).map(m => [m.articleId, m]));

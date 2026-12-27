@@ -64,9 +64,6 @@ async function fetchPublisherSourceNames(publisherId) {
       tags: {
         service: 'publisher-sources',
         method: 'fetchPublisherSourceNames'
-      },
-      extra: {
-        publisherId
       }
     });
     return [];

@@ -9,10 +9,14 @@ exports.confirmPendingDelete = confirmPendingDelete;
 exports.followFactInstead = followFactInstead;
 exports.resolveGroup = resolveGroup;
 exports.resolveGroups = resolveGroups;
+exports.saveTrip = saveTrip;
 var _conversationService = require("../../database/services/conversation-service");
 var _factChoiceResolution = require("../../chat-tools/fact-choice-resolution");
 var _logger = _interopRequireDefault(require("../../logger"));
 var _factCommit = require("../../chat-tools/fact-commit");
+var _factService = require("../../database/services/fact-service");
+var _factRules = require("../../news-harness/persona-management/fact-rules");
+var _deriveFactCards = require("./derive-fact-cards");
 var _toolHandlers = require("../../chat-tools/tool-handlers");
 var _floatingChatStore = require("../../stores/floating-chat-store");
 var _proposalHandlers = require("../../chat-tools/proposal-handlers");
@@ -63,20 +67,24 @@ function resolveGroup(resultKey, groupId, resolution, baseResult) {
   // first merge and every later one identical.
   const current = store.toolCallResults[resultKey] ?? baseResult;
   const next = (0, _factChoiceResolution.mergeGroupResolution)(current, groupId, resolution);
-  store.setToolCallResult(resultKey, next);
+  storeResult(resultKey, next);
+  return next;
+}
+
+/** The in-memory override and the durable row, for one tool result. */
+function storeResult(resultKey, next) {
+  _floatingChatStore.useFloatingChatStore.getState().setToolCallResult(resultKey, next);
   const [messageId, indexRaw] = resultKey.split('::');
   const index = Number(indexRaw);
   if (messageId && Number.isInteger(index)) {
     void (0, _conversationService.patchMessageToolCallResult)(messageId, index, next).catch(err => {
       _logger.default.warn('[fact-choice] durable patch failed', {
         resultKey,
-        groupId,
         error: String(err)
       });
       return false;
     });
   }
-  return next;
 }
 
 /**
@@ -254,4 +262,90 @@ async function confirmPendingDelete(pending, choice) {
       resultKey
     });
   }
+}
+
+/**
+ * Stores the reader's own trip with no tap, or rewords the one stored as `tripId`, keeping its id. The result
+ * is the ordinary saved shape, so the thread draws the Saved card and its topics. When a card in this thread
+ * already shows the fact, THAT card takes the new words and `result` is null: one trip, one Saved card.
+ */
+async function saveTrip(entry, tripId, messages) {
+  const others = (await (0, _factService.getFacts)()).filter(f => f.id !== tripId).map(f => f.statement);
+  const [group] = (0, _factRules.filterFactChoiceGroups)([entry], others).groups;
+  if (!group) return null;
+  // An end day before the trip begins is a misreading, and would remove the fact before the trip: the words decide.
+  const written = (0, _factRules.eventWindow)(group.options[0], {
+    endsAt: null,
+    travel: true
+  }, Date.now());
+  const endsAt = group.endsAt && written.firstDay && group.endsAt < written.firstDay ? written.endsAt : group.endsAt;
+  const commit = (0, _factCommit.commitFactChoices)([{
+    statement: group.options[0],
+    questionnaire: group.questionnaire,
+    ...(group.topicSkillId ? {
+      skillId: group.topicSkillId
+    } : {}),
+    ...(endsAt ? {
+      endsAt
+    } : {}),
+    // The card's own default for a dated event: its stories start a week before.
+    ...(group.firstDay ? {
+      startsAt: (0, _factRules.weekBefore)(group.firstDay, Date.now())
+    } : {}),
+    ...(tripId ? {
+      replaces: tripId,
+      inPlace: true
+    } : {})
+  }]);
+  const {
+    savedFacts,
+    conflicts
+  } = await commit.catch(err => {
+    _logger.default.error('[fact-choice] trip not stored', err, {
+      tripId
+    });
+    return {
+      savedFacts: [],
+      conflicts: []
+    };
+  });
+  const fact = savedFacts[0];
+  if (!fact) return null;
+  const groupId = (0, _factChoiceResolution.factChoiceGroupId)(0, group.options);
+  const result = (0, _factChoiceResolution.mergeGroupResolution)({
+    pendingFacts: [{
+      index: 0,
+      groupId,
+      options: group.options,
+      questionnaireAttribute: group.questionnaire?.attribute ?? null,
+      ...(group.topicSkillId ? {
+        topicSkillId: group.topicSkillId
+      } : {})
+    }]
+  }, groupId, {
+    status: 'saved',
+    statements: [fact.statement],
+    savedFacts,
+    conflicts
+  });
+  const shownAt = tripId ? cardOf(tripId, messages) : null;
+  if (!shownAt) return {
+    id: fact.id,
+    result
+  };
+  storeResult(shownAt, result);
+  return {
+    id: fact.id,
+    result: null
+  };
+}
+
+/** The key of the save call whose card shows this fact, or null. */
+function cardOf(factId, messages) {
+  const overrides = _floatingChatStore.useFloatingChatStore.getState().toolCallResults;
+  for (const m of messages) {
+    const at = (m.toolCalls ?? []).findIndex((tc, i) => tc.name === 'saveExtractedFacts' && (0, _deriveFactCards.savedFactsWithIds)(overrides[`${m.id}::${i}`] ?? tc.result ?? {}).some(f => f.id === factId));
+    if (at >= 0) return `${m.id}::${at}`;
+  }
+  return null;
 }

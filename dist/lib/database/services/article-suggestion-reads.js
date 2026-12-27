@@ -31,7 +31,9 @@ var _articleSuggestionStatus = require("../article-suggestion-status");
 var _importanceFilter = require("../../feed-ordering/importance-filter");
 var _normalizeKey = require("../../algorithms/normalize-key");
 var _factService = require("./fact-service");
+var _factExpiry = require("./fact-expiry");
 var _factPlaces = require("../../news-harness/persona-management/fact-places");
+var _scoring = require("../../news-harness/article-pipeline/scoring");
 var _logger = _interopRequireDefault(require("../../logger"));
 var _articleSuggestionMappers = require("./article-suggestion-mappers");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
@@ -80,17 +82,24 @@ async function resolveFactsByTopicIds(topicIds) {
 /**
  * normalized topic text → distinct fact ids owning an active, live, positive-weight topic with
  * that text. Retrieval merges same-text topics and keeps the heaviest, so a row can be matched
- * under a topic that owns no fact while a fact topic with the same words exists.
+ * under a topic that owns no fact while a fact topic with the same words exists. A fact whose start
+ * day is still ahead counts only when no other fact asks for the text, so its row waits for it
+ * instead of being closed as nobody's.
  */
 async function resolveFactsByNormalizedTopicTexts(texts) {
   const result = new Map();
   if (texts.length === 0) return result;
   const rows = await topicsCol.query(_watermelondb.Q.where('normalized_text', _watermelondb.Q.oneOf(texts)), _watermelondb.Q.where('status', 'active'), _watermelondb.Q.where('pending_delete_at', null), _watermelondb.Q.where('fact_id', _watermelondb.Q.notEq(null)), _watermelondb.Q.where('weight', _watermelondb.Q.gt(0))).fetch();
+  const waiting = await (0, _factExpiry.waitingFactIds)();
   for (const t of rows) {
     if (!t.factId) continue;
     const ids = result.get(t.normalizedText) ?? [];
     if (!ids.includes(t.factId)) ids.push(t.factId);
     result.set(t.normalizedText, ids);
+  }
+  for (const [text, ids] of result) {
+    const live = ids.filter(id => !waiting.has(id));
+    if (live.length > 0) result.set(text, live);
   }
   return result;
 }
@@ -107,7 +116,7 @@ async function getLocalSuggestionServerIds() {
 async function loadSuggestions() {
   // Intentionally uncapped: article_suggestions is bounded by the server's 48h
   // suggestion TTL, not by a query limit here.
-  const rows = await articleSuggestionsCol.query().fetch();
+  const rows = await withoutWaiting(await articleSuggestionsCol.query().fetch());
   if (rows.length === 0) return [];
   const factIdsBySuggestion = await loadFactIdsBySuggestion(rows.map(r => r.id));
   const floors = await loadFactLevelFloors([...factIdsBySuggestion.values()].flat());
@@ -171,6 +180,37 @@ async function loadFactIdsBySuggestion(ids) {
   return map;
 }
 
+/** The facts and which of them are still waiting, as of one look. */
+async function readFactDays() {
+  const facts = await (0, _factService.getFacts)();
+  return {
+    facts,
+    waiting: new Set(facts.filter(f => (0, _factExpiry.isFactWaiting)(f)).map(f => f.id))
+  };
+}
+/**
+ * The rows minus those not read yet, or still owed a note, that only a fact ahead of its start day
+ * asks for: no scorer, note writer, count or list sees them until the fact starts. A row a live
+ * fact or a headline also brought is kept.
+ */
+async function withoutWaiting(rows, days) {
+  if (rows.length === 0) return rows;
+  const {
+    facts,
+    waiting
+  } = days ?? (await readFactDays());
+  if (waiting.size === 0) return rows;
+  const live = new Set(facts.filter(f => !waiting.has(f.id)).map(f => f.id));
+  const unfinished = [_articleSuggestionStatus.ArticleSuggestionStatus.Unscored, _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending];
+  const held = rows.filter(r => unfinished.includes(r.status) && !(0, _scoring.isHeadlineScope)(r.headlineScope)).map(r => r.id);
+  const factIds = await loadFactIdsBySuggestion(held);
+  const waits = new Set(held.filter(id => {
+    const linked = factIds.get(id) ?? [];
+    return linked.some(f => waiting.has(f)) && !linked.some(f => live.has(f));
+  }));
+  return waits.size === 0 ? rows : rows.filter(r => !waits.has(r.id));
+}
+
 // Canonical home is now lib/news-harness/core/types.ts; re-exported here so
 // importers of ScoringCandidate from this service keep working unchanged.
 
@@ -195,8 +235,10 @@ function relatedFactOf(fact) {
  *  after a reading hold goes to today's news. Never gated by the hold (the
  *  dispatch site is); bookkeeping callers need every row. */
 async function getUnscoredSuggestionsWithFacts(limit) {
-  const newestFirst = [_watermelondb.Q.where('status', _articleSuggestionStatus.ArticleSuggestionStatus.Unscored), _watermelondb.Q.sortBy('first_pub_date', _watermelondb.Q.desc)];
-  const rows = await (limit !== undefined ? articleSuggestionsCol.query(...newestFirst, _watermelondb.Q.take(limit)).fetch() : articleSuggestionsCol.query(...newestFirst).fetch());
+  const all = await articleSuggestionsCol.query(_watermelondb.Q.where('status', _articleSuggestionStatus.ArticleSuggestionStatus.Unscored), _watermelondb.Q.sortBy('first_pub_date', _watermelondb.Q.desc)).fetch();
+  // One look for both steps: a fact set to wait after its row passed must stay on that row.
+  const days = await readFactDays();
+  const rows = (await withoutWaiting(all, days)).slice(0, limit);
   if (rows.length === 0) return [];
   const ids = rows.map(r => r.id);
   const links = await articleSuggestionFactsCol.query(_watermelondb.Q.where('article_suggestion_id', _watermelondb.Q.oneOf(ids))).fetch();
@@ -206,7 +248,7 @@ async function getUnscoredSuggestionsWithFacts(limit) {
   const factsBySuggestionId = new Map();
   for (const link of links) {
     const fact = factById.get(link.factId);
-    if (!fact) continue;
+    if (!fact || days.waiting.has(fact.id)) continue;
     const bucket = factsBySuggestionId.get(link.articleSuggestionId) ?? [];
     bucket.push(relatedFactOf(fact));
     factsBySuggestionId.set(link.articleSuggestionId, bucket);
@@ -224,7 +266,8 @@ async function getUnscoredSuggestionsWithFacts(limit) {
   }));
 }
 async function countUnscoredSuggestions() {
-  return articleSuggestionsCol.query(_watermelondb.Q.where('status', _articleSuggestionStatus.ArticleSuggestionStatus.Unscored)).fetchCount();
+  const rows = await articleSuggestionsCol.query(_watermelondb.Q.where('status', _articleSuggestionStatus.ArticleSuggestionStatus.Unscored)).fetch();
+  return (await withoutWaiting(rows)).length;
 }
 
 /**
@@ -233,8 +276,8 @@ async function countUnscoredSuggestions() {
  * gate's 30-minute escape (a slow trickle shouldn't hide news indefinitely).
  */
 async function getOldestUnscoredCreatedAt() {
-  const rows = await articleSuggestionsCol.query(_watermelondb.Q.where('status', _articleSuggestionStatus.ArticleSuggestionStatus.Unscored), _watermelondb.Q.sortBy('created_at', _watermelondb.Q.asc), _watermelondb.Q.take(1)).fetch();
-  return rows[0]?.createdAt.getTime() ?? null;
+  const rows = await articleSuggestionsCol.query(_watermelondb.Q.where('status', _articleSuggestionStatus.ArticleSuggestionStatus.Unscored), _watermelondb.Q.sortBy('created_at', _watermelondb.Q.asc)).fetch();
+  return (await withoutWaiting(rows))[0]?.createdAt.getTime() ?? null;
 }
 async function getScoredSuggestionsWithoutReasons(limit) {
   // Re-attempt rows that are scored but still awaiting a reason. A failed reason
@@ -245,7 +288,10 @@ async function getScoredSuggestionsWithoutReasons(limit) {
   // retryMissingReasons / enqueueOrphanedReasons: an excluded row has no reason
   // and will never get one, so a status-notEq(unscored) predicate here would
   // re-spend LLM calls on it forever. Do not widen this query.
-  const rows = await (limit !== undefined ? articleSuggestionsCol.query(_watermelondb.Q.where('status', _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending), _watermelondb.Q.take(limit)).fetch() : articleSuggestionsCol.query(_watermelondb.Q.where('status', _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending)).fetch());
+  const all = await articleSuggestionsCol.query(_watermelondb.Q.where('status', _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending)).fetch();
+  // One look for both steps: a fact set to wait after its row passed must stay on that row.
+  const days = await readFactDays();
+  const rows = (await withoutWaiting(all, days)).slice(0, limit);
   if (rows.length === 0) return [];
   const ids = rows.map(r => r.id);
   const links = await articleSuggestionFactsCol.query(_watermelondb.Q.where('article_suggestion_id', _watermelondb.Q.oneOf(ids))).fetch();
@@ -255,7 +301,7 @@ async function getScoredSuggestionsWithoutReasons(limit) {
   const factsBySuggestionId = new Map();
   for (const link of links) {
     const fact = factById.get(link.factId);
-    if (!fact) continue;
+    if (!fact || days.waiting.has(fact.id)) continue;
     const bucket = factsBySuggestionId.get(link.articleSuggestionId) ?? [];
     bucket.push(relatedFactOf(fact));
     factsBySuggestionId.set(link.articleSuggestionId, bucket);
@@ -288,7 +334,7 @@ async function getGroupingRowsByIds(ids) {
  *  gate keeps this order into `enqueueIds`, so it is cloud dispatch order. */
 async function getUnscoredGroupingRows() {
   const rows = await articleSuggestionsCol.query(_watermelondb.Q.where('status', _articleSuggestionStatus.ArticleSuggestionStatus.Unscored), _watermelondb.Q.sortBy('first_pub_date', _watermelondb.Q.desc)).fetch();
-  return rows.filter(r => r.status === _articleSuggestionStatus.ArticleSuggestionStatus.Unscored).map(_articleSuggestionMappers.toGroupingRow);
+  return (await withoutWaiting(rows)).filter(r => r.status === _articleSuggestionStatus.ArticleSuggestionStatus.Unscored).map(_articleSuggestionMappers.toGroupingRow);
 }
 
 /**

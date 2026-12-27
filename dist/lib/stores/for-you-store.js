@@ -252,6 +252,17 @@ const useForYouStore = exports.useForYouStore = (0, _zustand.create)()((set, get
       }
     }));
   },
+  clearProcessingRunFinished: () => {
+    set({
+      lastProcessingRunFinishedAt: null
+    });
+    (0, _articleSuggestionLifecycle.persistFeedMetadata)(metaFromState(get())).catch(err => _logger.default.captureException(err, {
+      tags: {
+        store: 'for-you-store',
+        method: 'clearProcessingRunFinished'
+      }
+    }));
+  },
   markNewArticlesArrived: (nowMs = Date.now()) => {
     set({
       lastNewArticlesAt: nowMs

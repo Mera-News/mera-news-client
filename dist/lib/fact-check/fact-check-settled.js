@@ -207,9 +207,6 @@ async function noteFactCheckStored(articleId, previousStatus, row) {
       tags: {
         service: 'fact-check-settled',
         method: 'noteFactCheckStored'
-      },
-      extra: {
-        articleId
       }
     });
     return false;

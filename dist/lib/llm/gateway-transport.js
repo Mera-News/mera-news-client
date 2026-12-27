@@ -9,6 +9,7 @@ var _reactNative = require("../platform/react-native");
 var _onDeviceGate = require("./on-device-gate");
 var _e2eeService = require("../e2ee/e2ee-service");
 var _e2eeCache = require("../e2ee/e2ee-cache");
+var _e2eeCrypto = require("../e2ee/e2ee-crypto");
 var _logger = _interopRequireDefault(require("../logger"));
 var _constants = require("./constants");
 var _reasoningLeak = require("../algorithms/reasoning-leak");
@@ -47,7 +48,7 @@ const DECRYPT_FAILURE_RE = /decryption failed/i;
  *
  * Under half a second the queue phase would be gone before it could be read
  * and would only push the phase that matters back by its minimum dwell. The
- * waits this is for are the 1-3s ones behind prewarm's own interactive calls.
+ * waits this is for are a used-up burst and a throttle pause.
  */
 const QUEUE_PHASE_FLOOR_MS = 400;
 
@@ -341,7 +342,6 @@ function mapBatchResults(calls, data, privateKey, algo) {
     // result.error into topicGenError, so the UI settles on a retryable state).
     if (!msg?.content && msg?.reasoning_content) {
       _logger.default.warn(`${TAG} batch item returned only a reasoning trace`, {
-        id: call.id,
         finishReason: choice?.finish_reason,
         reasoningLength: msg.reasoning_content.length,
         maxTokensRequested: call.maxTokens
@@ -355,7 +355,6 @@ function mapBatchResults(calls, data, privateKey, algo) {
     const encContent = msg?.content || '';
     if (!encContent) {
       _logger.default.warn(`${TAG} batch item returned empty content`, {
-        id: call.id,
         finishReason: choice?.finish_reason,
         usage: item.response?.usage,
         hasMessage: !!msg,
@@ -374,7 +373,6 @@ function mapBatchResults(calls, data, privateKey, algo) {
       const output = (0, _reasoningLeak.stripLeakedReasoning)((0, _e2eeService.decryptContent)(encContent, privateKey, algo)).trim();
       if (output.length === 0) {
         _logger.default.warn(`${TAG} batch item decrypted to empty string`, {
-          id: call.id,
           finishReason: choice?.finish_reason,
           usage: item.response?.usage,
           encContentLength: encContent.length,
@@ -386,7 +384,7 @@ function mapBatchResults(calls, data, privateKey, algo) {
         output
       };
     } catch (err) {
-      _logger.default.error(`${TAG} batch decrypt failed id=${call.id}`, err);
+      _logger.default.error(`${TAG} batch decrypt failed`, err);
       return {
         id: call.id,
         output: '',
@@ -397,6 +395,20 @@ function mapBatchResults(calls, data, privateKey, algo) {
 }
 
 /** One request's key and turn. `build` makes one per profile tried and per re-send. */
+
+/**
+ * Does this attempt ask for its reply piece by piece? Each piece costs one key agreement. On RedPill
+ * that is secp256k1, tens of milliseconds in JS, so a 'when-cheap' reply comes whole there unless the
+ * host lends its own.
+ */
+function streamsOn(profile, stream) {
+  if (stream === 'when-cheap') return profile.provider !== 'redpill' || (0, _e2eeCrypto.hasNativeSecp256k1)();
+  return stream ?? true;
+}
+
+/** How long a whole reply that would have streamed may take. Its headers come only once it is
+ *  finished, so the lane's first-token deadline does not fit; the quick fact check has the same 60s. */
+const WHOLE_REPLY_DEADLINE_MS = 60_000;
 
 /** Was this failure the app leaving? An HTTP answer, a stop and a privacy
  *  refusal are verdicts that stand whether or not the reader stayed. */
@@ -478,7 +490,7 @@ async function* cloudChatStream(request) {
         const resume = {
           turn: unread.turn,
           left,
-          streamed: request.stream !== false
+          streamed: unread.streamed
         };
         const textTools = request.tools ?? [];
         yield* noting((0, _chatResponse.consumeChatResponse)(null, unread.ctx, textTools, signal, resume), seen);
@@ -542,17 +554,22 @@ async function* playChatLeg(request, attempts, left, counter) {
   // this they would report `securing` again and walk the reader back to
   // "encrypting" at the moment they have been waiting longest.
   const textTools = request.tools ?? [];
-  const resumeOf = turn => ({
+  const resumeOf = ({
+    turn,
+    streamed
+  }) => ({
     turn,
     left,
-    streamed: request.stream !== false
+    streamed
   });
+
+  /** This profile answers a 'when-cheap' request whole. */
+  const comesWhole = profile => request.stream === 'when-cheap' && !streamsOn(profile, request.stream);
   const buildChatRequest = async profile => {
     // A LOCAL copy: the counter is shared by every attempt of this send.
     const attempt = ++counter.builds;
     // A cache hit makes the key fetch free, so `attesting` would be a line
-    // about work that is not happening. A miss means a second interactive
-    // grant 1000ms behind the one just spent, plus the attestation round
+    // about work that is not happening. A miss means the attestation round
     // trip: on a cold launch this is the phase, and it is why the first
     // message of a session feels different from the tenth.
     const cold = attempt === 1 && !(0, _e2eeCache.getCachedAttestation)((0, _providerE2ee.attestationCacheKey)(profile));
@@ -578,13 +595,15 @@ async function* playChatLeg(request, attempts, left, counter) {
     });
 
     // A harness that cannot think is never asked to: Qwen3.6 truncated tool turns with it on.
-    const thinking = (request.enableThinking ?? false) && profile.params.thinking;
+    // Nor is a reply that comes whole: nothing shows until it is finished, so the trace is only a longer wait.
+    const thinking = (request.enableThinking ?? false) && profile.params.thinking && !comesWhole(profile);
+    const streamed = streamsOn(profile, request.stream);
     const body = {
       messages,
       // Each streamed delta is its own E2EE envelope, so streaming and E2EE
       // coexist — see cloudChatStream's doc comment. A step nobody watches is
       // buffered: one envelope (see `stream` on the request).
-      stream: request.stream ?? true,
+      stream: streamed,
       model: profile.model,
       chat_template_kwargs: {
         enable_thinking: thinking
@@ -607,7 +626,8 @@ async function* playChatLeg(request, attempts, left, counter) {
     const turn = (0, _gatewayFetch.newChatTurn)();
     attempts.push({
       turn,
-      ctx: attemptCtx
+      ctx: attemptCtx,
+      streamed
     });
     return {
       init: {
@@ -620,7 +640,8 @@ async function* playChatLeg(request, attempts, left, counter) {
       },
       ctx: {
         ...attemptCtx,
-        turn
+        turn,
+        streamed
       },
       turn
     };
@@ -630,27 +651,31 @@ async function* playChatLeg(request, attempts, left, counter) {
   // the only point at which the queueing can be named. Only when the lane
   // genuinely has to wait: on a warm, idle device this is 0 and the phase is
   // skipped entirely rather than shown for its minimum dwell over nothing.
-  if (gatewayRateLimiter.interactiveWaitMs() > QUEUE_PHASE_FLOOR_MS) phase('queued');
+  if (gatewayRateLimiter.interactiveWaitMs('chat') > QUEUE_PHASE_FLOOR_MS) phase('queued');
   // A BUFFERED answer's headers arrive only once the whole answer is done, so
   // the headers route below would hold the line on `securing` for the model's
   // entire think time. It says `thinking` once the request is built instead,
   // which can lead the send by up to one grant wait.
-  let sendAnnounced = false;
+  // `thinking` once per leg: a resend after it ranks below `retrying` and could not render anyway.
+  let thought = false;
   const buildAndAnnounce = async profile => {
     const built = await buildChatRequest(profile);
-    if (request.stream === false && !sendAnnounced) {
-      sendAnnounced = true;
+    if (!built.ctx.streamed && !thought) {
+      thought = true;
       phase('thinking');
     }
     return built;
   };
   // `lane: 'interactive'` is hardcoded, not a caller option: cloudChatStream
   // is the only user-facing streaming path in the app.
-  const sendOptions = {
+  const sendOptions = profile => ({
     streamBody: true,
     lane: 'interactive',
-    signal: request.signal
-  };
+    signal: request.signal,
+    ...(comesWhole(profile) ? {
+      requestTimeoutMs: WHOLE_REPLY_DEADLINE_MS
+    } : {})
+  });
 
   // The head's failure is what surfaces when every profile failed: a later one must not mask it.
   let first = null;
@@ -658,15 +683,13 @@ async function* playChatLeg(request, attempts, left, counter) {
   // One fresh send on the SAME profile, once per leg, for a stream that died before any text in a
   // way that says nothing about the model (a dropped connection, a corrupt chunk).
   let resentSame = false;
-  // `thinking` once per leg: a resend after it ranks below `retrying` and could not render anyway.
-  let thought = false;
   for (let i = 0; i < chain.length; i++) {
     const profile = chain[i];
     // Dev-only timing: per-request POST→response wall time.
     const postStartMs = Date.now();
     let leg;
     try {
-      const sent = await (0, _routedSend.sendToProfile)(CHAT_API, lane, profile, buildAndAnnounce, sendOptions);
+      const sent = await (0, _routedSend.sendToProfile)(CHAT_API, lane, profile, buildAndAnnounce, sendOptions(profile));
       leg = sent.leg;
       if (sent.failure && !left()) {
         chatHttpBreadcrumb('cloudChatStream HTTP error (next profile)', leg, '');
@@ -717,11 +740,11 @@ async function* playChatLeg(request, attempts, left, counter) {
     // reasoning at all. Gating on that event froze the line on "encrypted" for
     // the whole window, which is the failure this line exists to remove.
     // A buffered request already said it when it was sent.
-    if (request.stream !== false && !thought) phase('thinking');
+    if (!thought) phase('thinking');
     thought = true;
     let textYielded = false;
     try {
-      for await (const event of (0, _chatResponse.consumeChatResponse)(leg.response, leg.ctx, textTools, request.signal, resumeOf(leg.ctx.turn))) {
+      for await (const event of (0, _chatResponse.consumeChatResponse)(leg.response, leg.ctx, textTools, request.signal, resumeOf(leg.ctx))) {
         if (event.type === 'text-delta') textYielded = true;
         yield event;
       }
@@ -817,9 +840,9 @@ async function* playChatLeg(request, attempts, left, counter) {
       });
       const {
         leg: fresh
-      } = await (0, _routedSend.sendToProfile)(CHAT_API, lane, l.profile, buildChatRequest, sendOptions);
+      } = await (0, _routedSend.sendToProfile)(CHAT_API, lane, l.profile, buildChatRequest, sendOptions(l.profile));
       if (fresh.response.ok) {
-        yield* (0, _chatResponse.consumeChatResponse)(fresh.response, fresh.ctx, textTools, request.signal, resumeOf(fresh.ctx.turn));
+        yield* (0, _chatResponse.consumeChatResponse)(fresh.response, fresh.ctx, textTools, request.signal, resumeOf(fresh.ctx));
         return;
       }
       (0, _gatewayFetch.takeStreamHandle)(fresh.response)?.release();

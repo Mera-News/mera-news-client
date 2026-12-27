@@ -20,8 +20,10 @@ var _auth = require("../platform/auth");
 var _e2eeService = require("../e2ee/e2ee-service");
 var _articleSuggestionScoringWrites = require("../database/services/article-suggestion-scoring-writes");
 var _scoringService = require("../mera-protocol/scoring-service");
+var _cloudComplete = require("../llm/cloudComplete");
 var _endpoints = require("../config/endpoints");
 var _abortRace = require("../llm/abort-race");
+var gatewayRateLimiter = _interopRequireWildcard(require("../llm/gateway-rate-limiter"));
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 var cache;
 function _interopRequireWildcard(e, t) { if (!t && e && e.__esModule) return e; var r, c, a = Object.defineProperty, n = { __proto__: null, default: e }; if (Object(e) !== e) return n; if (cache || "function" != typeof WeakMap || (cache = new WeakMap()), cache) { if (cache.has(e)) return cache.get(e); cache.set(e, n); } for (c in e) "default" !== c && {}.hasOwnProperty.call(e, c) && ((r = a && Object.getOwnPropertyDescriptor(e, c)) && (r.get || r.set) ? a(n, c, r) : n[c] = e[c]); return n; }
@@ -196,6 +198,13 @@ opts = {}) {
   // same token, so treat it like 404: the caller drops the batch/job and
   // resubmits fresh, rather than retrying forever as a transient error.
   if (res.status === 401 || res.status === 403) return 'unauthorized';
+  if (res.status === 429) {
+    // Says nothing about the job: hold the device's calls and ask again later.
+    const retryAfterMs = (0, _cloudComplete.retryAfterMsFrom)(res.headers);
+    gatewayRateLimiter.pauseFor(retryAfterMs);
+    _logger.default.warn(`${TAG} throttled (429), pausing gateway calls for ${retryAfterMs}ms`);
+    return 'pending';
+  }
   if (!res.ok) {
     let bodyStr = '';
     try {

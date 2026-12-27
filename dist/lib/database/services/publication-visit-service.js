@@ -255,9 +255,6 @@ async function getVisitedArticleById(articleId) {
       tags: {
         service: 'publication-visit',
         method: 'getVisitedArticleById'
-      },
-      extra: {
-        articleId
       }
     });
     return null;

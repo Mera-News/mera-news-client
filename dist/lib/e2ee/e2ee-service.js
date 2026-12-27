@@ -226,7 +226,7 @@ ms = 30_000, outer) {
 // not one per batch.
 const reportedBadModelKeys = new Set();
 
-// In-flight attestation fetches, keyed by model.
+// In-flight attestation fetches, keyed by limiter lane and model.
 //
 // The 30-minute cache is only populated once a fetch RESOLVES, so on a cold
 // cache every concurrent caller missed and started its own request. That is a
@@ -250,10 +250,10 @@ const pendingAttestations = new Map();
  * passes 'interactive' because a person is waiting on the turn this attests
  * for.
  *
- * NOTE on the dedupe below: it collapses concurrent callers PER MODEL, so an
- * interactive caller that joins a background caller's in-flight fetch inherits
- * that request's timing. That is correct — the request is already scheduled —
- * but it means the lane is a property of the first caller, not of every joiner.
+ * The dedupe below joins a background caller to either lane's fetch, but an
+ * interactive one only to an interactive fetch: a background fetch may be
+ * waiting out a throttle pause of a minute, and a person must not wait with it.
+ * The price is at most one extra request per model.
  */
 async function fetchModelPublicKey(model, lane = 'background', opts = {}, provider = 'near') {
   const key = cacheKey(model, provider);
@@ -262,12 +262,12 @@ async function fetchModelPublicKey(model, lane = 'background', opts = {}, provid
 
   // A joiner with a deadline races the shared fetch; the fetch itself runs on
   // with the first caller's options.
-  const inFlight = pendingAttestations.get(key);
+  const inFlight = pendingAttestations.get(`interactive ${key}`) ?? (lane === 'background' ? pendingAttestations.get(`background ${key}`) : undefined);
   if (inFlight) return (0, _abortRace.raceSignal)(inFlight, opts.signal);
   const run = fetchModelPublicKeyUncached(model, lane, opts, provider).finally(() => {
-    pendingAttestations.delete(key);
+    pendingAttestations.delete(`${lane} ${key}`);
   });
-  pendingAttestations.set(key, run);
+  pendingAttestations.set(`${lane} ${key}`, run);
   return run;
 }
 async function fetchModelPublicKeyUncached(model, lane, opts = {}, provider = 'near') {
@@ -291,13 +291,9 @@ async function fetchModelPublicKeyUncached(model, lane, opts = {}, provider = 'n
   // RedPill's report route takes the model only; NEAR's request is unchanged byte for byte.
   if (provider === 'redpill') headers['X-Mera-Provider'] = 'redpill';
   const url = provider === 'redpill' ? `${ATTESTATION_API}?model=${encodeURIComponent(model)}` : `${ATTESTATION_API}?model=${encodeURIComponent(model)}&signing_algo=ed25519`;
-
-  // ONE grant for the whole fetch, taken OUTSIDE withRetry. Inside the closure
-  // it would charge the background lane's 3s spacing per attempt on a path that
-  // already fans out on cold start; the retries below stay unmetered, which is
-  // the deliberate (and bounded) exception.
-  await (0, _abortRace.raceSignal)(gatewayRateLimiter.acquire(lane), signal);
   const res = await (0, _retry.withRetry)(async () => {
+    // A grant per attempt: the gateway counts a retry like any other request.
+    await (0, _abortRace.raceSignal)(gatewayRateLimiter.acquire('attestation', lane, signal), signal);
     const r = await fetchWithTimeout(url, {
       headers
     }, undefined, signal);
@@ -308,9 +304,8 @@ async function fetchModelPublicKeyUncached(model, lane, opts = {}, provider = 'n
     return r;
   }, signal,
   // 2 retries, not 5. This endpoint is a NEAR pass-through with a 30s client
-  // timeout, so six attempts is three minutes of a cold start held open, and
-  // every attempt is unmetered budget. Past the third the gateway is down,
-  // not busy.
+  // timeout, so six attempts is three minutes of a cold start held open. Past
+  // the third the gateway is down, not busy.
   singleAttempt ? 0 : 2, TAG);
   if (!res.ok) {
     // A 429 here is the throttle MERA-APP-71 actually hit, and this path was
@@ -496,7 +491,7 @@ async function fetchAttestationForVerification(model, nonceHex, provider = 'near
   // INTERACTIVE, hardcoded: this function has exactly one caller, the user's
   // verify tap, and it bypasses every cache — so it is always a real request
   // with a person watching a spinner.
-  await gatewayRateLimiter.acquire('interactive');
+  await gatewayRateLimiter.acquire('attestation', 'interactive');
   const res = await fetchWithTimeout(url, {
     headers
   });
@@ -538,7 +533,7 @@ async function fetchAttestationForVerification(model, nonceHex, provider = 'near
 async function fetchComposeFile(commit, file) {
   const token = await (0, _auth.getJwtToken)();
   if (!token) return null;
-  await gatewayRateLimiter.acquire('interactive');
+  await gatewayRateLimiter.acquire('attestation', 'interactive');
   const res = await fetchWithTimeout(`${COMPOSE_FILE_API}?commit=${encodeURIComponent(commit)}&file=${encodeURIComponent(file)}`, {
     headers: {
       Authorization: `Bearer ${token}`

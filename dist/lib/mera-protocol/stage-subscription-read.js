@@ -128,7 +128,6 @@ async function runSubscriptionReadStage(maxReads = MAX_READS_PER_RUN) {
         // same way. Stop; the rest stay unread for the next sync.
         if (onDevice && (0, _jobDefer.isOnDeviceDeferrable)(error)) break;
         _logger.default.warn('[subscription-read] one row failed, continuing', {
-          suggestionId: anchor.id,
           error: String(error)
         });
       }

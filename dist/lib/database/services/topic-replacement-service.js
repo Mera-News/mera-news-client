@@ -159,7 +159,13 @@ async function regenerateTopicsForFact(factId) {
       const now = (await (0, _factService.getFacts)()).find(f => f.id === factId);
       return !!now && !(0, _factService.isNewsStopped)(now) && (0, _factService.isFactTopicsAuto)(now) && samePlaces((0, _factPlaces.factPlaces)(now), snapshot);
     });
-    if (outcome.ok) await (0, _factService.stampPlacesTopicsFor)(factId, snapshot);
+    if (outcome.ok) {
+      await (0, _factService.stampPlacesTopicsFor)(factId, snapshot);
+      // The new set may be short, so the fact may be asked for more topics again.
+      await (0, _factService.patchMetadata)(factId, {
+        topic_topup_version: null
+      });
+    }
     return outcome;
   } catch (error) {
     _logger.default.captureException(error, {

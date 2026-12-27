@@ -7,12 +7,17 @@ exports.handleTopicGenJob = handleTopicGenJob;
 var _factService = require("../../database/services/fact-service");
 var _inferenceJobService = require("../../database/services/inference-job-service");
 var _topicGenerationService = require("../../mera-protocol/topic-generation-service");
+var _firstRun = require("../../services/first-run");
 var _floatingChatStore = require("../../stores/floating-chat-store");
+var _forYouStore = require("../../stores/for-you-store");
 var _topicService = require("../../database/services/topic-service");
 var _topicRegenerationService = require("../../database/services/topic-regeneration-service");
 var _topicDeclineService = require("../../database/services/topic-decline-service");
 var _topicGenerationStatusService = require("../../database/services/topic-generation-status-service");
+var _locationService = require("../../database/services/location-service");
 var _factPlaces = require("../../news-harness/persona-management/fact-places");
+var _factRules = require("../../news-harness/persona-management/fact-rules");
+var _tripTopics = require("../../news-harness/persona-management/trip-topics");
 var _meraHarness = require("../../mera-harness");
 var _topicCall = require("../../mera-harness/core/topic-call");
 var _chatSession = require("../../chat-session/chat-session");
@@ -58,13 +63,19 @@ async function readExclusionsNow(factId) {
       factId,
       error: String(err)
     });
-    return new Set();
+    return null;
   });
+  const history = rows && declined ? {
+    live: rows.filter(r => r.status === 'active' && !r.pendingDeleteAt).length,
+    past: rows.filter(r => r.status !== 'active' && r.provenance !== 'combo').map(r => r.text).filter(Boolean),
+    all: rows.map(r => r.text)
+  } : null;
   return {
     ownTopics,
     keptTopics,
     hasAnyTopics: rows === null || rows.length > 0,
-    declined
+    declined: declined ?? new Set(),
+    history
   };
 }
 
@@ -211,7 +222,10 @@ async function currentStatement(factId) {
 }
 async function handleTopicGenJob(payload) {
   try {
-    return await runTopicGen(payload);
+    const result = await runTopicGen(payload);
+    // No topics, so no sync follows them: a first run that waited for this fact needs one to end.
+    if (result.outcome !== 'added' && _forYouStore.useForYouStore.getState().lastProcessingRunFinishedAt === null) followWithFeedSync();
+    return result;
   } finally {
     // The last job of a batch fires it, so several empty facts make one reply.
     await (0, _chatSession.flushRemovedFacts)(payload.factId).catch(err => {
@@ -227,11 +241,17 @@ async function handleTopicGenJob(payload) {
  * did not keep and stamp the fact, in one write. An answer with nothing usable changes nothing, so the
  * next launch retries this fact. Returning an old topic again keeps it.
  */
-async function finishRegenerate(factId, generated, ownTopics, declined, skillId, home) {
+async function finishRegenerate(factId, generated, ownTopics, declined, skillId, home, /** The fact was reworded, so its old topics are about other words: any new one replaces them. */
+reworded) {
   const wanted = freshTopics(generated, [], declined);
   // A thin answer must not thin the feed: below the kind's floor the old topics stay.
-  if (wanted.length < Math.ceil((0, _topicCall.topicCountRange)(skillId).min / 2)) {
+  if (wanted.length < (reworded ? 1 : Math.ceil((0, _topicCall.topicCountRange)(skillId).min / 2))) {
     await (0, _topicRegenerationService.noteRegenerateFailure)(factId);
+    if (reworded) {
+      await (0, _topicGenerationStatusService.markTopicGenerationSettled)([factId]);
+      // Settled anew: a host waiting for this fact's news needs a sync that starts after this.
+      followWithFeedSync();
+    }
     return {
       topics: [],
       outcome: 'nothing-new'
@@ -239,7 +259,7 @@ async function finishRegenerate(factId, generated, ownTopics, declined, skillId,
   }
   if (home !== undefined) await (0, _factService.stampTopicHome)(factId, home);
   const fresh = freshTopics(wanted, ownTopics, declined);
-  if (fresh.length > 0) await (0, _topicGenerationStatusService.completeTopicGeneration)(factId, fresh);
+  if (fresh.length > 0) await (0, _topicGenerationStatusService.completeTopicGeneration)(factId, fresh);else if (reworded) await (0, _topicGenerationStatusService.markTopicGenerationSettled)([factId]);
   const retired = await (0, _topicRegenerationService.retireReplacedFactTopics)(factId, new Set(wanted.map(_topicService.normalizeTopicText)));
   _logger.default.info('[topic-gen] regenerated', {
     factId,
@@ -247,7 +267,8 @@ async function finishRegenerate(factId, generated, ownTopics, declined, skillId,
     retired
   });
   _floatingChatStore.useFloatingChatStore.getState().notifyFactMutation();
-  if (fresh.length > 0) followWithFeedSync();
+  if (reworded && fresh.length > 0) (0, _firstRun.reopenFirstRun)();
+  if (fresh.length > 0 || reworded) followWithFeedSync();
   await (0, _topicRegenerationService.afterFactRegenerated)();
   return {
     topics: fresh,
@@ -274,13 +295,21 @@ async function runTopicGen(payload) {
     ownTopics,
     keptTopics,
     hasAnyTopics,
-    declined
+    declined,
+    history
   } = await readExclusionsNow(payload.factId);
   const append = payload.mode === 'append';
   const regenerate = payload.mode === 'regenerate';
-  // A regenerate run is not vetoed by its own old fact-made topics: it writes a fresh set.
-  const vetoTopics = regenerate ? keptTopics : ownTopics;
   const background = payload.background === true;
+  const topUp = append && background;
+  const lacking = topUp && history ? (0, _topicCall.topicTarget)((0, _factService.topicSkillFor)(fact, payload.skillId)) - history.live : 0;
+  // Things may have changed since a top-up was queued, and its prompt is for the cloud only.
+  if (topUp && (lacking <= 0 || (0, _factService.isNewsStopped)(fact) || (await (0, _onDeviceGate.isOnDeviceMode)()))) return {
+    topics: [],
+    outcome: 'nothing-new'
+  };
+  // A regenerate run is not vetoed by its own old fact-made topics: it writes a fresh set.
+  const vetoTopics = regenerate ? keptTopics : topUp ? [...ownTopics, ...history.past] : ownTopics;
   let generated;
   let dropped = {
     veto: 0,
@@ -292,7 +321,10 @@ async function runTopicGen(payload) {
     // A job queued in cloud mode runs the on-device branch if the mode has since changed.
     if (payload.useCloud && !(await (0, _onDeviceGate.isOnDeviceMode)())) {
       home = await (0, _factService.readHomeLine)(fact.id, allFacts);
-      const run = await runSkillGuided(payload, fact, vetoTopics, declined, home);
+      const run = await runSkillGuided(topUp ? {
+        ...payload,
+        totalCount: lacking
+      } : payload, fact, vetoTopics, declined, home);
       generated = run.topics;
       dropped = run.dropped;
     } else {
@@ -308,6 +340,11 @@ async function runTopicGen(payload) {
         totalCount: payload.totalCount,
         excludeTopics: [...vetoTopics, ...declined]
       });
+    }
+    // In code, because the model writes visa topics for a Dutch trip to Lisbon however the prompt puts it.
+    if ((0, _factRules.isTravelAttribute)(fact.questionnaireAttribute)) {
+      // A place with no country ("anywhere in the world") counts as one that may ask for a visa.
+      generated = (0, _tripTopics.tripTopicsFor)(generated, await (0, _locationService.readOwnCountry)(), (0, _factPlaces.factPlaces)(fact).map(p => (0, _factPlaces.parsePlace)(p)?.country ?? ''));
     }
   } catch (err) {
     // Offline, no credential yet, or the gateway said busy: the queue retries
@@ -336,7 +373,10 @@ async function runTopicGen(payload) {
       await (0, _topicGenerationStatusService.failTopicGeneration)(payload.factId, message);
     }
     if (regenerate) await (0, _topicRegenerationService.noteRegenerateFailure)(payload.factId);
-    if (background && !regenerate && isUnreadableAnswer(err)) await (0, _topicGenerationStatusService.noteUnreadableLadder)(payload.factId);
+    // A blank reply is the provider failing: a top-up stays unasked.
+    if (background && !regenerate && isUnreadableAnswer(err) && !(topUp && err instanceof _gatewayFetch.EmptyReplyError)) {
+      await (topUp ? _topicRegenerationService.markToppedUp : _topicGenerationStatusService.noteUnreadableLadder)(payload.factId);
+    }
     return {
       topics: [],
       outcome: 'error'
@@ -346,7 +386,7 @@ async function runTopicGen(payload) {
   if (statement !== fact.statement) {
     // The answer is about words the fact no longer says. A first run owes the
     // new wording its own run; the job that asked for it was deduped behind this one.
-    if (statement !== null && !append && !background) {
+    if (statement !== null && !append && !background && !(await (0, _topicRegenerationService.hasWaitingTopicRun)(payload.factId))) {
       await (0, _inferenceJobService.enqueueJob)('topic_gen', {
         ...payload,
         factStatement: statement
@@ -357,11 +397,11 @@ async function runTopicGen(payload) {
       outcome: 'nothing-new'
     };
   }
-  if (regenerate) return finishRegenerate(payload.factId, generated, ownTopics, declined, (0, _factService.topicSkillFor)(fact, payload.skillId), home);
+  if (regenerate) return finishRegenerate(payload.factId, generated, ownTopics, declined, (0, _factService.topicSkillFor)(fact, payload.skillId), home, !background);
   // The home this answer was made with, so a later home change knows to regenerate it. Never on
   // Suggest more: it adds to topics made with the old home, and a new stamp would hide that.
   if (home !== undefined && generated.length > 0 && !append) await (0, _factService.stampTopicHome)(payload.factId, home);
-  const topics = freshTopics(generated, ownTopics, declined);
+  const topics = freshTopics(generated, topUp ? history.all : ownTopics, declined);
   // Counts only: a debug line is a breadcrumb in development builds and on anyone's console.
   _logger.default.debug('[topic-gen] generated', {
     factId: payload.factId,
@@ -370,11 +410,21 @@ async function runTopicGen(payload) {
   });
   if (topics.length > 0) {
     await (0, _topicGenerationStatusService.completeTopicGeneration)(payload.factId, topics);
+    if (topUp) await (0, _topicRegenerationService.markToppedUp)(payload.factId);
     _floatingChatStore.useFloatingChatStore.getState().notifyFactMutation();
+    // The wait for a new fact's topics may have been given up; their articles are coming now.
+    if (!background) (0, _firstRun.reopenFirstRun)();
     followWithFeedSync();
     return {
       topics,
       outcome: 'added'
+    };
+  }
+  if (topUp) {
+    await (0, _topicRegenerationService.markToppedUp)(payload.factId);
+    return {
+      topics: [],
+      outcome: 'nothing-new'
     };
   }
   if (append) {

@@ -35,6 +35,7 @@ var _articleSuggestionScoringWrites = require("../database/services/article-sugg
 var _articleSuggestionMappers = require("../database/services/article-suggestion-mappers");
 var _articleSuggestionReads = require("../database/services/article-suggestion-reads");
 var _factService = require("../database/services/fact-service");
+var _factExpiry = require("../database/services/fact-expiry");
 var _topicService = require("../database/services/topic-service");
 var _locationService = require("../database/services/location-service");
 var _publicationPreferenceService = require("../database/services/publication-preference-service");
@@ -263,10 +264,11 @@ function buildStageCandidates(candidates, topicWeights) {
 }
 
 /** The fact bank: plain statements for Kev; for the cloud prompts, place-named lines that end with
- *  the day each fact was saved, so a trip can end. Every scoring path reads it from here. */
+ *  the day each fact was saved, so a trip can end. Every scoring path reads it from here. A fact
+ *  whose start day is still ahead is left out. */
 async function loadAllFactStatements(withPlaces = true) {
   const facts = await (0, _factService.getFacts)();
-  return facts.filter(f => typeof f.statement === 'string' && f.statement.trim().length > 0).map(f => withPlaces ? (0, _scoring.withAddedDate)((0, _factPlaces.factLineWithPlaces)(f), f.createdAt ? Date.parse(f.createdAt) : null) : f.statement);
+  return facts.filter(f => typeof f.statement === 'string' && f.statement.trim().length > 0 && !(0, _factExpiry.isFactWaiting)(f)).map(f => withPlaces ? (0, _scoring.withAddedDate)((0, _factPlaces.factLineWithPlaces)(f), f.createdAt ? Date.parse(f.createdAt) : null) : f.statement);
 }
 
 /**

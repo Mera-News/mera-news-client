@@ -98,6 +98,8 @@ const SUPPRESSION_KINDS = exports.SUPPRESSION_KINDS = ['keyword', 'category', 'e
 
 /** A proposal staged by the LLM and awaiting user confirmation. */
 
+/** How a card ended. `unchanged`: nothing needed writing; `partial`: some of its changes failed. */
+
 /** Result of an agent tool execution — a plain result map plus optional
  *  side effects the chat hook interprets (block, stage a proposal, resolve one). */
 

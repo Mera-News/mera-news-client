@@ -4,14 +4,18 @@ Object.defineProperty(exports, "__esModule", {
   value: true
 });
 exports.commitFactChoices = void 0;
+exports.factDays = factDays;
 var _factService = require("../database/services/fact-service");
 var _factExpiry = require("../database/services/fact-expiry");
+var _factSubject = require("../mera-harness/core/fact-subject");
 var _topicGenerationStatusService = require("../database/services/topic-generation-status-service");
 var _factConflict = require("../news-harness/persona-management/fact-conflict");
 var _factRules = require("../news-harness/persona-management/fact-rules");
 var _geoDerivationService = require("../database/services/geo-derivation-service");
 var _floatingChatStore = require("../stores/floating-chat-store");
 var _logger = _interopRequireDefault(require("../logger"));
+var _scoring = require("../news-harness/article-pipeline/scoring");
+var _topicRegenerationService = require("../database/services/topic-regeneration-service");
 var _toolHandlers = require("./tool-handlers");
 var _command = require("../sync/command");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
@@ -31,6 +35,26 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 // one batch per card.
 
 /**
+ * The days a save stores, which are also the days its card shows. A replace with no dates of its own is a
+ * rewording, so it keeps the old fact's. Not for a home: the new one is another place. The start is never after
+ * the end, and a day already here is no start.
+ */
+function factDays(choice, old) {
+  const from = old && !(0, _factSubject.isLocationKey)(old.questionnaireAttribute) && !(0, _factSubject.isLocationKey)(choice.questionnaire?.attribute) ? old : null;
+  const now = Date.now();
+  const today = (0, _scoring.localDay)(now);
+  const own = (0, _factRules.upcomingEndDate)(choice.endsAt, now);
+  const oldEnd = from ? (0, _factExpiry.factEndsAt)(from) : null;
+  const endsAt = own ?? (oldEnd && oldEnd >= today ? oldEnd : null);
+  const wanted = choice.startsAt !== undefined ? choice.startsAt : from && (!own || own === oldEnd) ? (0, _factExpiry.factStartsAt)(from) : null;
+  const start = (0, _factRules.isEndDate)(wanted) && endsAt && wanted > endsAt ? endsAt : wanted;
+  return {
+    startsAt: (0, _factRules.isEndDate)(start) && start > today ? start : null,
+    endsAt
+  };
+}
+
+/**
  * Writes the chosen readings and starts everything that used to follow a save.
  *
  * Idempotent by statement: a double tap, or a card resurrected after a failed
@@ -43,7 +67,7 @@ async function commitFactChoicesLocal(choices, options = {}) {
     conflicts: []
   };
   const existingFacts = await (0, _factService.getFacts)();
-  const existingByStatement = new Map(existingFacts.map(f => [(0, _factRules.normalizeStatement)(f.statement), f]));
+  const existingByStatement = new Map(existingFacts.map(f => [(0, _factRules.normalizeStatement)((0, _factRules.withoutFullStop)(f.statement)), f]));
   const excluded = new Set(options.excludeFactIds ?? []);
   const savedFacts = [];
   /** Facts a replacement consumed. They join `excludeFactIds` so a replacement
@@ -53,11 +77,13 @@ async function commitFactChoicesLocal(choices, options = {}) {
   // the attribute key (see detectFactConflicts).
   const savedForConflict = [];
   const freshEntries = [];
+  let reworded = false;
   for (const choice of wanted) {
-    const endsAt = (0, _factRules.upcomingEndDate)(choice.endsAt, Date.now());
-    const statement = (0, _factRules.withKeptEndDate)(choice.statement.trim(), choice.endsAt, endsAt);
+    const statement = (0, _factRules.withKeptEndDate)((0, _factRules.withoutFullStop)(choice.statement), choice.endsAt, (0, _factRules.upcomingEndDate)(choice.endsAt, Date.now()));
     const already = existingByStatement.get((0, _factRules.normalizeStatement)(statement));
-    if (already) {
+    const old = existingFacts.find(f => f.id === choice.replaces);
+    const kept = choice.inPlace ? old : undefined;
+    if (already && already.id !== kept?.id) {
       // Already saved — a double tap, or the same reading arrived twice. Report
       // it so the card can settle, but do not mint a duplicate or re-generate
       // topics for a fact that already has them.
@@ -76,14 +102,34 @@ async function commitFactChoicesLocal(choices, options = {}) {
     // saved fact would flash done while its generation run is still ahead of
     // it. This path always enqueues, so it always owns that status.
     // The skill is stored on the fact so a later regenerate run uses it, not the attribute's guess.
+    const {
+      startsAt,
+      endsAt
+    } = factDays(choice, old);
     const skill = {
       ...(choice.skillId ? {
         [_factService.FACT_TOPIC_SKILL]: [choice.skillId]
       } : {}),
       ...(endsAt ? {
         [_factExpiry.FACT_ENDS_AT]: [endsAt]
+      } : {}),
+      ...(startsAt ? {
+        [_factExpiry.FACT_STARTS_AT]: [startsAt]
       } : {})
     };
+    if (kept) {
+      await (0, _topicRegenerationService.rewordFactWithTopics)(kept, statement, {
+        ...skill,
+        [_factExpiry.FACT_ENDS_AT]: endsAt ? [endsAt] : null,
+        [_factExpiry.FACT_STARTS_AT]: startsAt ? [startsAt] : null
+      });
+      savedFacts.push({
+        id: kept.id,
+        statement
+      });
+      reworded = true;
+      continue;
+    }
     const saved = choice.replaces ? await (0, _factService.replaceFact)(choice.replaces, {
       statement,
       ...(Object.keys(skill).length > 0 ? {
@@ -124,8 +170,8 @@ async function commitFactChoicesLocal(choices, options = {}) {
   // Once, after every write — avoids the WatermelonDB cache race that per-fact
   // notifications used to cause.
   _floatingChatStore.useFloatingChatStore.getState().notifyFactMutation();
-  if (freshEntries.length > 0) {
-    (0, _toolHandlers.triggerTopicGeneration)(freshEntries);
+  if (freshEntries.length > 0) (0, _toolHandlers.triggerTopicGeneration)(freshEntries);
+  if (freshEntries.length > 0 || reworded) {
     // Derive countries now instead of waiting up to 24h for the `persona-geo`
     // task. `force` bypasses ONLY the cooldown, never the fact-fingerprint, so
     // repeated commits in one session don't each fire a fresh LLM call.

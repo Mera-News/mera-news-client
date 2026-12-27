@@ -13,6 +13,7 @@ var _normalizeKey = require("../../algorithms/normalize-key");
 var _logger = _interopRequireDefault(require("../../logger"));
 var _articleSuggestionMappers = require("./article-suggestion-mappers");
 var _articleSuggestionReads = require("./article-suggestion-reads");
+var _factExpiry = require("./fact-expiry");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Article Suggestion Service: persisting server suggestions.
 
@@ -196,7 +197,6 @@ async function persistAndLinkV2Suggestions(fetched, articleToTopicTexts, persona
         r.publicationName = a.publication_name ?? null;
         if (a.title_en && a.title_en === a.title && a.language_code && a.language_code !== 'en') {
           _logger.default.warn('[ArticleSuggestionService] title_en matches original-language title', {
-            articleId: a._id,
             languageCode: a.language_code
           });
         }
@@ -309,6 +309,7 @@ async function resolveFactsByTopicTexts(topicTexts) {
   const topicSet = new Set(topicTexts);
   const facts = await (0, _factService.getFacts)();
   for (const fact of facts) {
+    if ((0, _factExpiry.isFactWaiting)(fact)) continue;
     for (const topic of fact.metadata?.topics ?? []) {
       if (topicSet.has(topic)) {
         const bucket = result.get(topic) ?? [];

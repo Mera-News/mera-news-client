@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.MIN_INTERACTIVE_INTERVAL_MS = exports.MIN_GATEWAY_INTERVAL_MS = exports.INTERACTIVE_MAX_PAUSE_MS = void 0;
+exports.RESULTS_REFILL_MS = exports.INTERACTIVE_RESERVE = exports.INTERACTIVE_MAX_PAUSE_MS = exports.GATEWAY_REFILL_MS = exports.GATEWAY_BURST = void 0;
 exports._resetForTests = _resetForTests;
 exports.acquire = acquire;
 exports.interactiveWaitMs = interactiveWaitMs;
@@ -13,43 +13,56 @@ exports.tryTakeImmediate = tryTakeImmediate;
 // gateway-rate-limiter — module-level gate in front of EVERY inference-gateway
 // HTTP call: chat, single + batch completions, async job submits, /results
 // polls, web search and attestation fetches. The gateway throttles per USER
-// (JWT sub), so the device is the unit of enforcement and anything that skips
-// this gate is spending that user's budget unmetered.
+// (JWT sub) and per route handler, so the device is the unit of enforcement and
+// anything that skips this gate, a retry included, spends that user's budget
+// unmetered.
 //
-// TWO LANES, ONE CEILING.
+// ONE ALLOWANCE PER ROUTE. Each is a token bucket: GATEWAY_BURST requests may
+// leave at once, then one more every GATEWAY_REFILL_MS. Over any 60 seconds that
+// is at most 10 + 50 = 60 requests, whatever the mix; the gateway allows 90.
+// Polls refill slower (RESULTS_REFILL_MS). A bucket rather than a "60 in the
+// last minute" count because a count that runs out stops the route for the rest
+// of the minute, while an empty bucket never makes its next caller wait longer
+// than one refill.
+//
+// TWO LANES per route.
 //   interactive — a person is waiting (chat turns, the prewarm, web search
 //                 inside a chat tool, the user-initiated attestation verify tap)
 //   background  — everything else (scoring submits, /results polls, batch topic
 //                 generation)
-// Interactive callers are granted ahead of every queued background caller and
-// are spaced MIN_INTERACTIVE_INTERVAL_MS apart; background keeps
-// MIN_GATEWAY_INTERVAL_MS. Both lanes share ONE anchor (`lastGrantAt`), which is
-// what keeps the device-wide ceiling provable: no lane is eligible sooner than
-// lastGrantAt + MIN_INTERACTIVE_INTERVAL_MS, so two consecutive grants are never
-// closer than 1s — at most 60 requests/minute, whatever the mix.
-//
-// Interactive deliberately anchors on `lastGrantAt`, NOT on the
-// background-advanced `nextGrantAt`, so the lanes stay independent if the
-// background cadence is ever set apart from the interactive one again.
+// Interactive callers are granted ahead of every queued background caller, and
+// background leaves INTERACTIVE_RESERVE of the bucket for them, so a turn that
+// arrives right after a background burst still goes at once.
 //
 // `acquire()` queues (FIFO within a lane, interactive lane first) and takes an
 // optional AbortSignal so an abandoned caller is spliced out instead of holding
 // its position and burning a grant nobody uses. `tryTakeImmediate()` is the
 // non-blocking sibling the scoring pipeline uses to decide whether it can admit
-// another batch right now. `pauseFor()` lets a 429 push the next grant further
-// out.
+// another batch right now. `pauseFor()` lets a 429 hold every route: the edge in
+// front of the gateway also counts all of them together.
 
-/** Background spacing. It was 3s, which the scoring pipeline shares across
- *  every submit and /results poll, so it was the floor under the feed's first
- *  card and first note (owner, 2026-10-02: "unnecessary"). Lowered to the
- *  interactive spacing, which keeps the proven 60/min device ceiling; it cannot
- *  go below that without raising the gateway's THROTTLE_LIMIT (90/min per user
- *  per route) first, or a run polling six jobs earns 429s. */
-const MIN_GATEWAY_INTERVAL_MS = exports.MIN_GATEWAY_INTERVAL_MS = 1000;
+/** One name per gateway throttle counter. The two exceptions share a name, which
+ *  only makes them stricter: 'turns' is the GET and the DELETE of a chat turn,
+ *  'attestation' the key report and the compose file. */
 
-/** Interactive spacing. 60 req/min is the device ceiling this implies, which is
- *  the number that has to stay under the gateway's per-user limit. */
-const MIN_INTERACTIVE_INTERVAL_MS = exports.MIN_INTERACTIVE_INTERVAL_MS = 1000;
+/** Requests one route may send at once. */
+const GATEWAY_BURST = exports.GATEWAY_BURST = 10;
+
+/** One request comes back to a route's allowance this often. GATEWAY_BURST plus a
+ *  minute of these is 60, which has to stay under the gateway's THROTTLE_LIMIT. */
+const GATEWAY_REFILL_MS = exports.GATEWAY_REFILL_MS = 1200;
+
+/** The same for 'results', the one route a device can keep full for minutes: 10 + 33
+ *  a minute, so two devices scoring on one account stay under the limit together. */
+const RESULTS_REFILL_MS = exports.RESULTS_REFILL_MS = 1800;
+const refillMs = route => route === 'results' ? RESULTS_REFILL_MS : GATEWAY_REFILL_MS;
+
+/** What background work leaves of a burst for a person's requests: more than a
+ *  usual chat turn sends. */
+const INTERACTIVE_RESERVE = exports.INTERACTIVE_RESERVE = 4;
+
+/** Routes no person waits on, where background may use the whole burst. */
+const BACKGROUND_ONLY = new Set(['submit', 'results', 'batch', 'routing']);
 
 /** The longest a `pauseFor()` may hold the INTERACTIVE lane.
  *
@@ -60,100 +73,97 @@ const MIN_INTERACTIVE_INTERVAL_MS = exports.MIN_INTERACTIVE_INTERVAL_MS = 1000;
  *  full. */
 const INTERACTIVE_MAX_PAUSE_MS = exports.INTERACTIVE_MAX_PAUSE_MS = 2000;
 
-// Epoch ms of the most recent grant on EITHER lane — the shared anchor.
-let lastGrantAt = 0;
-
-// Epoch ms the BACKGROUND lane may next be granted. Advanced on every grant
-// (either lane) and by tryTakeImmediate().
-let nextGrantAt = 0;
-
-// Active pause (from pauseFor): `pausedUntil` is when it lifts for background,
-// `pauseSetAt` when it was armed, so the interactive lane can cap its share.
-let pausedUntil = 0;
+// Active pause (from pauseFor), in full for background; the interactive lane caps
+// its share, counted from `pauseSetAt`.
 let pauseSetAt = 0;
-// Waiters in arrival order. The dispatcher picks the first interactive one, or
-// the first background one when no interactive caller is waiting.
-let waiters = [];
-let dispatchTimer = null;
-
-/** When the interactive lane may next be granted. */
-function interactiveEligibleAt() {
-  const pauseFloor = pausedUntil === 0 ? 0 : Math.min(pausedUntil, pauseSetAt + INTERACTIVE_MAX_PAUSE_MS);
-  return Math.max(lastGrantAt + MIN_INTERACTIVE_INTERVAL_MS, pauseFloor);
+let pauseMs = 0;
+const routes = new Map();
+function stateOf(route) {
+  let state = routes.get(route);
+  if (!state) routes.set(route, state = {
+    fullAt: 0,
+    waiters: [],
+    timer: null
+  });
+  return state;
 }
 
-/** When the background lane may next be granted. */
-function backgroundEligibleAt() {
-  return Math.max(nextGrantAt, pausedUntil);
-}
-function eligibleAt(lane) {
-  return lane === 'interactive' ? interactiveEligibleAt() : backgroundEligibleAt();
+/** Epoch ms from which `lane` may take one more request on `route`, once `ahead`
+ *  others have gone first.
+ *
+ *  A wall clock set back leaves `fullAt` and the pause in the future, for as long
+ *  as the clock moved. Neither can be further out than an empty bucket or the
+ *  pause's own length, so both are pulled back to that.
+ *  shortcut: a clock set FORWARD mid-run refills early, and a second burst can earn
+ *  a 429, which pauses; switch when there is a monotonic clock that counts sleep. */
+function eligibleAt(route, lane, now, ahead = 0) {
+  const state = stateOf(route);
+  state.fullAt = Math.min(Math.max(state.fullAt, now), now + GATEWAY_BURST * refillMs(route));
+  pauseSetAt = Math.min(pauseSetAt, now);
+  const interactive = lane === 'interactive';
+  const usable = GATEWAY_BURST - (interactive || BACKGROUND_ONLY.has(route) ? 0 : INTERACTIVE_RESERVE);
+  return Math.max(state.fullAt + (ahead + 1 - usable) * refillMs(route), pauseSetAt + (interactive ? Math.min(pauseMs, INTERACTIVE_MAX_PAUSE_MS) : pauseMs));
 }
 
-/** Record a grant against the shared anchor. Both lanes advance the background
- *  clock, so background cadence stays 3s no matter which lane spent the slot. */
-function markGranted(now) {
-  lastGrantAt = now;
-  nextGrantAt = now + MIN_GATEWAY_INTERVAL_MS;
+/** Spend one request. Only after `eligibleAt` said yes at the same `now`. */
+function markGranted(route) {
+  stateOf(route).fullAt += refillMs(route);
 }
 
 /** Head of the queue under the priority rule: interactive first, FIFO within
  *  a lane. */
-function nextWaiter() {
-  return waiters.find(w => w.lane === 'interactive') ?? waiters[0];
+function nextWaiter(state) {
+  return state.waiters.find(w => w.lane === 'interactive') ?? state.waiters[0];
 }
 
 /**
- * Grant whatever is due now, then arm a timer for whatever is due next.
+ * Arm the route's timer for its next waiter; the timer grants whatever is due.
  *
  * Re-entrant by design: every enqueue, abort and pause calls it, so a newly
  * arrived interactive waiter can pre-empt a timer that was armed for a
  * background one.
  */
-function schedule() {
-  if (dispatchTimer !== null) {
-    clearTimeout(dispatchTimer);
-    dispatchTimer = null;
+function schedule(route) {
+  const state = stateOf(route);
+  if (state.timer !== null) {
+    clearTimeout(state.timer);
+    state.timer = null;
   }
-  const waiter = nextWaiter();
+  const waiter = nextWaiter(state);
   if (!waiter) return;
-  const now = Date.now();
-  const dueAt = eligibleAt(waiter.lane);
-  const waitMs = Math.max(0, dueAt - now);
 
   // ALWAYS through a timer, even at 0ms. Callers (and the existing specs) rely
   // on a grant never resolving synchronously inside acquire().
-  dispatchTimer = setTimeout(() => {
-    dispatchTimer = null;
-    const due = nextWaiter();
-    if (!due) return;
-    // The head may have changed while the timer ran (an interactive waiter
-    // arrived, the pause moved). Re-check rather than granting blind.
-    if (Date.now() < eligibleAt(due.lane)) {
-      schedule();
-      return;
+  const now = Date.now();
+  state.timer = setTimeout(() => {
+    state.timer = null;
+    // Re-read the head and the clock for every grant: an interactive waiter may
+    // have arrived, the pause may have moved, the app may have been suspended.
+    for (let due = nextWaiter(state); due; due = nextWaiter(state)) {
+      const at = Date.now();
+      if (at < eligibleAt(route, due.lane, at)) break;
+      state.waiters = state.waiters.filter(w => w !== due);
+      markGranted(route);
+      due.cleanup();
+      due.resolve();
     }
-    waiters = waiters.filter(w => w !== due);
-    markGranted(Date.now());
-    due.cleanup();
-    due.resolve();
-    schedule();
-  }, waitMs);
+    schedule(route);
+  }, Math.max(0, eligibleAt(route, waiter.lane, now) - now));
 }
 
 /**
- * Resolves once it is this caller's turn and its lane's spacing has elapsed.
+ * Resolves once it is this caller's turn and `route` has a request free.
  *
- * `lane` defaults to 'background', which is what keeps every pre-existing
- * caller on exactly the behaviour it had. Pass an AbortSignal for any caller
+ * `lane` defaults to 'background'. Pass an AbortSignal for any caller
  * that can give up waiting (a deadline, a cancelled chat turn, a losing hedge
  * leg): an abandoned waiter is spliced out of the queue instead of holding its
  * position ahead of background callers and consuming a grant nobody uses.
  */
-function acquire(lane = 'background', signal) {
+function acquire(route, lane = 'background', signal) {
   if (signal?.aborted) {
     return Promise.reject(abortError());
   }
+  const state = stateOf(route);
   return new Promise((resolve, reject) => {
     const waiter = {
       lane,
@@ -164,15 +174,15 @@ function acquire(lane = 'background', signal) {
       }
     };
     const onAbort = signal ? () => {
-      waiters = waiters.filter(w => w !== waiter);
+      state.waiters = state.waiters.filter(w => w !== waiter);
       waiter.cleanup();
       reject(abortError());
       // The head may have been this waiter; re-arm for whoever is next.
-      schedule();
+      schedule(route);
     } : undefined;
     if (onAbort) signal?.addEventListener('abort', onAbort);
-    waiters.push(waiter);
-    schedule();
+    state.waiters.push(waiter);
+    schedule(route);
   });
 }
 
@@ -186,32 +196,26 @@ function abortError() {
 }
 
 /**
- * Non-blocking check: if a grant is available right now for `lane`, take it and
+ * Non-blocking check: if a request is free right now for `lane`, take it and
  * return true; otherwise return false without affecting the queue or state used
  * by `acquire()`'s waiters. Used by the scoring orchestrator to decide whether
  * to admit another batch without blocking.
  */
-function tryTakeImmediate(lane = 'background') {
+function tryTakeImmediate(route, lane = 'background') {
   const now = Date.now();
-  if (now < eligibleAt(lane)) return false;
-  markGranted(now);
+  if (now < eligibleAt(route, lane, now)) return false;
+  markGranted(route);
   return true;
 }
 
 /**
- * Milliseconds until the BACKGROUND lane's next grant (0 when one is available
+ * Milliseconds until `route`'s next BACKGROUND grant (0 when one is available
  * right now). READ-ONLY — does not take the grant and does not touch the queue.
- *
- * Exists so a caller that SCHEDULES future work can align to the limiter
- * instead of guessing a fixed interval. The scoring pipeline's results poller is
- * the one such caller: its first tick used to land a hair BEFORE `nextGrantAt`
- * whenever the submit round trip was quicker than the poller's lead, so
- * `tryTakeImmediate()` refused and the first GET /results slipped a whole extra
- * interval. Measured on prod: 5533ms from POST to the first poll, with the
- * server's results already waiting (the decode landed 118ms later).
+ * For a caller that picks or schedules work by what the gate will let through.
  */
-function msUntilNextGrant() {
-  return Math.max(0, backgroundEligibleAt() - Date.now());
+function msUntilNextGrant(route) {
+  const now = Date.now();
+  return Math.max(0, eligibleAt(route, 'background', now) - now);
 }
 
 /**
@@ -221,46 +225,39 @@ function msUntilNextGrant() {
  * exists so the chat wait line can say "lining up your request" only when the
  * lane genuinely has to queue, instead of showing a queue phase on every send.
  *
- * Counts the interactive waiters already queued, because the common case this
- * is for is a send landing behind prewarm's own interactive calls, which is
- * 1-3s of spacing that no eligibility read alone would see. It is still a
- * LOWER BOUND: a background grant taken between this call and the real
- * `acquire` pushes the anchor out again. Erring short is the right direction,
- * since the phase's duration comes from when the next phase arrives, never
- * from this number.
+ * Counts the interactive waiters already queued, which no eligibility read alone
+ * would see. It is still a LOWER BOUND: a grant taken between this call and the
+ * real `acquire` pushes it out again. Erring short is the right direction, since
+ * the phase's duration comes from when the next phase arrives, never from this
+ * number.
  */
-function interactiveWaitMs() {
-  const ahead = waiters.reduce((n, w) => w.lane === 'interactive' ? n + 1 : n, 0);
-  const eligible = interactiveEligibleAt() + ahead * MIN_INTERACTIVE_INTERVAL_MS;
-  return Math.max(0, eligible - Date.now());
+function interactiveWaitMs(route) {
+  const now = Date.now();
+  const ahead = stateOf(route).waiters.filter(w => w.lane === 'interactive').length;
+  return Math.max(0, eligibleAt(route, 'interactive', now, ahead) - now);
 }
 
 /**
- * Pushes the next available grant at least `ms` into the future — used on HTTP
- * 429 to back off. Repeated calls don't stack: the pause is the max of the
- * current value and `now + ms`. Background honours it in full; the interactive
- * lane honours at most INTERACTIVE_MAX_PAUSE_MS of it.
+ * Holds every route for `ms` — used on HTTP 429 to back off. Repeated calls
+ * don't stack: the pause is the max of the current value and `now + ms`.
+ * Background honours it in full; the interactive lane honours at most
+ * INTERACTIVE_MAX_PAUSE_MS of it.
  */
 function pauseFor(ms) {
-  const candidate = Date.now() + ms;
-  if (candidate > pausedUntil) {
-    pausedUntil = candidate;
-    pauseSetAt = Date.now();
+  const now = Date.now();
+  if (now + ms > pauseSetAt + pauseMs) {
+    pauseSetAt = now;
+    pauseMs = ms;
   }
-  // A pause can only push grants later, but the dispatcher may hold a timer
+  // A pause can only push grants later, but a dispatcher may hold a timer
   // armed for the old, earlier time.
-  schedule();
+  for (const route of routes.keys()) schedule(route);
 }
 
 /** Test-only: reset all module state between tests. */
 function _resetForTests() {
-  lastGrantAt = 0;
-  nextGrantAt = 0;
-  pausedUntil = 0;
   pauseSetAt = 0;
-  waiters = [];
-  if (dispatchTimer !== null) {
-    clearTimeout(dispatchTimer);
-    dispatchTimer = null;
-  }
+  pauseMs = 0;
+  for (const state of routes.values()) if (state.timer !== null) clearTimeout(state.timer);
+  routes.clear();
 }

@@ -19,6 +19,7 @@ var _chatPhase = require("../services/chat-phase");
 var _chatPhaseStore = require("../llm/chat-phase-store");
 var _floatingChatStore = require("../stores/floating-chat-store");
 var _cloudEngineHelpers = require("./cloud-engine-helpers");
+var _factChoiceActions = require("./cards/fact-choice-actions");
 var _trackOptions = require("./cards/track-options");
 var _engine = require("./engine");
 var _chatModeStore = require("../stores/chat-mode-store");
@@ -136,7 +137,11 @@ function createCloudEngine(initialAgent) {
       alive,
       cloud: cloud()
     }),
-    pending: _cloudEngineHelpers.pendingProposalView
+    pending: _cloudEngineHelpers.pendingProposalView,
+    saveTrip: ({
+      entry,
+      tripId
+    }) => (0, _factChoiceActions.saveTrip)(entry, tripId, cloud().messages)
   });
   /** Where the chat was opened, for the loop's `<surface>` block. */
   const surfaceFor = () => agentRef.current.id.startsWith('follow-story-') ? {
@@ -274,8 +279,8 @@ function createCloudEngine(initialAgent) {
         forcedSkill,
         thinking: _chatModeStore.useChatModeStore.getState().thinking,
         deps: (0, _cloudEngineHelpers.withCombinedFactMemory)((0, _agentDevicePort.makeAgentDeps)(userMessage,
-        // The route leg's text is not shown while the turn runs.
-        () => {}, signal => phaseSinkRef.current?.(signal), stopRef.current.signal, cardTools(), onTool)),
+        // The route leg's text is not shown while the turn runs, so it is not streamed.
+        undefined, signal => phaseSinkRef.current?.(signal), stopRef.current.signal, cardTools(), onTool)),
         onLeg,
         // Mera's two replacement lines, in the reader's language.
         fallbacks: {
@@ -289,7 +294,8 @@ function createCloudEngine(initialAgent) {
           how: (0, _cloudEngineHelpers.i18nInstance)().t('chat.tripHow'),
           flight: (0, _cloudEngineHelpers.i18nInstance)().t('chat.tripFlight'),
           train: (0, _cloudEngineHelpers.i18nInstance)().t('chat.tripTrain'),
-          car: (0, _cloudEngineHelpers.i18nInstance)().t('chat.tripCar')
+          car: (0, _cloudEngineHelpers.i18nInstance)().t('chat.tripCar'),
+          done: (0, _cloudEngineHelpers.i18nInstance)().t('kevChat.reply.applied')
         }
       });
       if (stopRef.current.signal.aborted) {
@@ -456,7 +462,7 @@ function createCloudEngine(initialAgent) {
         }, ...windowed],
         tools,
         toolChoice: 'auto',
-        stream: true,
+        stream: 'when-cheap',
         route: 'chat-single',
         maxTokens: _constants.CHAT_MAX_OUTPUT_TOKENS,
         enableThinking: agentRef.current.chatThinking === true || _chatModeStore.useChatModeStore.getState().thinking,
@@ -875,7 +881,7 @@ function createCloudEngine(initialAgent) {
       content: ''
     }]);
     cloud().setAgentTerminal(null);
-    const deps = (0, _agentDevicePort.makeAgentDeps)('', () => {}, signal => phaseSinkRef.current?.(signal), stopRef.current.signal);
+    const deps = (0, _agentDevicePort.makeAgentDeps)('', undefined, signal => phaseSinkRef.current?.(signal), stopRef.current.signal);
     const out = await (0, _meraHarness.runFactRemovedTurn)({
       statements,
       languageName: persona.languageName,
@@ -1177,7 +1183,7 @@ function createCloudEngine(initialAgent) {
       state.followedInChat = (0, _cloudEngineHelpers.followedInChatLabels)(cloud().messages);
       // CAPTURE the staged card; this is not a turn, so nothing reaches the store.
       let staged = [];
-      const deps = (0, _agentDevicePort.makeAgentDeps)('', () => {}, undefined, ctl.signal, {
+      const deps = (0, _agentDevicePort.makeAgentDeps)('', undefined, undefined, ctl.signal, {
         ...cardTools(),
         onSideEffects: se => {
           staged = se?.proposal?.actions ?? staged;

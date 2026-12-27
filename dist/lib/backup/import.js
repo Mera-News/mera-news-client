@@ -199,6 +199,8 @@ async function restore(options) {
   const droppedColumns = {};
   const refusedSettingKeys = [];
   let sawTopicVersion = false;
+  let sawPublicationTabs = false;
+  let sawRegionsAdded = false;
   let rowsRestored = 0;
 
   // AUTHENTICATE BEFORE CLEARING ANYTHING. `openBlob` parses the header, which
@@ -277,6 +279,8 @@ async function restore(options) {
         // `id` is deliberately not carried: the upsert matches on `key` and an
         // existing row keeps its own id.
         if (settingKey === 'topic_generation_version' && parsed.value != null) sawTopicVersion = true;
+        if (settingKey === 'explore_publications' && parsed.value != null) sawPublicationTabs = true;
+        if (settingKey === 'explore_regions_added' && parsed.value != null) sawRegionsAdded = true;
         pending.push({
           key: settingKey,
           value: parsed.value
@@ -350,6 +354,20 @@ async function restore(options) {
       await sink.upsertSettings([{
         key: 'topic_generation_version',
         value: '1'
+      }]);
+    }
+    // Same reason: this device's tabs row would stand over the stars the restore just brought back.
+    if (!sawPublicationTabs) {
+      await sink.upsertSettings([{
+        key: 'explore_publications',
+        value: null
+      }]);
+    }
+    // And this device's mark would stand over towns from before regions had tabs of their own.
+    if (!sawRegionsAdded) {
+      await sink.upsertSettings([{
+        key: 'explore_regions_added',
+        value: null
       }]);
     }
     await sink.finishRestore();

@@ -69,7 +69,7 @@ function storePoller(resume, signal) {
       let response;
       try {
         // authFetch brings the 401 re-mint, the 503 retry, the hold while away
-        // and the interactive lane's 1s spacing.
+        // and the limiter's allowance for the turn routes.
         response = await (0, _gatewayFetch.authFetch)(`${(0, _gatewayFetch.turnUrl)(turn.id)}?after=${turn.bytes}`, {
           method: 'GET',
           headers: await (0, _gatewayFetch.getAuthHeaders)(),

@@ -15,7 +15,7 @@ var _combinedFact = require("../mera-harness/core/combined-fact");
 var _AppScheduler = require("../scheduler/AppScheduler");
 var _networkStore = require("../stores/network-store");
 var _userStore = require("../stores/user-store");
-var _progress = require("./progress");
+var _placeOrder = require("../algorithms/place-order");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Work onboarding starts behind the screens so the Feed is ready on landing.
 //
@@ -94,7 +94,7 @@ async function releaseCountryRow() {
   if (placeFactIds.size === 0) return 0;
   const locations = await (0, _locationService.getAll)();
   const placed = new Set(locations.filter(l => !!l.city && l.sourceFactId != null && placeFactIds.has(l.sourceFactId)).map(l => l.countryCode.toUpperCase()));
-  const stale = locations.filter(l => (0, _progress.isCountryRow)(l) && placed.has(l.countryCode.toUpperCase()));
+  const stale = locations.filter(l => (0, _placeOrder.isOwnCountryRow)(l) && placed.has(l.countryCode.toUpperCase()));
   for (const row of stale) await (0, _locationPersonaActions.deleteUserLocation)(row);
   return stale.length;
 }

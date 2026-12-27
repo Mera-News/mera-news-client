@@ -158,6 +158,9 @@ function parseSpine(value) {
       } : {}),
       ...(typeof rec.endsAt === 'string' ? {
         endsAt: rec.endsAt
+      } : {}),
+      ...(typeof rec.firstDay === 'string' ? {
+        firstDay: rec.firstDay
       } : {})
     });
   });

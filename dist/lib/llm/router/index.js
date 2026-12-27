@@ -223,9 +223,10 @@ function failureClassOf(err) {
   if (name === 'AttestationVerifyError' || name === 'ModelKeyValidationError') return 'attestation';
   const status = err?.statusCode;
   if (name === 'NearAttestationError') {
-    // 4xx is the session or the request, never the model; an empty 2xx is the provider's.
+    // 404 is a model the provider no longer serves; any other 4xx is the session or the request,
+    // never the model; an empty 2xx is the provider's.
     const s = typeof status === 'number' ? status : 0;
-    return s >= 500 || s >= 200 && s < 300 ? 'attestation' : null;
+    return s === 404 || s >= 500 || s >= 200 && s < 300 ? 'attestation' : null;
   }
   // An HTTP answer was classified by its status before it became an error; its body may say "abort".
   if (typeof status === 'number') return null;
@@ -237,6 +238,7 @@ function failureClassOf(err) {
 
 /** The class of a gateway HTTP answer, or null when the status says nothing about the model. */
 function failureClassOfStatus(status, body) {
+  if (status === 404 && /model_not_found/.test(body)) return 'model_unavailable';
   if (status < 500) return null;
   if (status === 503 && /model_unavailable/.test(body)) return 'model_unavailable';
   return 'upstream';
@@ -272,7 +274,7 @@ function refreshRouting() {
     const timer = setTimeout(() => controller.abort(), ROUTING_TIMEOUT_MS);
     try {
       // Unauthenticated and content-free, but still a gateway request: it waits its turn.
-      await gatewayRateLimiter.acquire('background', controller.signal);
+      await gatewayRateLimiter.acquire('routing', 'background', controller.signal);
       const res = await fetch(ROUTING_URL, {
         signal: controller.signal
       });

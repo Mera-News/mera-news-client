@@ -3,8 +3,10 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
+exports._resetOncePerLaunchForTests = _resetOncePerLaunchForTests;
 exports.classifySuppression = classifySuppression;
 exports.default = void 0;
+exports.withoutInputText = withoutInputText;
 var Sentry = _interopRequireWildcard(require("./platform/sentry"));
 var _reactNative = require("./platform/react-native");
 var _env = require("./platform/env");
@@ -12,7 +14,7 @@ var cache;
 function _interopRequireWildcard(e, t) { if (!t && e && e.__esModule) return e; var r, c, a = Object.defineProperty, n = { __proto__: null, default: e }; if (Object(e) !== e) return n; if (cache || "function" != typeof WeakMap || (cache = new WeakMap()), cache) { if (cache.has(e)) return cache.get(e); cache.set(e, n); } for (c in e) "default" !== c && {}.hasOwnProperty.call(e, c) && ((r = a && Object.getOwnPropertyDescriptor(e, c)) && (r.get || r.set) ? a(n, c, r) : n[c] = e[c]); return n; }
 // THE SUPPRESSION RULES, APPLIED ONCE.
 //
-// Five classes of exception never become a Sentry issue, and the rule lives
+// These classes of exception never become a Sentry issue, and the rule lives
 // HERE rather than at the catch sites. Each of them was a per-site opt-in once,
 // and in every case the rule was correct and its COVERAGE was the bug: a
 // predicate applied by hand at three or four places leaves every other catch in
@@ -24,7 +26,8 @@ function _interopRequireWildcard(e, t) { if (!t && e && e.__esModule) return e; 
 //
 //   cancelled   A screen unmount, a superseded refresh, a scheduler task torn
 //               down mid-flight. Dropped outright — nobody can act on it and it
-//               is not evidence of anything (MERA-APP-6W).
+//               is not evidence of anything (MERA-APP-6W). A read that an account
+//               switch's database reset aborted is one too.
 //
 //   auth        A 401. One dead session makes every query in the app fail the
 //               same way, so capturing each buys hundreds of duplicates for one
@@ -57,6 +60,21 @@ function _interopRequireWildcard(e, t) { if (!t && e && e.__esModule) return e; 
 //               be perfectly healthy, and feeding the auth breaker here would
 //               trip it and pause feed-sync over a missing local key.
 //
+//   transport   A request that got no answer on a device that reports a link
+//               (isTransportFailure: by type, code or fetch's own marking, never
+//               by a word in the message). One of these cannot tell a bad network
+//               from a dead server, so it starts checkMeraHosts(), whose
+//               `mera-unreachable` event is the signal for an outage.
+//
+//   already-reported
+//               Reported once this launch, then a breadcrumb: our own 30s request
+//               timeout in the foreground (every query timing out while the hosts
+//               answer is an outage the host check cannot see), and a 402
+//               `plan-required`, which the gateway should no longer send.
+//
+// An error that carries an HTTP status is an ANSWER: apart from the 401 above and
+// a repeated 402 `plan-required`, it always reports.
+//
 // WHAT THIS DOES NOT COVER. beforeSend (lib/sentry-init.ts) is not the choke
 // point and must not become one: it cannot read a store (that file is the app's
 // first import and the module cycle is why it is shaped the way it is), and it
@@ -72,7 +90,24 @@ function _interopRequireWildcard(e, t) { if (!t && e && e.__esModule) return e; 
 // form a cycle at module-eval time. Failing open (reporting the event) is the
 // safe direction on any throw.
 
+const reportedThisLaunch = new Set();
+
+/** Null the first time a launch sees `key`, so that one reports. */
+function oncePerLaunch(key) {
+  if (reportedThisLaunch.has(key)) return 'already-reported';
+  reportedThisLaunch.add(key);
+  return null;
+}
+
+/** Test-only: a new launch. */
+function _resetOncePerLaunchForTests() {
+  reportedThisLaunch.clear();
+}
+
 /**
+ * Call it once per error, on the way to a report: it counts the once-per-launch
+ * classes and starts the host check for `transport`.
+ *
  * Exported so the ONE reporting path that cannot go through captureException
  * still gets the same answer. lib/scheduler/scheduler-runner.ts calls Sentry
  * directly inside a withScope (to attach its `scheduler.*` tags) and used to
@@ -96,6 +131,8 @@ function classifySuppression(error, options = {}) {
   } catch {
     // Predicate unavailable (test harness, partial module graph) — report it.
   }
+  // WatermelonDB's own text; it gives the error no type.
+  if (error?.message?.endsWith('has been aborted because the database was reset')) return 'cancelled';
   // A hand-built `new Error(\`... failed ${res.status}\`)` carries its status in
   // the TEXT, where no predicate can reach it — that shape is what kept
   // e2ee-service and submitInferenceJob reporting dead sessions after the rule
@@ -107,6 +144,16 @@ function classifySuppression(error, options = {}) {
   // (fact-check-record-service's 'pending'/'done'), which must never be read as
   // an auth failure and silently swallowed.
   if (options.tags?.status === '401' || options.extra?.status === 401) return 'auth';
+  try {
+    const {
+      httpStatusOf
+    } = require("./algorithms/transient-error");
+    const status = httpStatusOf(error);
+    if (status === 402 && error.message.includes('plan-required')) return oncePerLaunch('plan-required');
+    if (status !== null) return null;
+  } catch {
+    // Predicate unavailable — report it.
+  }
   try {
     const {
       isTransientNetworkError
@@ -145,17 +192,31 @@ function classifySuppression(error, options = {}) {
     // handled above). A synchronous property read of AppState.currentState,
     // deliberately — no listener, no subscription, nothing at import time, in a
     // module that sits under almost every other module in the app.
-    if (isRequestTimeoutError(error) && _reactNative.AppState.currentState !== 'active') {
-      return 'backgrounded-timeout';
+    if (isRequestTimeoutError(error)) {
+      return _reactNative.AppState.currentState !== 'active' ? 'backgrounded-timeout' : oncePerLaunch('request-timeout');
     }
   } catch {
     // Predicate unavailable — report it.
   }
+  try {
+    const {
+      isTransportFailure
+    } = require("./algorithms/transient-error");
+    if (isTransportFailure(error)) {
+      // iOS holds a backgrounded app's sockets, so a check there would accuse healthy hosts.
+      if (_reactNative.AppState.currentState === 'active') {
+        void require("./stores/network-store").checkMeraHosts();
+      }
+      return 'transport';
+    }
+  } catch {
+    // Predicate or store unavailable — report it.
+  }
   return null;
 }
 
-// A transport failure on a device that reports a link still reports, but as a warning:
-// the offline class above drops it only when the device has confirmed it has no link.
+// What the classes above let through may still be the network (its text says so, its type does
+// not): it reports as a warning.
 function isTransientSafely(error) {
   try {
     const {
@@ -186,8 +247,26 @@ const SUPPRESSION_BREADCRUMB = {
   cancelled: 'Suppressed cancellation',
   offline: 'Suppressed network error — device is offline',
   'backgrounded-timeout': 'Suppressed request timeout — app was not in foreground',
-  'no-credential': 'Suppressed missing-credential error — device has no keypair yet'
+  'no-credential': 'Suppressed missing-credential error — device has no keypair yet',
+  transport: 'Suppressed network error — no answer, checking the hosts',
+  'already-reported': 'Suppressed repeat — already reported this launch'
 };
+
+// A JSON parse error quotes its input and a GraphQL error can quote the variables sent, so
+// only the name, any GraphQL codes and the stack frames are reported.
+function withoutInputText(error) {
+  if (error.name !== 'SyntaxError' && error.name !== 'CombinedGraphQLErrors') return error;
+  // A server can send anything as `errors`, and a throw here would lose the report.
+  const {
+    errors
+  } = error;
+  const codes = Array.isArray(errors) ? errors.map(e => e?.extensions?.code ?? 'unknown').join(', ') : undefined;
+  const safe = new Error(codes);
+  safe.name = error.name;
+  const frames = (error.stack ?? '').split('\n').filter(line => /^\s+at .*:\d+\)?$/.test(line));
+  safe.stack = [String(safe), ...frames].join('\n');
+  return safe;
+}
 const NON_ERROR_MESSAGE_CAP = 500;
 function safeStringify(value) {
   try {
@@ -288,8 +367,9 @@ const logger = {
     // a red console line would keep suggesting these are still being reported.
     const suppression = classifySuppression(errorObject, options);
     if (suppression === 'cancelled') return '';
+    const safeError = withoutInputText(errorObject);
     if (suppression !== null) {
-      logger.addBreadcrumb(`${SUPPRESSION_BREADCRUMB[suppression]}: ${errorObject.message}`, tags?.service ?? 'logger', {
+      logger.addBreadcrumb(`${SUPPRESSION_BREADCRUMB[suppression]}: ${safeError.message}`, tags?.service ?? 'logger', {
         ...tags,
         ...finalExtra,
         suppressed: suppression
@@ -305,12 +385,12 @@ const logger = {
 
     // Log to console in development
     if (__DEV__) {
-      console.error('[Logger]', errorObject.message, JSON.stringify({
+      console.error('[Logger]', safeError.message, JSON.stringify({
         tags,
         extra: finalExtra
       }, null, 2));
     }
-    return Sentry.captureException(errorObject, {
+    return Sentry.captureException(safeError, {
       level: options.level === undefined && isTransientSafely(errorObject) ? 'warning' : level,
       tags,
       extra: finalExtra,

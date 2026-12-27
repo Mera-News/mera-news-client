@@ -17,7 +17,11 @@ var _watermelondb = require("@nozbe/watermelondb");
 var _index = _interopRequireDefault(require("../index"));
 var _articleSuggestionStatus = require("../article-suggestion-status");
 var _inferenceResults = require("../../services/inference-results");
+var _homeClaim = require("../../news-harness/article-pipeline/home-claim");
+var _placeService = require("../../place-service");
+var _config = require("../../news-harness/core/config");
 var _articleSuggestionMappers = require("./article-suggestion-mappers");
+var _factService = require("./fact-service");
 var _noteHold = require("../../feed-ordering/note-hold");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Article Suggestion Service: scoring writes.
@@ -30,6 +34,23 @@ const articleSuggestionsCol = _index.default.get('article_suggestions');
 function showsNote(row) {
   return row.status === _articleSuggestionStatus.ArticleSuggestionStatus.Complete && (row.reason ?? '').trim().length > 0;
 }
+/** `groundedReasonFor`, then the note without a town it wrongly calls the reader's home ('' when it
+ *  cannot lose the claim cleanly). The score
+ *  came from the same misreading, so such a note cannot keep its article at High. */
+function checkedNote(row, reason, source, factStatements) {
+  const grounded = (0, _articleSuggestionMappers.groundedReasonFor)(row, reason, source);
+  const note = (0, _homeClaim.withoutUnknownHome)(grounded, factStatements, (0, _articleSuggestionMappers.geoTagNames)(row, ['city', 'region']), _placeService.countriesInBloc);
+  const {
+    highPriorityCutoff,
+    mediumPriorityScore
+  } = _config.DEFAULT_HARNESS_CONFIG.articlePipeline;
+  return {
+    note,
+    dropped: note === '' && grounded !== '',
+    cap: score => note !== grounded && score !== null && score >= highPriorityCutoff ? mediumPriorityScore : score
+  };
+}
+const factStatementsFor = async reason => reason.trim().length === 0 ? [] : (await (0, _factService.getFacts)()).map(f => f.statement);
 
 /**
  * Is relevance v3 the scorer producing scores RIGHT NOW? Stamped onto each row
@@ -70,12 +91,16 @@ async function saveScoringResult(localSuggestionId, params) {
   // An ungrounded note becomes '' here, which the status expression below then
   // reads as "no reason yet" — so the row lands on `reason_pending` unless the
   // caller already declared none was owed (`reasonSkipped`).
-  const grounded = (0, _articleSuggestionMappers.groundedReasonFor)(row, reason, 'score');
+  const {
+    note: grounded,
+    dropped,
+    cap
+  } = checkedNote(row, reason, 'score', await factStatementsFor(reason));
   await _index.default.write(async () => {
     if ((0, _articleSuggestionMappers.isTerminalStatus)(row.status) || showsNote(row)) return;
-    if (grounded.length > 0) (0, _noteHold.releaseNoteHold)([row.id]);
+    if (grounded.length > 0 || dropped) (0, _noteHold.releaseNoteHold)([row.id]);
     await row.update(r => {
-      r.relevance = relevance;
+      r.relevance = cap(relevance);
       // Stamp the scorer VINTAGE alongside the score, UNCONDITIONALLY (unlike
       // `scored_at` below, which is a once-only "when did this row leave
       // unscored"). This is a property of THIS score: if a row is ever
@@ -83,12 +108,12 @@ async function saveScoringResult(localSuggestionId, params) {
       r.scoredWithV3 = isRelevanceV3Active();
       r.reason = grounded;
       if (computedScore !== undefined) r.computedScore = computedScore;
-      if (rawScore !== undefined) r.rawScore = rawScore;
+      if (rawScore !== undefined) r.rawScore = cap(rawScore);
       if (scoreComponentsJson !== undefined) r.scoreComponentsJson = scoreComponentsJson;
       // Stamp scored_at the moment the row leaves `unscored`. Only set
       // it once (a later reason write must not slide the "added" time forward).
       if (r.scoredAt == null) r.scoredAt = Date.now();
-      r.status = grounded.length > 0 || reasonSkipped ? _articleSuggestionStatus.ArticleSuggestionStatus.Complete : _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending;
+      r.status = grounded.length > 0 || dropped || reasonSkipped ? _articleSuggestionStatus.ArticleSuggestionStatus.Complete : _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending;
     });
   });
 }
@@ -313,11 +338,12 @@ async function batchPropagateScores(entries) {
   // from a donor ROW, and a partially-written row can carry null.
   const propagatedOf = row => (entryById.get(row.id).reason ?? '').trim();
   const live = rows.filter(row => !(0, _articleSuggestionMappers.isTerminalStatus)(row.status));
-  const groundedById = new Map(live.map(row => [row.id, (0, _articleSuggestionMappers.groundedReasonFor)(row, propagatedOf(row), 'propagation')]));
+  const factStatements = await factStatementsFor(live.map(propagatedOf).join(''));
+  const checkedById = new Map(live.map(row => [row.id, checkedNote(row, propagatedOf(row), 'propagation', factStatements)]));
   // A rejected copy waits off the Feed for its own note. Held BEFORE the write that leaves it
   // pending: the Feed rebuilds on that write and reads the hold then.
-  (0, _noteHold.holdForOwnNote)(live.filter(row => propagatedOf(row).length > 0 && groundedById.get(row.id).length === 0).filter(row => entryById.get(row.id).relevance >= _inferenceResults.REASON_RELEVANCE_THRESHOLD).map(row => row.id));
-  (0, _noteHold.releaseNoteHold)(live.filter(row => groundedById.get(row.id).length > 0).map(row => row.id));
+  (0, _noteHold.holdForOwnNote)(live.filter(row => propagatedOf(row).length > 0 && checkedById.get(row.id).note.length === 0).filter(row => entryById.get(row.id).relevance >= _inferenceResults.REASON_RELEVANCE_THRESHOLD).map(row => row.id));
+  (0, _noteHold.releaseNoteHold)(live.filter(row => checkedById.get(row.id).note.length > 0).map(row => row.id));
   await _index.default.write(async () => {
     await _index.default.batch(live.map(row => {
       const entry = entryById.get(row.id);
@@ -329,9 +355,12 @@ async function batchPropagateScores(entries) {
       // or policy is simply false on C's card, and this is where that is
       // caught. A rejected donor leaves the row exactly where a reason-less
       // donor leaves it: `reason_pending`, owed its own call.
-      const grounded = groundedById.get(row.id);
+      const {
+        note: grounded,
+        cap
+      } = checkedById.get(row.id);
       const update = row.prepareUpdate(r => {
-        r.relevance = entry.relevance;
+        r.relevance = cap(entry.relevance);
         // The gate is chosen by the scorer that produced the SCORE, and this
         // row's score is the donor's. Leaving the recipient's own vintage in
         // place would judge an inherited v3 number at the legacy 0.4 gate.
@@ -357,21 +386,27 @@ async function batchPropagateScores(entries) {
 
 /**
  * Updates the reason for an already-scored row. A non-empty reason transitions
- * the row to `complete`; an empty reason leaves it `reason_pending` for the
- * next sweep.
+ * the row to `complete`, and so does a note dropped for a false home; an empty
+ * reason leaves it `reason_pending` for the next sweep.
  */
 async function saveReason(localSuggestionId, reason) {
   const row = await articleSuggestionsCol.find(localSuggestionId);
-  // Dropped here, the row simply stays `reason_pending` and the sweep that
+  // Ungrounded, the row simply stays `reason_pending` and the sweep that
   // brought us here will try again — which is the right outcome: this path
   // exists precisely to fill a missing note, so a wrong one is no progress.
-  const grounded = (0, _articleSuggestionMappers.groundedReasonFor)(row, reason, 'reason-sweep');
+  const {
+    note: grounded,
+    dropped,
+    cap
+  } = checkedNote(row, reason, 'reason-sweep', await factStatementsFor(reason));
   await _index.default.write(async () => {
     if ((0, _articleSuggestionMappers.isTerminalStatus)(row.status) || showsNote(row)) return;
-    if (grounded.length > 0) (0, _noteHold.releaseNoteHold)([row.id]);
+    if (grounded.length > 0 || dropped) (0, _noteHold.releaseNoteHold)([row.id]);
     await row.update(r => {
       r.reason = grounded;
-      r.status = grounded.length > 0 ? _articleSuggestionStatus.ArticleSuggestionStatus.Complete : _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending;
+      r.relevance = cap(row.relevance);
+      r.rawScore = cap(row.rawScore);
+      r.status = grounded.length > 0 || dropped ? _articleSuggestionStatus.ArticleSuggestionStatus.Complete : _articleSuggestionStatus.ArticleSuggestionStatus.ReasonPending;
     });
   });
 }

@@ -179,9 +179,6 @@ async function isTrackedStoryMember(articleId) {
       tags: {
         service: 'tracked-story-service',
         method: 'isTrackedStoryMember'
-      },
-      extra: {
-        articleId: target
       }
     });
     // Fail CLOSED for a destructive caller: an unreadable membership must not

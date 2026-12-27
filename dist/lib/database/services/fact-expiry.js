@@ -3,17 +3,21 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.RESTORE_ENDED_FACTS = exports.FACT_ENDS_AT = exports.FACTS_ENDED = exports.ENDED_UNDO_MS = void 0;
+exports.RESTORE_ENDED_FACTS = exports.FACT_STARTS_AT = exports.FACT_ENDS_AT = exports.FACTS_ENDED = exports.ENDED_UNDO_MS = void 0;
 exports.expireEndedFacts = expireEndedFacts;
-exports.factEndsAt = factEndsAt;
+exports.factStartsAt = exports.factEndsAt = void 0;
+exports.factStartsAtMs = factStartsAtMs;
 Object.defineProperty(exports, "isEndDate", {
   enumerable: true,
   get: function () {
     return _factRules.isEndDate;
   }
 });
+exports.isFactWaiting = isFactWaiting;
 exports.restoreEndedFacts = restoreEndedFacts;
 exports.setFactEndsAt = setFactEndsAt;
+exports.setFactStartsAt = setFactStartsAt;
+exports.waitingFactIds = waitingFactIds;
 var _platform = require("../../platform");
 var _logger = _interopRequireDefault(require("../../logger"));
 var _factService = require("./fact-service");
@@ -23,24 +27,75 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 // A fact that holds only for a while carries the day it ends (`metadata.ends_at`, YYYY-MM-DD). The day
 // after, the fact and its topics go, and one inbox row says so with Undo for 7 days. Saved and followed
 // articles are never pruned for it; Feed rows its topics alone brought go, as on any delete. No date means the fact is kept.
+// `metadata.starts_at` is the day its stories start. Until then the fact waits: its topics are made and shown,
+// but fetch nothing, and no relevance or note prompt sees it. No date means it started when it was saved.
 
 const FACT_ENDS_AT = exports.FACT_ENDS_AT = 'ends_at';
+const FACT_STARTS_AT = exports.FACT_STARTS_AT = 'starts_at';
 const FACTS_ENDED = exports.FACTS_ENDED = 'facts_ended';
 const RESTORE_ENDED_FACTS = exports.RESTORE_ENDED_FACTS = 'restore-ended-facts';
 const ENDED_UNDO_MS = exports.ENDED_UNDO_MS = 7 * 24 * 60 * 60 * 1000;
-/** The fact's end day, or null when it is kept. */
-function factEndsAt(fact) {
-  const raw = fact.metadata?.[FACT_ENDS_AT];
+function dayIn(fact, key) {
+  const raw = fact.metadata?.[key];
   const value = Array.isArray(raw) ? raw[0] : null;
   return (0, _factRules.isEndDate)(value) ? value : null;
 }
 
-/** Sets or clears (null) the end day. */
+/** The fact's end day, or null when it is kept. */
+const factEndsAt = fact => dayIn(fact, FACT_ENDS_AT);
+
+/** The day the fact's stories start, or null when they started with the fact. */
+exports.factEndsAt = factEndsAt;
+const factStartsAt = fact => dayIn(fact, FACT_STARTS_AT);
+
+/** The local midnight the fact's stories start at, or undefined with no start day. */
+exports.factStartsAt = factStartsAt;
+function factStartsAtMs(fact) {
+  const start = factStartsAt(fact);
+  return start ? new Date(`${start}T00:00:00`).getTime() : undefined;
+}
+
+/** True until the reader's local day reaches the fact's start day. */
+function isFactWaiting(fact, now = Date.now()) {
+  const start = factStartsAt(fact);
+  return start !== null && start > (0, _scoring.localDay)(now);
+}
+
+/** The facts whose stories have not started yet. */
+async function waitingFactIds(now = Date.now()) {
+  return new Set((await (0, _factService.getFacts)()).filter(f => isFactWaiting(f, now)).map(f => f.id));
+}
+
+/** Sets or clears (null) the end day. A start day after it moves to it. */
 async function setFactEndsAt(factId, endsAt) {
   if (endsAt !== null && !(0, _factRules.isEndDate)(endsAt)) throw new Error('ends_at must be YYYY-MM-DD');
+  const start = endsAt === null ? null : await dayOf(factId, factStartsAt);
   await (0, _factService.patchMetadata)(factId, {
-    [FACT_ENDS_AT]: endsAt === null ? null : [endsAt]
+    [FACT_ENDS_AT]: endsAt === null ? null : [endsAt],
+    ...(endsAt && start && start > endsAt ? {
+      [FACT_STARTS_AT]: [endsAt]
+    } : {})
   });
+}
+
+/** Sets the day the fact's stories start, never after its end day; null starts them now. */
+async function setFactStartsAt(factId, startsAt) {
+  if (startsAt !== null && !(0, _factRules.isEndDate)(startsAt)) throw new Error('starts_at must be YYYY-MM-DD');
+  const end = startsAt === null ? null : await dayOf(factId, factEndsAt);
+  const day = startsAt && end && startsAt > end ? end : startsAt;
+  await (0, _factService.patchMetadata)(factId, {
+    [FACT_STARTS_AT]: day === null ? null : [day]
+  });
+  // The stories Mera has not read leave the lists while the fact waits, and come back with it.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const {
+    requestSuggestionsRefresh
+  } = require("../../services/SuggestionSyncService");
+  void requestSuggestionsRefresh();
+}
+async function dayOf(factId, read) {
+  const fact = (await (0, _factService.getFacts)()).find(f => f.id === factId);
+  return fact ? read(fact) : null;
 }
 /**
  * Removes every fact whose end day has passed and leaves ONE inbox row naming them, with Undo for 7 days.

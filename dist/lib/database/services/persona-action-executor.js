@@ -130,7 +130,10 @@ async function dispatch(action, source) {
             // hollow while the weight stayed nudged, which is precisely the
             // ambiguity the fill-state contract exists to remove.
             changeLogId: r.changeLogId,
-            summary: r.applied ? `Nudged topic weight to ${fmt(r.after)}` : r.retired ? 'Topic is retired; weight unchanged' : 'Nudge budget exhausted; topic weight unchanged'
+            summary: r.applied ? `Nudged topic weight to ${fmt(r.after)}` : r.retired ? 'Topic is retired; weight unchanged' : 'Nudge budget exhausted; topic weight unchanged',
+            ...(r.applied || r.retired ? {} : {
+              unchanged: true
+            })
           };
         }
         if (typeof action.weight === 'number') {
@@ -359,7 +362,8 @@ async function dispatch(action, source) {
         const existing = all.find(s => s.id === suppressionId);
         if (!existing) return {
           applied: false,
-          summary: 'suppression not found'
+          summary: 'suppression not found',
+          unchanged: true
         };
         const wasHard = existing.strength >= suppressionService.HARD_SUPPRESSION_STRENGTH;
         const kind = suppressionService.kindOf(existing);

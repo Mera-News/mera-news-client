@@ -724,9 +724,7 @@ function parseReasonResult(output, id, prompt, logger = _ports.NOOP_LOGGER, stat
   if (lastCloser !== -1) {
     text = text.slice(lastCloser + '</think>'.length).trim();
   } else if (text.includes('<think>')) {
-    logger.warn('Reason generation: unclosed reasoning trace — rejected', {
-      id
-    });
+    logger.warn('Reason generation: unclosed reasoning trace — rejected');
     if (stats) stats.rescoreUnparsed++;
     return {
       reason: ''
@@ -734,7 +732,6 @@ function parseReasonResult(output, id, prompt, logger = _ports.NOOP_LOGGER, stat
   }
   if (DELIBERATION_OPENER.test(text)) {
     logger.warn('Reason generation: output is deliberation, not a reason', {
-      id,
       outputChars: text.length
     });
     if (stats) stats.rescoreUnparsed++;
@@ -778,7 +775,6 @@ function parseReasonResult(output, id, prompt, logger = _ports.NOOP_LOGGER, stat
   // repairable one; a test caught it.
   if (REASON_NAMES_A_SCORE.test(text)) {
     logger.warn('Reason generation: reason names the score to the reader', {
-      id,
       outputChars: text.length
     });
     // The rescore SURVIVES a rejected reason. The two are separate judgements
@@ -797,7 +793,6 @@ function parseReasonResult(output, id, prompt, logger = _ports.NOOP_LOGGER, stat
   }
   logger.warn('Reason generation: failed to parse LLM output', {
     outputChars: output.trim().length,
-    id,
     promptChars: prompt?.length
   });
   return {

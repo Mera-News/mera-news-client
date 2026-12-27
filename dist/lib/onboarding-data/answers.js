@@ -28,6 +28,7 @@ var _followStory = require("../news-harness/follow-story");
 var _appLanguageStore = require("../stores/app-language-store");
 var _trackActions = require("../tracking/track-actions");
 var _background = require("./background");
+var _placeOrder = require("../algorithms/place-order");
 var _progress = require("./progress");
 var _slots = require("./slots");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
@@ -43,23 +44,25 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 // Deep import as useHomeCountryChip does: the barrel does not export the loop's home rules.
 
 /**
- * The reader's country, alpha-2: the location row only, no fact. A change removes the earlier row
- * first: `addUserLocation` only merges. The home fact is `saveCountryFact`'s, written once Mera AI
- * access begins.
+ * The country the reader wants news from, alpha-2: a location row only, never a home. A change removes
+ * the earlier news row. An older build's home row is never removed or rewritten: for the same country
+ * it stands for the answer, so no news row is added beside it.
  */
 async function saveOnboardingCountry(alpha2) {
   const code = alpha2.trim().toUpperCase();
   const rows = (await (0, _locationService.getAll)()).filter(_progress.isCountryRow);
-  if (!(rows.length === 1 && rows[0].countryCode.toUpperCase() === code)) {
-    for (const row of rows) {
-      await (0, _locationPersonaActions.deleteUserLocation)(row);
-      // A corrected answer is not a removed place: facts may still bring that country back.
-      await (0, _locationService.setPlaceRemoved)(row.countryCode, null, false);
-    }
-    await (0, _locationPersonaActions.addUserLocation)({
-      countryCode: code
-    });
+  const here = rows.filter(row => row.countryCode.toUpperCase() === code);
+  for (const row of rows.filter(_placeOrder.isNewsRow)) {
+    if (here.includes(row)) continue;
+    await (0, _locationPersonaActions.deleteUserLocation)(row);
+    // A corrected answer is not a removed place: facts may still bring that country back.
+    await (0, _locationService.setPlaceRemoved)(row.countryCode, null, false);
   }
+  // `addUserLocation` merges by country, so beside a home row it would turn the home into news.
+  if (here.length === 0) await (0, _locationPersonaActions.addUserLocation)({
+    countryCode: code,
+    role: _placeOrder.NEWS_ROLE
+  });
   // A place alone drives a sync: the country's headlines start downloading and being read now.
   (0, _background.kickOnboardingFeedSync)();
 }
@@ -102,11 +105,12 @@ function factChoiceFor(statement, facts, reading) {
 }
 
 /**
- * The home fact for the country on file: added when no home is on file, replaced when it was the earlier
- * country's. With no `alpha2` it reads the stored country row, and does nothing without one.
+ * The home fact for a country: added when no home is on file, replaced when it was the earlier country's.
+ * With no `alpha2` it reads an older build's home row, and does nothing without one: a news country is
+ * not a home.
  */
 async function saveCountryFact(alpha2, previousCode = null) {
-  const code = (alpha2 ?? (await (0, _locationService.getAll)()).find(_progress.isCountryRow)?.countryCode ?? '').trim().toUpperCase();
+  const code = (alpha2 ?? (await (0, _locationService.getAll)()).find(_placeOrder.isOwnCountryRow)?.countryCode ?? '').trim().toUpperCase();
   if (!code) return;
   const statement = (0, _progress.countryFactStatement)(code);
   if (!statement) return;

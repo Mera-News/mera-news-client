@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.TOPICS_UNREADABLE_RUNS = exports.TOPICS_SETTLED = exports.TOPICS_RETRY_AT = exports.TOPICS_KEEP = exports.TOPICS_FROM_CHAT = exports.TOPICS_EMPTY_SINCE = exports.TOPICS_EMPTY_RUNS = exports.TOPICS_ASK_REMOVAL = exports.SECOND_RETRY_GAP_MS = exports.MAX_UNREADABLE_RUNS = exports.LEGACY_EMPTY_ERROR = exports.FIRST_RETRY_GAP_MS = void 0;
+exports.TOPICS_UNREADABLE_RUNS = exports.TOPICS_SETTLED = exports.TOPICS_RETRY_AT = exports.TOPICS_REQUEUES = exports.TOPICS_KEEP = exports.TOPICS_FROM_CHAT = exports.TOPICS_EMPTY_SINCE = exports.TOPICS_EMPTY_RUNS = exports.TOPICS_ASK_REMOVAL = exports.SECOND_RETRY_GAP_MS = exports.MAX_UNREADABLE_RUNS = exports.LEGACY_EMPTY_ERROR = exports.FIRST_RETRY_GAP_MS = void 0;
 exports.beginTopicGeneration = beginTopicGeneration;
 exports.completeTopicGeneration = completeTopicGeneration;
 exports.failTopicGeneration = failTopicGeneration;
@@ -52,6 +52,8 @@ const MAX_UNREADABLE_RUNS = exports.MAX_UNREADABLE_RUNS = 3;
 /** A run finished for this fact, so "done with no topics" is a real answer and
  *  the orphan sweep must not read it as a job that died. */
 const TOPICS_SETTLED = exports.TOPICS_SETTLED = 'topics_settled';
+/** Times `requeueOwedTopicRuns` queued this fact. Try again drops it. */
+const TOPICS_REQUEUES = exports.TOPICS_REQUEUES = 'topics_requeues';
 /** The fact was re-added after a removal: the sweep never removes it again. */
 const TOPICS_KEEP = exports.TOPICS_KEEP = 'topics_keep';
 

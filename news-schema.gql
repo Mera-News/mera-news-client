@@ -48,14 +48,26 @@ type ArticleWithClusters {
   article_url: String
   category: String
   clusters: [ClusterMembership!]!
-  content_categories: [String!]
+
+  """
+  What the item is, from its media type, link path, categories or title: video, audio, podcast, live or opinion. Null for an ordinary article.
+  """
+  content_kind: String
   country_code: String
+
+  """
+  The byline as the feed gives it, several authors joined with ", ". Null when the feed gives none.
+  """
+  creator: String
   description_en: String
-  entities: [String!]
-  event_type: String
-  genre: String
-  geo_scope: String
+  entities: [String!] @deprecated(reason: "Filled only when article enrichment runs.")
+  event_type: String @deprecated(reason: "Filled only when article enrichment runs.")
   geo_tags: [GeoTagDto!]
+
+  """
+  The image's credit as the feed gives it, normalised to "© Name". Null when the feed gives none.
+  """
+  image_credit: String
   image_url: String
   language_code: String
   maxClusterSize: Int
@@ -66,12 +78,25 @@ type ArticleWithClusters {
   The publication's phone reading score, 0 to 100, from the reading check. Null when it has none.
   """
   readingScore: Int
-  significance: Int
   story_key: String
   title: String
   title_en: String!
-  tone: String
+
+  """
+  Level-1 Google NLP content category path, such as /Finance, mapped from the feed item's categories. Null when no category maps.
+  """
+  topic_path: String
   vector_sidecar_packed: String
+}
+
+type ArticlesForPlaceResponse {
+  articles: [NewsArticle!]!
+
+  """
+  One per article, in the same order: CITY for the town's own stories, REGION for its province's.
+  """
+  levels: [String!]!
+  pageInfo: CursorPageInfo!
 }
 
 type ArticlesForPublicationSourceResponse {
@@ -186,11 +211,18 @@ type HeadlineScopeResult {
 type NewsArticle {
   _id: ID!
   article_url: String!
-  category: String
+  category: String @deprecated(reason: "Not populated.")
   clusterConfidence: Float
-  content_categories: [String!]
-  content_category: String
-  country: String
+
+  """
+  The article's cluster memberships from the newest complete clustering generation, the same as clusterMembershipsForArticles. Empty when the article is in no cluster, or while a regroup leaves its membership unknown.
+  """
+  clusters: [ClusterMembership!]!
+
+  """
+  What the item is, from its media type, link path, categories or title: video, audio, podcast, live or opinion. Null for an ordinary article.
+  """
+  content_kind: String
   createdAt: DateTime!
   creator: String
   description: String!
@@ -198,24 +230,35 @@ type NewsArticle {
   description_en_internal_only: String @deprecated(reason: "Use description_en instead. Superseded by the v3 pipeline.")
   embedding_attempts: Int
   embedding_status: String
-  entities: [String!]
-  event_type: String
+  entities: [String!] @deprecated(reason: "Filled only when article enrichment runs.")
+  event_type: String @deprecated(reason: "Filled only when article enrichment runs.")
   fetchPublicationId: ID @deprecated(reason: "v1-only link to the fetch state machine; unused by the v3 pipeline.")
-  genre: String
-  geo_scope: String
   geo_tags: [GeoTagDto!]
+
+  """
+  The image's credit as the feed gives it, normalised to "© Name". Null when the feed gives none.
+  """
+  image_credit: String
   image_url: String
   original_language_code: String
   processingStatus: ArticleProcessingStatus @deprecated(reason: "v1-only pipeline state; in v3 an article present in the DB is complete.")
   pubDate: DateTime!
   publicationSource: PublicationSource
   publicationSourceId: ID!
-  significance: Int
   source_uri: String!
+
+  """
+  The story this article belongs to: the 24-hex id of the story's first article, assigned once at ingest (the first article carries its own id). Copies of one report share it. Null when the article was stored before the field or was never assigned.
+  """
+  story_key: String
   title: String!
   title_en: String
   title_en_internal_only: String @deprecated(reason: "Use title_en instead. Superseded by the v3 pipeline.")
-  tone: String
+
+  """
+  Level-1 Google NLP content category path, such as /Finance, mapped from the feed item's categories. Null when no category maps.
+  """
+  topic_path: String
   translation_attempts: Int
   translation_skip_reason: String
   translation_skipped: Boolean
@@ -463,7 +506,9 @@ enum PublisherArticleOrder {
   """
   NEWEST
 
-  """Last 24h ranked by largest cluster size (the original behaviour)."""
+  """
+  Last 24h, top stories first. A publisher: the last 48h when it has none in 24h, one article per story, ranked by how many publications carry it. A country: ranked by largest cluster size.
+  """
   TOP_HEADLINES
 }
 
@@ -501,10 +546,14 @@ type Query {
     """
     order: PublisherArticleOrder = TOP_HEADLINES
   ): ArticlesForPublicationSourceResponse!
+  """
+  A town's stories of the last 48h, then its province's that the town does not show, one article per story. city is a placeSearch result's normalized, not its shown name; region is its region.
+  """
+  articlesForPlace(after: String, city: String!, countryCode: String!, first: Int = 20, region: String): ArticlesForPlaceResponse!
   articlesForPublicationSource(after: String, first: Int = 20, publicationSourceId: ID!): ArticlesForPublicationSourceResponse!
 
   """
-  A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h sorted by largest cluster size. order NEWEST: newest first over 48h.
+  A publisher's articles across all its feeds. Default order TOP_HEADLINES: last 24h (48h when the publisher has nothing in 24h), one article per story, ranked by how many publications carry the story, then cluster size, then newest. order NEWEST: newest first over 48h.
   """
   articlesForPublisher(
     after: String
@@ -624,7 +673,7 @@ type Query {
     canonicalTopicIds: [ID!]
 
     """
-    The reader's countries as alpha-3 codes, at most 10. With a language, a story first shows its best report scored well enough from one of these countries, in the reader's language and then in a language phones translate on device (an image first), and such stories come first with the reader-language ones. Absent: no country preference.
+    The reader's countries as alpha-3 codes, at most 10. With a language, a report from one of these countries in the reader's language wins a near tie with another report of the same kind; language and reading score decide everything else. Absent: no country preference.
     """
     countries: [String!]
     countryCode: String

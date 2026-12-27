@@ -152,8 +152,11 @@ const newChatTurn = () => ({
   cancelled: false
 });
 
-/** Base URL of the turn routes. */
+/** The gateway counts these three handlers apart, and every authFetch URL is one of them. */
 exports.newChatTurn = newChatTurn;
+const routeOf = url => url.includes('/v1/chat/turns/') ? 'turns' : url.endsWith('/batch') ? 'batch' : 'chat';
+
+/** Base URL of the turn routes. */
 const turnUrl = id => `${_endpoints.INFERENCE_ENDPOINT}/v1/chat/turns/${id}`;
 
 /**
@@ -359,7 +362,7 @@ async function authFetch(url, init, options = {}) {
     // a position ahead of background callers and burning a grant nobody uses.
     if (!(attempt === 0 && options.grantAlreadyHeld)) {
       try {
-        await gatewayRateLimiter.acquire(lane, init.signal ?? undefined);
+        await gatewayRateLimiter.acquire(routeOf(url), lane, init.signal ?? undefined);
       } catch (err) {
         // The only rejection acquire() has is the caller's own abort.
         throw new CallerAbortError('authFetch: caller aborted while queued', err);

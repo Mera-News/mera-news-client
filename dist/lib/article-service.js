@@ -9,6 +9,7 @@ exports.__resetCountryOrderSupport = __resetCountryOrderSupport;
 exports.__resetExploreWindowSupport = __resetExploreWindowSupport;
 exports.__resetPersonaLanguageSupport = __resetPersonaLanguageSupport;
 exports.__resetPublisherOrderSupport = __resetPublisherOrderSupport;
+exports.__resetRegionSupport = __resetRegionSupport;
 exports.__resetRelatedOriginalSupport = __resetRelatedOriginalSupport;
 exports.__resetStoryKeySupport = __resetStoryKeySupport;
 exports.__resetWorldTopicsSupport = __resetWorldTopicsSupport;
@@ -16,8 +17,19 @@ exports.default = void 0;
 var _client = require("@apollo/client");
 var _apolloClient = _interopRequireDefault(require("./platform/apollo-client"));
 var _logger = _interopRequireDefault(require("./logger"));
+var _browsePlaces = require("./explore/browse-places");
 var _geoLanguagePriority = require("./algorithms/geo-language-priority");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
+// The big ongoing stories of the past year in a country. Mera's server only; any other refuses it.
+const TRENDING_THIS_YEAR = (0, _client.gql)`
+  query TrendingThisYear($countryCode: String!, $language: String) {
+    trendingThisYear(countryCode: $countryCode, language: $language) {
+      name
+      searchText
+    }
+  }
+`;
+
 // GraphQL Query for fetching a single article by ID.
 const GET_ARTICLE_BY_ID = (0, _client.gql)`
   query GetArticleById($id: ID!) {
@@ -186,6 +198,13 @@ const TOP_HEADLINES_SELECTION = `
       }
       editionBuiltAt
 `;
+
+// Publications carrying each story; GraphQL merges it into the `headlines` above. Only in documents
+// that send `language`, which every server that accepts also answers with this field.
+const PUBLISHER_COUNT_SELECTION = `      headlines {
+        publisherCount
+      }
+`;
 const GET_TOP_HEADLINES_FOR_COUNTRY = (0, _client.gql)`
   query GetTopHeadlinesForCountry($countryCode: String, $first: Int, $after: String) {
     topHeadlinesForCountry(countryCode: $countryCode, first: $first, after: $after) {
@@ -231,9 +250,32 @@ ${TOP_HEADLINES_SELECTION}      facets {
 const GET_WORLD_HEADLINES_FOR_LANGUAGE = (0, _client.gql)`
   query GetWorldHeadlinesForLanguage($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String) {
     worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language) {
-${TOP_HEADLINES_SELECTION}      facets {
+${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}      facets {
         topicId
         count
+      }
+    }
+  }
+`;
+
+// The language document without facets, for onboarding's follow suggestions.
+const GET_WORLD_HEADLINES_COUNTED = (0, _client.gql)`
+  query GetWorldHeadlinesCounted($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String) {
+    worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language) {
+${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}    }
+  }
+`;
+
+// Titles alone, so a whole list costs what a page of full articles does.
+const GET_HEADLINE_TITLES = (0, _client.gql)`
+  query GetHeadlineTitles($countryCode: String, $first: Int, $windowHours: Int, $language: String) {
+    worldHeadlines(countryCode: $countryCode, first: $first, windowHours: $windowHours, language: $language) {
+      headlines {
+        article {
+          title
+          title_en_internal_only
+          original_language_code
+        }
       }
     }
   }
@@ -241,7 +283,7 @@ ${TOP_HEADLINES_SELECTION}      facets {
 const GET_WORLD_HEADLINES_FOR_READER = (0, _client.gql)`
   query GetWorldHeadlinesForReader($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String, $countries: [String!]) {
     worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language, countries: $countries) {
-${TOP_HEADLINES_SELECTION}      facets {
+${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}      facets {
         topicId
         count
       }
@@ -251,6 +293,8 @@ ${TOP_HEADLINES_SELECTION}      facets {
 
 /** True once the server rejected worldHeadlines / canonicalTopics as unknown: the old documents serve the list for the session. */
 let worldTopicsUnsupported = false;
+/** True once a server or pod refused the counted document. */
+let publisherCountUnsupported = false;
 /** True once the server rejected the worldHeadlines language argument: the World document without it serves the session. */
 let worldLanguageUnsupported = false;
 /** True once the server rejected the worldHeadlines countries argument: the language document serves the session. */
@@ -259,6 +303,7 @@ let canonicalTopicsCache = null;
 
 /** Test seam. */
 function __resetWorldTopicsSupport() {
+  publisherCountUnsupported = false;
   worldTopicsUnsupported = false;
   worldCountriesUnsupported = false;
   worldLanguageUnsupported = false;
@@ -747,6 +792,82 @@ const GET_ARTICLE_IDS_FOR_PERSONA_FOR_LANGUAGE = (0, _client.gql)`
 // the server a Jina embed + vector search, so parallel batches would spike load.
 const MAX_TOPICS_PER_BATCH = exports.MAX_TOPICS_PER_BATCH = 150;
 
+// A town's stories, then its province's; `levels` says which is which, one per article.
+const GET_ARTICLES_FOR_PLACE = (0, _client.gql)`
+  query GetArticlesForPlace($countryCode: String!, $region: String, $city: String!, $first: Int, $after: String) {
+    articlesForPlace(countryCode: $countryCode, region: $region, city: $city, first: $first, after: $after) {
+      articles {
+        _id
+        title
+        title_en_internal_only
+        description
+        description_en_internal_only
+        pubDate
+        article_url
+        image_url
+        creator
+        source_uri
+        original_language_code
+        geo_tags {
+          city
+          region
+          countryCode
+        }
+        publicationSource {
+          _id
+          publication_name
+          country_code
+        }
+      }
+      levels
+      pageInfo {
+        endCursor
+        hasNextPage
+        pageSize
+      }
+    }
+  }
+`;
+
+// The same for a region alone. A server that needs a town rejects it.
+const GET_ARTICLES_FOR_REGION = (0, _client.gql)`
+  query GetArticlesForRegion($countryCode: String!, $region: String!, $first: Int, $after: String) {
+    articlesForPlace(countryCode: $countryCode, region: $region, first: $first, after: $after) {
+      articles {
+        _id
+        title
+        title_en_internal_only
+        description
+        description_en_internal_only
+        pubDate
+        article_url
+        image_url
+        creator
+        source_uri
+        original_language_code
+        geo_tags {
+          city
+          region
+          countryCode
+        }
+        publicationSource {
+          _id
+          publication_name
+          country_code
+        }
+      }
+      levels
+      pageInfo {
+        endCursor
+        hasNextPage
+        pageSize
+      }
+    }
+  }
+`;
+
+/** What a list of titles holds of each story. */
+
 /** How a publisher's articles are ordered (`articlesForPublisher(order:)`),
  *  as the string values of the generated enum. */
 
@@ -766,6 +887,14 @@ let countryOrderUnsupported = false;
 /** Test seam. */
 function __resetCountryOrderSupport() {
   countryOrderUnsupported = false;
+}
+
+/** Session flag: the server rejected articlesForPlace without a town once. Never persisted. */
+let regionUnsupported = false;
+
+/** Test seam. */
+function __resetRegionSupport() {
+  regionUnsupported = false;
 }
 
 /**
@@ -838,6 +967,12 @@ function newsLanguage(code) {
   const base = (0, _geoLanguagePriority.baseLang)(code);
   return base && /^[a-z]{2,3}$/.test(base) ? base : undefined;
 }
+
+/** The query context of a read the reader never asked for, so its failure shows nothing. */
+const background = options => options?.bestEffort ? {
+  noSyncStatus: true,
+  bestEffort: true
+} : {};
 
 /** True once the server rejected `clusterMembershipsForArticles`: no refresh this session. */
 let clusterMembershipsUnsupported = false;
@@ -954,6 +1089,31 @@ class ArticleService {
     }, 'warning');
   }
 
+  /** `countryCode` is alpha-3. Throws on a server without the field, like any failure. */
+  static async getTrendingThisYear(countryCode, language) {
+    const {
+      data
+    } = await _apolloClient.default.query({
+      query: TRENDING_THIS_YEAR,
+      variables: {
+        countryCode,
+        language
+      },
+      fetchPolicy: 'no-cache',
+      context: {
+        noSyncStatus: true,
+        expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED']
+      }
+    });
+    return (data?.trendingThisYear ?? []).map(({
+      name,
+      searchText
+    }) => ({
+      name,
+      searchText
+    }));
+  }
+
   /** The server's 24h article count, or null when the query failed (a real 0 stays 0). */
   static async getRecentArticleCount() {
     try {
@@ -979,10 +1139,11 @@ class ArticleService {
    *
    * One request: `query.topics` must fit the server's per-request limit, so
    * feed sync sends MAX_TOPICS_PER_BATCH at a time and owns retry and resume.
+   * `noSyncStatus`: for a caller that is no feed sync, so a failure never says the sync failed.
    */
-  static async getArticleIdsForPersona(query, language) {
+  static async getArticleIdsForPersona(query, language, opts = {}) {
     try {
-      return await this.queryPersonaBatch(query, language);
+      return await this.queryPersonaBatch(query, language, opts);
     } catch (error) {
       _logger.default.addBreadcrumb('[ArticleService] getArticleIdsForPersona FAILED', 'article-service', {
         method: 'getArticleIdsForPersona',
@@ -991,7 +1152,7 @@ class ArticleService {
       throw error;
     }
   }
-  static async queryPersonaBatch(query, language) {
+  static async queryPersonaBatch(query, language, context) {
     const lang = newsLanguage(language);
     if (lang && !personaLanguageUnsupported) {
       try {
@@ -1005,6 +1166,7 @@ class ArticleService {
           },
           fetchPolicy: 'no-cache',
           context: {
+            ...context,
             expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED']
           }
         });
@@ -1025,7 +1187,8 @@ class ArticleService {
       variables: {
         query
       },
-      fetchPolicy: 'no-cache'
+      fetchPolicy: 'no-cache',
+      context
     });
     return data?.articleIdsForPersona ?? {
       topicResults: [],
@@ -1282,10 +1445,7 @@ class ArticleService {
         return page(data);
       }
     } catch (error) {
-      this.reportQueryError('getRelatedArticlesPage', error, {
-        articleId: input.articleId,
-        stableClusterId: input.stableClusterId
-      });
+      this.reportQueryError('getRelatedArticlesPage', error);
       throw error;
     }
   }
@@ -1308,9 +1468,7 @@ class ArticleService {
       });
       return data?.articleById ?? null;
     } catch (error) {
-      this.reportQueryError('getArticleById', error, {
-        articleId
-      });
+      this.reportQueryError('getArticleById', error);
       throw error;
     }
   }
@@ -1388,9 +1546,68 @@ class ArticleService {
         orderApplied: options?.order === undefined || options.order === 'TOP_HEADLINES'
       };
     } catch (error) {
-      this.reportQueryError('getArticlesForCountry', error, {
-        countryCode
-      });
+      this.reportQueryError('getArticlesForCountry', error);
+      throw error;
+    }
+  }
+
+  /**
+   * One page of a town's stories, then its province's; for a region, its stories. A failure is
+   * reported by method name alone: the town, region and country never go into a log or report.
+   *
+   * A server that needs a town rejects a region alone (a pod whose client predates the document
+   * answers NOT_ALLOWED). It is then asked for the town named like the region, whose list ends
+   * with the region's news, and so for the rest of the session.
+   */
+  static async getArticlesForPlace(place, options) {
+    const first = options?.first ?? 20;
+    const region = (0, _browsePlaces.isRegion)(place);
+    const ask = async (query, town, expectedErrorCodes) => (await _apolloClient.default.query({
+      query,
+      variables: {
+        countryCode: place.countryCode,
+        region: place.region,
+        ...town,
+        first,
+        after: options?.after
+      },
+      fetchPolicy: 'no-cache',
+      // A server without town news is that tab's error alone: no failed sync, no report.
+      context: {
+        noSyncStatus: true,
+        bestEffort: options?.bestEffort,
+        expectedErrorCodes
+      }
+    })).data?.articlesForPlace;
+    const askTown = () => ask(GET_ARTICLES_FOR_PLACE, {
+      city: region ? place.region : place.normalized
+    }, ['GRAPHQL_VALIDATION_FAILED']);
+    try {
+      const page = await (region && !regionUnsupported ? ask(GET_ARTICLES_FOR_REGION, {}, ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED']).catch(error => {
+        const codes = graphQLErrorCodes(error);
+        if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) throw error;
+        regionUnsupported = true;
+        return askTown();
+      }) : askTown());
+      const articles = [];
+      for (const [i, article] of (page?.articles ?? []).entries()) {
+        const level = page?.levels[i];
+        if (level !== 'CITY' && level !== 'REGION') break;
+        articles.push({
+          ...article,
+          placeLevel: level
+        });
+      }
+      return {
+        articles,
+        pageInfo: page?.pageInfo ?? {
+          endCursor: null,
+          hasNextPage: false,
+          pageSize: first
+        }
+      };
+    } catch (error) {
+      this.reportQueryError('getArticlesForPlace', error);
       throw error;
     }
   }
@@ -1420,6 +1637,7 @@ class ArticleService {
             },
             fetchPolicy: 'no-cache',
             context: {
+              ...background(options),
               expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'BAD_WINDOW']
             }
           });
@@ -1443,7 +1661,8 @@ class ArticleService {
       } = await _apolloClient.default.query({
         query: GET_TOP_HEADLINES_FOR_COUNTRY,
         variables,
-        fetchPolicy: 'no-cache'
+        fetchPolicy: 'no-cache',
+        context: background(options)
       });
       return data?.topHeadlinesForCountry || {
         articles: [],
@@ -1456,9 +1675,7 @@ class ArticleService {
         }
       };
     } catch (error) {
-      this.reportQueryError('getTopHeadlinesForCountry', error, {
-        countryCode
-      });
+      this.reportQueryError('getTopHeadlinesForCountry', error);
       throw error;
     }
   }
@@ -1492,6 +1709,41 @@ class ArticleService {
     return canonicalTopicsCache;
   }
 
+  /** Every headline title of a country (alpha-3, null for the world). It takes nothing from the daily reading. */
+  static async getHeadlineTitles(countryCode, options) {
+    try {
+      const {
+        data
+      } = await _apolloClient.default.query({
+        query: GET_HEADLINE_TITLES,
+        variables: {
+          countryCode,
+          ...options,
+          language: newsLanguage(options.language)
+        },
+        fetchPolicy: 'no-cache',
+        context: {
+          noSyncStatus: true,
+          bestEffort: true,
+          expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED']
+        }
+      });
+      return (data?.worldHeadlines?.headlines ?? []).map(h => h.article);
+    } catch (error) {
+      const codes = graphQLErrorCodes(error);
+      // A server or pod from before this document: a page of whole articles, so a shorter one.
+      if (codes.includes('GRAPHQL_VALIDATION_FAILED') || codes.includes('NOT_ALLOWED')) {
+        return (await this.getWorldHeadlines(countryCode, {
+          ...options,
+          first: 50,
+          bestEffort: true
+        })).headlines.map(h => h.article);
+      }
+      this.reportQueryError('getHeadlineTitles', error);
+      throw error;
+    }
+  }
+
   /**
    * A World / country headlines page with topic facets. `canonicalTopicIds`
    * filters; facets always count the unfiltered page+window. A server without
@@ -1509,6 +1761,37 @@ class ArticleService {
       windowHours: options.windowHours,
       canonicalTopicIds: options.canonicalTopicIds?.length ? options.canonicalTopicIds : undefined
     };
+    if (options.counted && !publisherCountUnsupported) {
+      try {
+        const {
+          data
+        } = await _apolloClient.default.query({
+          query: GET_WORLD_HEADLINES_COUNTED,
+          variables: {
+            ...variables,
+            language: language ?? undefined
+          },
+          fetchPolicy: 'no-cache',
+          context: {
+            ...background(options),
+            expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED']
+          }
+        });
+        if (data?.worldHeadlines) return {
+          ...data.worldHeadlines,
+          facets: [],
+          topicsSupported: true
+        };
+      } catch (error) {
+        const codes = graphQLErrorCodes(error);
+        if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) {
+          this.reportQueryError('getWorldHeadlines', error);
+          throw error;
+        }
+        publisherCountUnsupported = true;
+        _logger.default.info('[ArticleService] no publisher counts here; headlines without them this session');
+      }
+    }
     if (language && countries && !worldCountriesUnsupported && !worldLanguageUnsupported && !worldTopicsUnsupported) {
       try {
         const {
@@ -1522,6 +1805,7 @@ class ArticleService {
           },
           fetchPolicy: 'no-cache',
           context: {
+            ...background(options),
             expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED']
           }
         });
@@ -1531,9 +1815,7 @@ class ArticleService {
         };
       } catch (error) {
         if (!graphQLErrorCodes(error).includes('GRAPHQL_VALIDATION_FAILED')) {
-          this.reportQueryError('getWorldHeadlines', error, {
-            countryCode
-          });
+          this.reportQueryError('getWorldHeadlines', error);
           throw error;
         }
         worldCountriesUnsupported = true;
@@ -1552,6 +1834,7 @@ class ArticleService {
           },
           fetchPolicy: 'no-cache',
           context: {
+            ...background(options),
             expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED']
           }
         });
@@ -1561,9 +1844,7 @@ class ArticleService {
         };
       } catch (error) {
         if (!graphQLErrorCodes(error).includes('GRAPHQL_VALIDATION_FAILED')) {
-          this.reportQueryError('getWorldHeadlines', error, {
-            countryCode
-          });
+          this.reportQueryError('getWorldHeadlines', error);
           throw error;
         }
         worldLanguageUnsupported = true;
@@ -1579,6 +1860,7 @@ class ArticleService {
           variables,
           fetchPolicy: 'no-cache',
           context: {
+            ...background(options),
             expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED']
           }
         });
@@ -1588,9 +1870,7 @@ class ArticleService {
         };
       } catch (error) {
         if (!graphQLErrorCodes(error).includes('GRAPHQL_VALIDATION_FAILED')) {
-          this.reportQueryError('getWorldHeadlines', error, {
-            countryCode
-          });
+          this.reportQueryError('getWorldHeadlines', error);
           throw error;
         }
         worldTopicsUnsupported = true;
@@ -1704,9 +1984,7 @@ class ArticleService {
       });
       return data?.newsClusterForArticle ?? null;
     } catch (error) {
-      this.reportQueryError('getNewsClusterForArticle', error, {
-        articleId
-      });
+      this.reportQueryError('getNewsClusterForArticle', error);
       throw error;
     }
   }

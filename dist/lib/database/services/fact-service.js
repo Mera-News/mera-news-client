@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.addFact = exports.PENDING_TOPICS_STALE_MS = exports.FEED_LEVEL_FLOOR = exports.FACT_TOPIC_SKILL = exports.FACT_TOPIC_HOME = exports.EMPTY_FACT_REQUIRED_RUNS = exports.EMPTY_FACT_MIN_AGE_MS = void 0;
+exports.addFact = exports.PENDING_TOPICS_STALE_MS = exports.ORPHANED_TOPICS_ERROR = exports.MAX_OWED_TOPIC_RUNS = exports.FEED_LEVEL_FLOOR = exports.FACT_TOPIC_SKILL = exports.FACT_TOPIC_HOME = exports.EMPTY_FACT_REQUIRED_RUNS = exports.EMPTY_FACT_MIN_AGE_MS = void 0;
 exports.appendFactMetadataTopics = appendFactMetadataTopics;
 exports.chatMayRemoveFact = chatMayRemoveFact;
 exports.deleteFact = exports.deleteAllFacts = void 0;
@@ -17,6 +17,7 @@ exports.getTopicsStatus = getTopicsStatus;
 exports.hasAnyFacts = hasAnyFacts;
 exports.isFactTopicsAuto = isFactTopicsAuto;
 exports.isNewsStopped = isNewsStopped;
+exports.isOwedTopicRun = isOwedTopicRun;
 exports.isRemovableEmptyFact = isRemovableEmptyFact;
 exports.isResidenceFact = isResidenceFact;
 exports.markFactPlacesWrong = void 0;
@@ -33,6 +34,7 @@ exports.removeFailedChatFact = void 0;
 exports.replaceFact = replaceFact;
 exports.rescueStalePendingTopicFacts = rescueStalePendingTopicFacts;
 exports.restoreFactPlaces = restoreFactPlaces;
+exports.rewordFact = rewordFact;
 exports.setFactFeedLevel = setFactFeedLevel;
 exports.setFactNewsStopped = setFactNewsStopped;
 exports.setFactTopicsAuto = exports.setFactPlaces = void 0;
@@ -45,11 +47,14 @@ var _watermelondb = require("@nozbe/watermelondb");
 var _operators = require("rxjs/operators");
 var _index = _interopRequireDefault(require("../index"));
 var _logger = _interopRequireDefault(require("../../logger"));
+var _livesIn = require("../../algorithms/lives-in");
 var _meraHarness = require("../../mera-harness");
 var _actionNames = require("../../news-harness/persona-management/action-names");
 var _factPlaces = require("../../news-harness/persona-management/fact-places");
 var _command = require("../../sync/command");
+var _aiAccessGate = require("../../subscription/ai-access-gate");
 var _config = require("../../news-harness/core/config");
+var _factRules = require("../../news-harness/persona-management/fact-rules");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // Fact Service — WatermelonDB CRUD for facts.
 
@@ -71,7 +76,6 @@ function toFact(record) {
     updatedAt: record.updatedAt.toISOString()
   };
 }
-
 // --- Facts CRUD ---
 
 async function addFactLocal(statement, metadata, questionnaire,
@@ -82,7 +86,7 @@ async function addFactLocal(statement, metadata, questionnaire,
 opts) {
   const record = await _index.default.write(async () => {
     return factsCollection.create(fact => {
-      fact.statement = statement;
+      fact.statement = (0, _factRules.withoutFullStop)(statement);
       if (opts?.topicsStatus) {
         fact.topicsStatus = opts.topicsStatus;
         fact.topicsUpdatedAt = new Date();
@@ -122,16 +126,40 @@ function topicSkillFor(fact, payloadSkill) {
 async function updateFactLocal(id, updates) {
   const record = await factsCollection.find(id);
   const metadata = updates.metadata !== undefined ? updates.metadata : record.metadata;
-  const reworded = updates.statement !== undefined && updates.statement !== record.statement;
+  const statement = updates.statement === undefined ? record.statement : (0, _factRules.withoutFullStop)(updates.statement);
+  const reworded = statement !== record.statement;
   const before = toFact(record);
-  await record.updateFact(updates.statement ?? record.statement, reworded ? dropEmptyClock(metadata) : metadata);
+  await record.updateFact(statement, reworded ? dropEmptyClock(metadata) : metadata);
   const after = toFact(record);
   if (reworded) afterHomeWrite([before, after]);
   return after;
 }
 const updateFact = exports.updateFact = (0, _command.command)('updateFact', updateFactLocal);
 
-/** A reworded fact is a new question: its empty runs say nothing about it. */
+/** New words and a metadata patch (null removes a key) in ONE write; the fact keeps its id. False: no such fact. */
+async function rewordFact(id, words, patch) {
+  const statement = (0, _factRules.withoutFullStop)(words);
+  return _index.default.write(async () => {
+    let record;
+    try {
+      record = await factsCollection.find(id);
+    } catch {
+      return false;
+    }
+    await record.update(f => {
+      const current = (f.statement === statement ? f.metadata : dropEmptyClock(f.metadata)) ?? {};
+      f.statement = statement;
+      f.metadata = Object.fromEntries(Object.entries({
+        ...current,
+        ...patch
+      }).filter(([, v]) => v !== null && v !== undefined));
+      f.updatedAt = new Date();
+    });
+    return true;
+  });
+}
+
+/** A reworded fact is a new question: its empty runs, and having been asked for more topics, say nothing about it. */
 function dropEmptyClock(metadata) {
   if (!metadata) return metadata;
   const {
@@ -140,6 +168,7 @@ function dropEmptyClock(metadata) {
     topics_retry_at: _a,
     topics_unreadable_runs: _u,
     topics_ask_removal: _t,
+    topic_topup_version: _v,
     ...rest
   } = metadata;
   return rest;
@@ -247,6 +276,20 @@ async function deleteAllFactsLocal() {
 }
 const deleteAllFacts = exports.deleteAllFacts = (0, _command.command)('deleteAllFacts', deleteAllFactsLocal);
 
+/** A run that keeps dying (a crash) must end in "failed", not repeat at every launch. */
+const MAX_OWED_TOPIC_RUNS = exports.MAX_OWED_TOPIC_RUNS = 2;
+
+/** False once the reader emptied or stopped this fact's topics: nothing is owed, and nothing failed. */
+function wantsTopics(meta) {
+  return !Array.isArray(meta.topics) && meta.news_stopped !== true;
+}
+
+/** True while `requeueOwedTopicRuns` will still queue this topicless fact's run. */
+function isOwedTopicRun(metadata) {
+  const meta = metadata ?? {};
+  return wantsTopics(meta) && meta.topics_auto !== false && Number(meta.topics_requeues ?? 0) < MAX_OWED_TOPIC_RUNS;
+}
+
 /**
  * Mark facts that have no topics, no error, and no active topic_gen job with
  * a `topicGenError`. Called on app startup to rescue facts whose in-flight
@@ -276,13 +319,16 @@ async function markOrphanedFactsAsFailed(activeFactIds, errorMessage) {
       // foreground loses the race between the enqueue write and this read.
       const stampedMs = record.topicsUpdatedAt?.getTime() ?? 0;
       if (now - stampedMs <= PENDING_TOPICS_STALE_MS) continue;
-      if (hasTopics) healed.push(record);else orphaned.push(record);
+      if (hasTopics || !wantsTopics(meta ?? {})) healed.push(record);
+      // Without access no job can be made, and a fact still owed a run gets one: it has not failed.
+      else if ((0, _aiAccessGate.meraAiAllowed)() && !isOwedTopicRun(meta)) orphaned.push(record);
       continue;
     }
 
     // Legacy predicate, for rows written before v55 and for the metadata-only
     // path: no topics, no error marker, no live job.
-    if (hasTopics || hasError) continue;
+    // An emptied topics list is the reader's doing.
+    if (hasError || !wantsTopics(meta ?? {})) continue;
     // Done with no topics is a real answer once a run finished. Older facts have
     // no marker and count as handled: their dead runs already say so in the error.
     if (meta?.topics_settled || (record.createdAt?.getTime?.() ?? 0) < TOPICS_SETTLED_MARKER_SINCE_MS) continue;
@@ -304,10 +350,17 @@ async function markOrphanedFactsAsFailed(activeFactIds, errorMessage) {
     })), ...healed.map(record => record.prepareUpdate(r => {
       r.topicsStatus = 'done';
       r.topicsUpdatedAt = stamp;
+      r.metadata = {
+        ...(r.metadata ?? {}),
+        topics_settled: true
+      };
     }))]);
   });
   return orphaned.length + healed.length;
 }
+
+/** What the orphan sweep stores on a fact whose run never happened; `requeueOwedTopicRuns` retries these. */
+const ORPHANED_TOPICS_ERROR = exports.ORPHANED_TOPICS_ERROR = 'Topic generation failed — please delete and retry.';
 
 /** When the `topics_settled` marker started being written. */
 const TOPICS_SETTLED_MARKER_SINCE_MS = Date.UTC(2026, 10, 4);
@@ -467,7 +520,7 @@ async function rescueStalePendingTopicFacts() {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const jobs = require("./inference-job-service");
     const activeFactIds = await jobs.getActiveTopicGenFactIds();
-    return await markOrphanedFactsAsFailed(activeFactIds, 'Topic generation failed — please delete and retry.');
+    return await markOrphanedFactsAsFailed(activeFactIds, ORPHANED_TOPICS_ERROR);
   } catch (error) {
     _logger.default.captureException(error, {
       tags: {
@@ -577,7 +630,7 @@ async function replaceFact(oldId, input) {
   const created = await _index.default.write(async () => {
     const now = new Date();
     const fresh = factsCollection.prepareCreate(fact => {
-      fact.statement = input.statement;
+      fact.statement = (0, _factRules.withoutFullStop)(input.statement);
       if (input.metadata) fact.metadata = input.metadata;
       if (input.questionnaire) {
         if (input.questionnaire.level !== undefined) fact.questionnaireLevel = input.questionnaire.level;
@@ -741,7 +794,7 @@ const FACT_TOPIC_HOME = exports.FACT_TOPIC_HOME = 'topic_home';
 /** Whether a fact says where the reader lives. Its wording only: the residence skill also files a
  *  place travelled to every day, which is not home. */
 function isResidenceFact(fact) {
-  return /^\s*lives?\s+in\b/i.test(fact.statement);
+  return _livesIn.LIVES_IN.test(fact.statement);
 }
 
 /** The Home line for one fact's topic call, read now: residence statements, the reader's own country. */

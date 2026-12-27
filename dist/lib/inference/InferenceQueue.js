@@ -157,13 +157,23 @@ class InferenceQueueImpl {
     const pruneDate = new Date(Date.now() - PRUNE_AGE_MS);
     await (0, _inferenceJobService.pruneCompletedJobs)(pruneDate).catch(() => {});
 
+    // A fact still owed a run gets one first. Lazy: tool-handlers imports this module.
+    try {
+      const {
+        requeueOwedTopicRuns
+      } = require("../chat-tools/tool-handlers");
+      await requeueOwedTopicRuns();
+    } catch (err) {
+      _logger.default.error('[InferenceQueue] Owed topic runs not queued', err);
+    }
+
     // Rescue facts whose topic_gen job died without setting topicGenError
     // (e.g. max retries exhausted → job destroyed, crash before markFailed).
     // Without this the UI spins on "Generating topics..." forever and the
     // fact becomes effectively undeletable from the user's perspective.
     try {
       const activeFactIds = await (0, _inferenceJobService.getActiveTopicGenFactIds)();
-      const orphaned = await (0, _factService.markOrphanedFactsAsFailed)(activeFactIds, 'Topic generation failed — please delete and retry.');
+      const orphaned = await (0, _factService.markOrphanedFactsAsFailed)(activeFactIds, _factService.ORPHANED_TOPICS_ERROR);
       if (orphaned > 0) {
         _logger.default.warn('[InferenceQueue] Marked orphaned facts as failed', {
           count: orphaned
@@ -213,8 +223,7 @@ class InferenceQueueImpl {
           jobId: job.id,
           jobType: job.jobType,
           error: job.errorMessage,
-          attempts: job.attempts,
-          payload: JSON.stringify(job.payload).slice(0, 300)
+          attempts: job.attempts
         });
       }
     }
@@ -460,7 +469,8 @@ class InferenceQueueImpl {
           await job.markDone(result);
           this.deferCount.delete(job.jobType);
         } catch (err) {
-          const errorMsg = err?.message || (err ? String(err) : 'Native crash (no error message)');
+          // A JSON parse error quotes the model's output, which can restate the reader's facts.
+          const errorMsg = (err instanceof SyntaxError ? err.name : err?.message) || (err ? String(err) : 'Native crash (no error message)');
           if (DEFERRABLE_TYPES.has(job.jobType) && (0, _jobDefer.isDeferrableError)(err) || (0, _jobDefer.isOnDeviceDeferrable)(err)) {
             deferred = true;
             _logger.default.warn('[InferenceQueue] Job deferred', {

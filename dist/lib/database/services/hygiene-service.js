@@ -18,6 +18,7 @@ var _trackActions = require("../../tracking/track-actions");
 var _actionNames = require("../../news-harness/persona-management/action-names");
 var _factHygiene = require("../../news-harness/persona-management/fact-hygiene");
 var _factService = require("./fact-service");
+var _factExpiry = require("./fact-expiry");
 var _topicService = require("./topic-service");
 var _topicSignalService = require("./topic-signal-service");
 var _settingService = require("./setting-service");
@@ -305,7 +306,8 @@ async function runHygieneSweep(opts) {
     weight: weightById.get(f.id) ?? null,
     createdAtMs: createdById.get(f.id) ?? 0,
     // Tells location_conflict which facts state where the user lives.
-    questionnaireAttribute: f.questionnaireAttribute
+    questionnaireAttribute: f.questionnaireAttribute,
+    startsAtMs: (0, _factExpiry.factStartsAtMs)(f)
   }));
   const rejected = await readRejected();
   // Wait for the audit here — its verdicts must reach the SAME pending set and

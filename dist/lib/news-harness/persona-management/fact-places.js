@@ -3,11 +3,13 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.PLACE_GLOBAL = exports.DEMONYMS = void 0;
+exports.blocByName = exports.PLACE_GLOBAL = exports.DEMONYMS = void 0;
 exports.blocNamedIn = blocNamedIn;
 exports.collapseToCountries = collapseToCountries;
 exports.countriesNamedIn = countriesNamedIn;
+exports.countryFromName = countryFromName;
 exports.countryName = countryName;
+exports.countryOnlyHome = countryOnlyHome;
 exports.describeFactPlaces = describeFactPlaces;
 exports.describePlace = describePlace;
 exports.factLineWithPlaces = factLineWithPlaces;
@@ -27,9 +29,11 @@ exports.placesCoverageKey = placesCoverageKey;
 exports.placesSourceHash = placesSourceHash;
 exports.suggestFactPlaceOptions = suggestFactPlaceOptions;
 exports.toCountryLevel = toCountryLevel;
+exports.withoutPromptSuffixes = void 0;
 var _i18nIsoCountries = _interopRequireDefault(require("i18n-iso-countries"));
 var _en = _interopRequireDefault(require("i18n-iso-countries/langs/en.json"));
 var _countryUtils = require("../../algorithms/country-utils");
+var _livesIn = require("../../algorithms/lives-in");
 var _placeOrder = require("../../algorithms/place-order");
 var _personaMigration = require("./persona-migration");
 var _combinedFact = require("../../mera-harness/core/combined-fact");
@@ -93,6 +97,9 @@ const BLOC_LABEL = {
 const BLOC_PATTERNS = [[/\bEuropean Economic Area\b/gi, 'EEA'], [/\bEuropean Free Trade Association\b/gi, 'EFTA'], [/\bEuropean Union\b/gi, 'EU'], [/\bEEA\b/g, 'EEA'], [/\bEFTA\b/g, 'EFTA'], [/\bEU\b/g, 'EU'], [/\bEurope(?:an)?\b/gi, 'Europe'], [/\bNorth American?\b/gi, 'North America'], [/\bSouth American?\b/gi, 'South America'], [/\bAsian?\b/gi, 'Asia'], [/\bAfrican?\b/gi, 'Africa'], [/\bOceania\b/gi, 'Oceania'], [/\bAntarctic(?:a)?\b/gi, 'Antarctica']];
 const BLOC_BY_NAME = new Map([...Object.entries(BLOC_LABEL).map(([b, n]) => [n.toLowerCase(), b]), ...[...PLACE_BLOCS].map(b => [b.toLowerCase(), b])]);
 
+/** The bloc a name is, whole ("Europe", "European Union"). */
+const blocByName = name => BLOC_BY_NAME.get(name.trim().toLowerCase()) ?? null;
+
 // ── Country vocabulary ────────────────────────────────────────────────────
 
 /**
@@ -100,6 +107,7 @@ const BLOC_BY_NAME = new Map([...Object.entries(BLOC_LABEL).map(([b, n]) => [n.t
  * matches nouns, so "Follows Brazilian football" resolves nothing without this.
  * Hand-curated, therefore allowed in a free position (geo-derivation tier 1).
  */
+exports.blocByName = blocByName;
 const DEMONYMS = exports.DEMONYMS = {
   'dutch': 'NL',
   'german': 'DE',
@@ -438,13 +446,79 @@ function ownPlaceCountry(places) {
 function homeLineFor(factId, facts, homeCountry) {
   if (facts.find(f => f.id === factId)?.isResidence) return null;
   const lines = facts.filter(f => f.isResidence).sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).map(f => {
-    const place = f.statement.trim().replace(/^lives?\s+in\s+/i, '').replace(/[.\s]+$/, '');
+    const place = f.statement.trim().replace(_livesIn.LIVES_IN, '').trim().replace(/[.\s]+$/, '');
     if (countriesNamedIn(place).length > 0) return place;
     const country = ownPlaceCountry(f.places) ?? homeCountry;
     return country ? `${place}, ${countryName(country)}` : place;
   }).filter(Boolean);
   if (lines.length === 0) return null;
   return [...new Set(lines)].join('; ').slice(0, MAX_HOME_CHARS);
+}
+
+/** Countries that are one city or nearly so: naming the country names the home. */
+const CITY_STATES = new Set(['SG', 'HK', 'MO', 'MC', 'VA', 'GI', 'SM', 'LI', 'LU', 'MT', 'BH', 'DJ', 'KW', 'QA', 'PA', 'GT']);
+
+/** Facts that open like this say where something other than the reader is. */
+const NOT_A_HOME = /^(?:works?|working|stud(?:y|ies|ying)|learn(?:s|ing)?|follows?|following|supports?|interested|enjoys?|likes?|loves?|plays?|watches|reads?|worried|invests?|speaks?|surfs?|runs?|volunteers?|believes?|trip|flying|holiday|travel(?:s|l?ing)?|visit(?:s|ing)?|born|grew\s+up|originally|(?:my\s+|his\s+|her\s+)?(?:parents?|mother|father|mum|mom|dad|brothers?|sisters?|siblings?|grand\w+|aunts?|uncles?|cousins?|friends?))\b/i;
+/** ... unless one of these is in it: "Works from home in Ede". Not read in a relative's fact. */
+const HOME_WORD = /\b(?:home|house|apartment|flat|live[sd]?|living|based|resid\w+|rent\w*|mov(?:e|es|ed|ing)|relocat\w+|commut\w+|neighbou?rhood)\b/i;
+const RELATIVE = /^(?:my\s+|his\s+|her\s+)?(?:parents?|mother|father|mum|mom|dad|brothers?|sisters?|siblings?|grand\w+|aunts?|uncles?|cousins?|friends?)\b/i;
+/** Facts are stored in English, except one the reader saved or edited in their own words. So: "live" in
+ *  the languages written in plain letters, then any other alphabet or lower-case accented word. */
+const LIVE_ELSEWHERE = /\b(?:woon\w*|wohn\w*|lebe|lebt|habit(?:e|o|a|ons|ant)|viv(?:e|o|ons|em)|mor[ao]|abit[oa]|bor|asun|asuu|lakom|lakik|mieszka\w*|bydl\w*|locuies\w*|ziv\w+|gyven\w*|elan|elab|tinggal|nakatira)\b/i;
+const NOT_ENGLISH_LETTERS = /[\u0370-\u1DFF\u3040-\uD7AF]|(?<!\p{L})\p{Ll}*(?![a-z])\p{Ll}/u;
+const NAME = String.raw`\p{Lu}[\p{L}-]+(?:\s+\p{Lu}[\p{L}-]+)*`;
+const NAMES = new RegExp(String.raw`(?<=[^\p{L}])${NAME}`, 'gu');
+/** Not "at": that is an employer ("Nurse at Philips"), unless a home word is there too. */
+const PLACE_AFTER_PREPOSITION = new RegExp(String.raw`(?<!\p{L})(?:[Ii]n|[Nn]ear|[Aa]round|[Oo]utside|[Ff]rom|to|te|bij|uit|aus|nach|en|em|di)\s+(?:the\s+)?(${NAME})`, 'gu');
+/** "renting near utrecht" */
+const LIVES_IN_LOWER_CASE = /\b(?:live[sd]?|living|based|resid\w+|rent\w*|moved|moving|relocat\w+)\s+(?:in|at|near|to|around|outside)\s+(?!(?:an?|my|the)\b)(\p{Ll}+)/giu;
+const MONTH_OR_DAY = /^(?:January|February|March|April|May|June|July|August|September|October|November|December|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day)\b/;
+
+/** Could this fact say where the reader lives in words `countryOnlyHome` does not read: "Based in
+ *  Amsterdam", "Woont in Den Haag"? A name alone is no place: "Drives a Tesla". */
+function couldNameHome(statement) {
+  const homeWord = HOME_WORD.test(statement);
+  if (NOT_A_HOME.test(statement) && (RELATIVE.test(statement) || !homeWord)) return false;
+  if (LIVE_ELSEWHERE.test(statement) || NOT_ENGLISH_LETTERS.test(statement)) return true;
+  const names = homeWord ? [...(statement.match(NAMES) ?? []), ...[...statement.matchAll(LIVES_IN_LOWER_CASE)].map(m => m[1])] : [...statement.matchAll(PLACE_AFTER_PREPOSITION)].map(m => m[1]);
+  return names.some(n => !MONTH_OR_DAY.test(n) && countriesNamedIn(n).length === 0);
+}
+
+/** The lines without the prompt's own suffixes. Other brackets can hold a place. */
+const withoutPromptSuffixes = statement => statement.replace(/\s*\((?:news from:|added )[^)]*\)/g, '');
+
+/**
+ * The countries (alpha-2) and blocs a reader calls home when their facts name no city, region or town
+ * for it ("Lives in the Netherlands"). Null when a fact names a finer home, when one could name a home
+ * this cannot read, and when no fact gives a home at all.
+ */
+exports.withoutPromptSuffixes = withoutPromptSuffixes;
+function countryOnlyHome(statements) {
+  const home = {
+    countries: [],
+    blocs: []
+  };
+  const take = parts => parts.every(raw => {
+    if (raw.includes('(')) return false; // the country lookup would skip the brackets
+    const name = raw.trim().replace(/^the\s+/i, '');
+    const bloc = BLOC_BY_NAME.get(name.toLowerCase());
+    if (bloc && bloc !== 'UK') return home.blocs.push(bloc) > 0;
+    const code = countryFromName(name);
+    return !!code && !CITY_STATES.has(code) && home.countries.push(code) > 0;
+  });
+  let found = false;
+  for (const raw of statements) {
+    const s = withoutPromptSuffixes(raw).trim().replace(/[.\s]+$/, '');
+    const m = /^(?:i\s+)?lives?\s+in\s+(.+)$/i.exec(s);
+    if (!m) {
+      if (couldNameHome(s)) return null;
+      continue;
+    }
+    if (!take([m[1]]) && !take(m[1].replace(/\s+and\s+(?:i\s+)?(?:work|am|have|study)\w*\b.*$/i, '').split(','))) return null;
+    found = true;
+  }
+  return found ? home : null;
 }
 
 /** Blocs a text names ("European Union", "EU", "Asian"). Never 'UK': that is a country. */
@@ -521,9 +595,8 @@ function suggestFactPlaceOptions(_fact, locations) {
 
 // ── The reader's own country ──────────────────────────────────────────────
 
-const LIVES_IN_RE = /^\s*lives in\b/i;
 function isResidenceFact(f) {
-  return f.questionnaireAttribute === _combinedFact.CANONICAL_LOCATION_KEY || LIVES_IN_RE.test(f.statement ?? '');
+  return f.questionnaireAttribute === _combinedFact.CANONICAL_LOCATION_KEY || _livesIn.LIVES_IN.test(f.statement ?? '');
 }
 
 /** The country a statement names, by the geo sweep's text rules (no model).

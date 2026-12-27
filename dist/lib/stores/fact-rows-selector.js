@@ -786,7 +786,7 @@ opts = {}) {
  * Empty fact rows for every fact that owns at least one ACTIVE,
  * non-negative topic and has no row in `populated`. A fact the reader
  * down-weighted to below zero is suppression working, not a missing section,
- * so it gets none.
+ * so it gets none, and neither does a fact whose stories have not started.
  */
 function emptyFactRows(populated, snapshots, nowMs, lastProcessingRunFinishedAt) {
   const factIds = new Set();
@@ -798,7 +798,7 @@ function emptyFactRows(populated, snapshots, nowMs, lastProcessingRunFinishedAt)
   for (const factId of factIds) {
     if (populated.has(factId)) continue;
     const fact = snapshots.facts.get(factId);
-    if (!fact) continue;
+    if (!fact || fact.waiting) continue;
     const created = fact.createdAtMs;
     out.push({
       factId,

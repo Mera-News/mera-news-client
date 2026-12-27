@@ -158,32 +158,27 @@ const TASK_REASONS_APPLY_MIN_MS = exports.TASK_REASONS_APPLY_MIN_MS = 20_000;
 const RECOVER_WAITS_FOR_TASK_MS = 20_000;
 /** Limiter pause after a 409 (idempotency key still reserved on the gateway). */
 const IN_PROGRESS_PAUSE_MS = 10_000;
-/** Poller tick cadence while a run is active.
- *
- *  Derived from the gateway rate limiter rather than hard-coded: that limiter
- *  (MIN_GATEWAY_INTERVAL_MS, shared by submits AND polls) is what actually paces
- *  us, so the real polling cadence is its interval — 3s — no matter what we put
- *  here. Ticking is only how we notice a slot has freed.
- *
- *  The lead matters. Ticking at EXACTLY the limiter interval works right up
- *  until a submit takes a slot between two ticks: from then on every tick lands
- *  a hair before `nextGrantAt`, `tryTakeImmediate()` returns false, and the poll
- *  slips a whole interval — a permanent 2x slowdown with nothing to resync it.
- *  Leading slightly means a missed tick is retried a fraction of a second later
- *  instead of a full interval later, so the poller re-locks onto the limiter on
- *  its own. A tick that can't take a slot is a cheap no-op, so the lead costs
- *  nothing. */
-const POLL_TICK_LEAD_MS = 250;
-const POLL_INTERVAL_MS = gatewayRateLimiter.MIN_GATEWAY_INTERVAL_MS - POLL_TICK_LEAD_MS;
-/** No settling delay before a batch's first poll. This used to be 15s on the
- *  theory that asking early is wasted, but it put a hard 15s floor under the
- *  first scored paint even when the job was already done. The rate limiter
- *  already stops us hammering; an early 'pending' costs one cheap GET. */
-const MIN_POLL_AGE_MS = 0;
-/** Minimum gap between polls OF THE SAME batch. Matched to the tick so a single
- *  batch isn't artificially held back — with MAX_IN_FLIGHT = 3 and a 3s limiter
- *  slot, the limiter still decides actual cadence. */
-const PER_BATCH_POLL_SPACING_MS = POLL_INTERVAL_MS;
+/** Poller tick cadence while a run is active. A tick is how finished jobs and
+ *  returned limiter requests are noticed; one that has nothing to do costs a
+ *  read of the run. What may leave the device is the limiter's to say, per
+ *  route, so these three constants only decide which jobs are worth asking for. */
+const POLL_INTERVAL_MS = 500;
+/** The smallest job takes about this long, so asking earlier spends a request of
+ *  the /results allowance on a certain "pending". */
+const MIN_POLL_AGE_MS = 700;
+/** Minimum gap between polls OF THE SAME batch, doubled per "pending" or failed
+ *  answer up to POLL_BACKOFF_CAP times. Just under a tick, so a poll that left
+ *  late in one tick is still due at the next. */
+const PER_BATCH_POLL_SPACING_MS = 400;
+/** 400 ms x 16. Two stuck jobs then ask about once every 3 s between them, under
+ *  the one request per 1.8 s the /results allowance refills; at x4 they took
+ *  every one, and the batches ranked after them were never polled. */
+const POLL_BACKOFF_CAP = 4;
+/** With nothing else to do, a job is asked again after a quarter of its age, when
+ *  that is sooner than its backoff: a fast job every tick, and a finished one
+ *  never waits much longer than it took, nor longer than IDLE_POLL_MAX_MS. */
+const IDLE_POLL_AGE_DIVISOR = 4;
+const IDLE_POLL_MAX_MS = 3_000;
 
 // ---------------------------------------------------------------------------
 // Persisted batch annotations
@@ -230,9 +225,10 @@ function usesNotePrompt(b) {
  * slots spent submitting batches 1 and 2).
  *
  * The in-flight caps gate only FRESH submits; notes submits and polls are never
- * held back by them. A job that answered "pending" backs off (spacing x2, x4),
- * or strict rank order would poll batch 0 on every slot until it finished and
- * no later batch would ever submit: one batch at a time, no pipelining.
+ * held back by them. A job that answered "pending" backs off (spacing x2 up to
+ * x16), or strict rank order would spend every poll on batch 0 until it finished.
+ * Submits and polls have separate allowances, so a kind the limiter refused is
+ * left out and the other goes on.
  * Pure: the caller performs the action and passes `skip` so one sweep never
  * acts on a batch twice.
  */
@@ -240,13 +236,16 @@ function pickNextGatewayAction(batches, opts) {
   const relevanceSlots = batches.filter(b => (0, _scoringPipelinePolicy.holdsRelevanceSlot)(b.phase)).length;
   const total = batches.filter(b => (0, _scoringPipelinePolicy.isInFlight)(b.phase)).length;
   const byRank = [...batches].sort((a, b) => a.batchId - b.batchId);
-  // Backoff only lets OTHER work go first; it must never leave a slot idle.
-  // Measured: with nothing else to do, a backed-off batch 0 waited 5.5s for
-  // its second poll and the first card with it.
+  // A clock set back leaves the stored times in the future: due, not an hour away.
+  const since = at => at > opts.now ? Infinity : opts.now - at;
+  // The second pass eases the backoff of young jobs, so that a slot does not idle
+  // while the first card waits (measured: 5.5s for batch 0's second poll). Old or
+  // failing jobs keep it: they would be asked every tick for as long as they last.
   return pass(true) ?? pass(false);
   function pass(backoff) {
     for (const b of byRank) {
       if (opts.skip?.has(b.batchId)) continue;
+      if (opts.refused?.has((0, _scoringPipelinePolicy.isWaiting)(b.phase) ? 'poll' : 'submit')) continue;
       if (b.phase === 'queued') {
         if (!opts.allowFreshSubmit || total >= _scoringPipelinePolicy.MAX_IN_FLIGHT_TOTAL) continue;
         if (!b.reasonsOnly && relevanceSlots >= _scoringPipelinePolicy.MAX_IN_FLIGHT) continue;
@@ -262,10 +261,15 @@ function pickNextGatewayAction(batches, opts) {
         };
       }
       if ((0, _scoringPipelinePolicy.isWaiting)(b.phase)) {
-        if (opts.now - (b.submittedAt ?? 0) < MIN_POLL_AGE_MS) continue;
-        const pending = backoff ? opts.pendingPolls?.get((0, _scoringPipelinePolicy.pendingPollKey)(b)) ?? 0 : 0;
-        const spacing = PER_BATCH_POLL_SPACING_MS * 2 ** Math.min(pending, 2);
-        if (opts.now - (opts.lastPolledAt.get(b.batchId) ?? 0) < spacing) continue;
+        if (since(b.submittedAt ?? 0) < MIN_POLL_AGE_MS) continue;
+        const key = (0, _scoringPipelinePolicy.pendingPollKey)(b);
+        const pending = opts.pendingPolls?.get(key) ?? 0;
+        let spacing = PER_BATCH_POLL_SPACING_MS * 2 ** Math.min(pending, POLL_BACKOFF_CAP);
+        if (!backoff && !opts.failedPolls?.has(key)) {
+          const eased = Math.min(since(b.submittedAt ?? 0) / IDLE_POLL_AGE_DIVISOR, IDLE_POLL_MAX_MS);
+          spacing = Math.min(spacing, Math.max(PER_BATCH_POLL_SPACING_MS, eased));
+        }
+        if (since(opts.lastPolledAt.get(b.batchId) ?? 0) < spacing) continue;
         return {
           kind: 'poll',
           batchId: b.batchId
@@ -291,9 +295,13 @@ let postFinalizeKickTimer = null;
 // Last poll timestamp per batchId — enforces PER_BATCH_POLL_SPACING_MS. Kept in
 // memory (not persisted) so a fresh process simply re-polls.
 const lastPolledAt = new Map();
-// Consecutive "pending" answers per job (pendingPollKey), for the poll backoff
+// Consecutive "pending" or failed answers per job (pendingPollKey), for the poll backoff
 // in pickNextGatewayAction. In memory: a fresh process starts un-backed-off.
 const pendingPolls = new Map();
+// Jobs whose last /results fetch failed (pendingPollKey). One run of failures,
+// until no job is failing any more, is one error report.
+const failedPolls = new Set();
+let failureReported = false;
 // A pending kickPollTick (see doDrain).
 let pollKickTimer = null;
 /** First time THIS PROCESS checked a batch outside the background task. The
@@ -312,8 +320,7 @@ const batchesInHand = new Set();
  *  for it (bounded) rather than racing it. */
 let taskStepInFlight = null;
 let pollerTimer = null;
-/** One-shot timer for the FIRST poller tick, aligned to the rate limiter's next
- *  grant rather than a fixed POLL_INTERVAL_MS. A separate handle from
+/** One-shot timer for the FIRST poller tick. A separate handle from
  *  `pollerTimer` so start/stop/reset can clear both unambiguously. */
 let pollerKickTimer = null;
 let appStateSub = null;
@@ -921,6 +928,12 @@ async function enqueueOrphanedReasons() {
     filled: 0
   } : await (0, _scorePropagation.planStoryNotes)(qualified.map(c => c.id), covered, new Set(qualified.filter(_scoring.isScorableCandidate).map(c => c.id)));
   if (plan.filled > 0) await refreshUi();
+  // Stored scores are bucketed: asking for every waiting Low row would spend the daily reading limit.
+  const {
+    mediumPriorityCutoff
+  } = _config.DEFAULT_HARNESS_CONFIG.articlePipeline;
+  const low = new Set(qualified.filter(c => (c.relevance ?? 0) < mediumPriorityCutoff).map(c => c.id));
+  plan.repIds = plan.repIds.filter(id => !low.has(id));
   if (plan.repIds.length === 0) {
     if (snap) {
       await drain('foreground');
@@ -1038,7 +1051,7 @@ async function doDrain(context) {
   // which inside this single-flight drain would await itself forever; those
   // belong to pollTick, which never runs inside a drain. When one of them is
   // the top-ranked action, kick a poll tick on the next turn instead of leaving
-  // the slot for the interval timer (up to 2.75s later).
+  // the slot for the interval timer (up to half a second later).
   if (context !== 'background') {
     const outcome = await runGatewayActions(context, {
       allowFreshSubmit: true,
@@ -1060,8 +1073,8 @@ async function doDrain(context) {
 
 /**
  * Spend free gateway slots on `pickNextGatewayAction`'s choice, one action per
- * batch per sweep, until the limiter refuses or nothing is left to do. Both the
- * drain (after an enqueue or a terminal batch) and the poll tick go through
+ * batch per sweep, until the limiter refuses both kinds or nothing is left to
+ * do. Both the drain (after an enqueue or a terminal batch) and the poll tick go through
  * here, so neither can pick out of rank order. `submitsOnly` (the drain) stops
  * with 'yielded' when an earlier batch's poll or notes submit is the top-ranked
  * action, so its caller can hand that slot to the poll tick.
@@ -1073,6 +1086,7 @@ async function doDrain(context) {
  */
 async function runGatewayActions(context, opts) {
   const skip = new Set();
+  const refused = new Set();
   let polled = 0;
   for (;;) {
     const snap = await (0, _scoringPipelineStore.getPipeline)();
@@ -1082,9 +1096,17 @@ async function runGatewayActions(context, opts) {
       lastPolledAt,
       allowFreshSubmit: opts.allowFreshSubmit,
       skip,
-      pendingPolls
+      refused,
+      pendingPolls,
+      failedPolls
     });
     if (!action) return 'idle';
+    // Another caller is working on it: a poll would spend a request to learn
+    // that, and a drain would yield to it over and over.
+    if (action.kind !== 'submit' && batchesInHand.has(action.batchId)) {
+      skip.add(action.batchId);
+      continue;
+    }
     // While held, every POST would come back 429: skip submits of both kinds
     // so the loop moves on to polls (jobs already in flight still land) and
     // ends, instead of re-picking the same requeued batch.
@@ -1093,14 +1115,13 @@ async function runGatewayActions(context, opts) {
       continue;
     }
     // The drain cannot poll or submit notes (see doDrain): when one of those
-    // is the top-ranked action, stop rather than spend the slot out of order.
-    // Except a poll of a job submitted less than a tick ago: it cannot be
-    // useful yet, and yielding to it would stall the next batch's submit
-    // straight after this one's.
+    // is the top-ranked action, stop rather than spend the slot out of order,
+    // unless the limiter would refuse it: then submits go on, and the interval
+    // tick comes back for it.
     if (opts.submitsOnly && action.kind !== 'submit') {
-      const b = snap.run.batches.find(x => x.batchId === action.batchId);
-      if (action.kind === 'poll' && Date.now() - (b?.submittedAt ?? 0) < POLL_INTERVAL_MS) {
-        skip.add(action.batchId);
+      const poll = action.kind === 'poll';
+      if (gatewayRateLimiter.msUntilNextGrant(poll ? 'results' : 'submit') > 0) {
+        refused.add(poll ? 'poll' : 'submit');
         continue;
       }
       return 'yielded';
@@ -1114,20 +1135,30 @@ async function runGatewayActions(context, opts) {
       // Takes its own limiter slot after building the bundle, and spends none
       // when the bundle is empty.
       const step = await submitNeedsReasons(action.batchId, context);
-      if (step === 'throttled') return 'throttled';
+      if (step === 'throttled') refused.add('submit');
       continue;
     }
     if (action.kind === 'poll') {
       if (polled >= opts.pollCap) continue;
-      if (!gatewayRateLimiter.tryTakeImmediate()) return 'throttled';
+      if (!gatewayRateLimiter.tryTakeImmediate('results')) {
+        refused.add('poll');
+        continue;
+      }
       lastPolledAt.set(action.batchId, Date.now());
       const key = (0, _scoringPipelinePolicy.pendingPollKey)(batch);
       const outcome = await checkBatch(batch, context);
-      if (outcome.kind === 'pending') pendingPolls.set(key, (pendingPolls.get(key) ?? 0) + 1);else pendingPolls.delete(key);
+      if (outcome.kind === 'pending' || outcome.kind === 'error') {
+        pendingPolls.set(key, (pendingPolls.get(key) ?? 0) + 1);
+      } else {
+        pendingPolls.delete(key);
+      }
       polled += 1;
       continue;
     }
-    if (!gatewayRateLimiter.tryTakeImmediate()) return 'throttled';
+    if (!gatewayRateLimiter.tryTakeImmediate('submit')) {
+      refused.add('submit');
+      continue;
+    }
     // Claim the batch (CAS queued → submitting-*).
     const claim = await (0, _scoringPipelineStore.mutatePipeline)(r => {
       const b = r.batches.find(x => x.batchId === action.batchId);
@@ -1347,7 +1378,7 @@ async function doSubmitRelevance(run, batch, privKeyHex, context, grantAlreadyHe
           scoreComponentsJson: comps ? JSON.stringify(comps) : undefined
         });
       } catch (err) {
-        _logger.default.warn(`${TAG} batch ${batch.batchId} location-caught save failed for ${id}`, {
+        _logger.default.warn(`${TAG} batch ${batch.batchId} location-caught save failed`, {
           error: err instanceof Error ? err.message : String(err)
         });
       }
@@ -1775,6 +1806,8 @@ async function checkBatchHeld(batch, context, io) {
       submittedAt: batch.submittedAt,
       signal: io?.signal
     });
+    failedPolls.delete((0, _scoringPipelinePolicy.pendingPollKey)(batch));
+    if (failedPolls.size === 0) failureReported = false;
   } catch (err) {
     // Task: a missing JWT or a network error ends this check quietly. The batch
     // stays waiting for the next run or the next open; nothing is requeued.
@@ -1785,8 +1818,10 @@ async function checkBatchHeld(batch, context, io) {
         kind: 'error'
       };
     }
+    failedPolls.add((0, _scoringPipelinePolicy.pendingPollKey)(batch));
     // expo fetch throws a plain Error for a native cancel, and the text is localized, so non-English devices still report.
-    if (!(0, _retry.isCancellationError)(err) && !(0, _retry.isNativeFetchCancel)(err)) {
+    if (!failureReported && !(0, _retry.isCancellationError)(err) && !(0, _retry.isNativeFetchCancel)(err)) {
+      failureReported = true;
       _logger.default.captureException(err, {
         tags: {
           service: 'scoring-pipeline',
@@ -1804,6 +1839,7 @@ async function checkBatchHeld(batch, context, io) {
     const age = staleAge();
     if (age > _scoringPipelinePolicy.BATCH_STALE_MS) {
       _logger.default.warn(`${TAG} batch ${batch.batchId} fetch threw + waiting ${Math.round(age / 1000)}s — stale, requeue/fail`);
+      failedPolls.delete((0, _scoringPipelinePolicy.pendingPollKey)(batch)); // its next job is a new one
       await requeueWaitingOrFail(batch, 'stale', context);
       return {
         kind: 'requeued'
@@ -2034,9 +2070,6 @@ async function handleRelevanceResults(batch, server, context, io) {
         tags: {
           service: 'scoring-pipeline',
           step: 'save-relevance'
-        },
-        extra: {
-          candidateId: id
         }
       });
     }
@@ -2179,9 +2212,6 @@ async function applyV3NoteResults(batch, batchResults) {
         tags: {
           service: 'scoring-pipeline',
           step: 'save-v3-note'
-        },
-        extra: {
-          candidateId: id
         }
       });
     }
@@ -2195,9 +2225,6 @@ async function applyV3NoteResults(batch, batchResults) {
         tags: {
           service: 'scoring-pipeline',
           step: 'save-v3-note'
-        },
-        extra: {
-          candidateId: id
         }
       });
     }
@@ -2304,9 +2331,6 @@ async function handleReasonResults(batch, server, context) {
           tags: {
             service: 'scoring-pipeline',
             step: 'save-reason'
-          },
-          extra: {
-            candidateId: id
           }
         });
       }
@@ -2344,13 +2368,13 @@ async function handleReasonResults(batch, server, context) {
 
 /** Wait for a limiter slot on behalf of the background task, but only if one
  *  frees with at least `reserveMs` left before the deadline. False = stop. */
-async function takeTaskGrant(io, reserveMs) {
+async function takeTaskGrant(route, io, reserveMs) {
   const deadlineAt = io?.deadlineAt ?? Number.POSITIVE_INFINITY;
-  if (Date.now() + gatewayRateLimiter.msUntilNextGrant() > deadlineAt - reserveMs) {
+  if (Date.now() + gatewayRateLimiter.msUntilNextGrant(route) > deadlineAt - reserveMs) {
     return false;
   }
   try {
-    await (0, _abortRace.raceSignal)(gatewayRateLimiter.acquire('background'), io?.signal);
+    await (0, _abortRace.raceSignal)(gatewayRateLimiter.acquire(route, 'background', io?.signal), io?.signal);
     return true;
   } catch {
     return false;
@@ -2404,8 +2428,8 @@ async function submitNeedsReasonsHeld(batchId, context, io) {
   // for a slot while its deadline allows; everyone else takes one now or
   // leaves it in needs-reasons-submit for the poller.
   if (context === 'task') {
-    if (!(await takeTaskGrant(io, TASK_NO_NEW_POST_MS))) return 'deadline';
-  } else if (!gatewayRateLimiter.tryTakeImmediate()) {
+    if (!(await takeTaskGrant('submit', io, TASK_NO_NEW_POST_MS))) return 'deadline';
+  } else if (!gatewayRateLimiter.tryTakeImmediate('submit')) {
     return 'throttled';
   }
   const claim = await (0, _scoringPipelineStore.mutatePipeline)(r => {
@@ -2625,6 +2649,9 @@ async function doFinalize(run, kick = true, context) {
   await refreshUi(context);
   await (0, _scoringPipelineStore.clearPipeline)();
   stopPoller();
+  pendingPolls.clear();
+  failedPolls.clear();
+  failureReported = false;
 
   // Stamp the "last finished processing run" timestamp — cloud runs previously
   // never did this (only the on-device path in SuggestionSyncService did), so
@@ -2635,7 +2662,14 @@ async function doFinalize(run, kick = true, context) {
     const {
       useForYouStore
     } = require("../stores/for-you-store");
-    useForYouStore.getState().markProcessingRunFinished();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const {
+      finishProcessingRun,
+      firstRunOpen
+    } = require("./first-run");
+    // A first run's articles are still arriving: the sync that brings them ends it.
+    const arriving = firstRunOpen() && useForYouStore.getState().syncStatusMessage?.state === 'hydrating';
+    if (!arriving) await finishProcessingRun();
   } catch (err) {
     _logger.default.captureException(err, {
       tags: {
@@ -2834,9 +2868,8 @@ async function pollTick(context) {
   // 2. Spend free slots in rank order: notes submits, polls and (foreground
   //    only) fresh submits, lowest batchId first.
   //
-  // Cadence is governed by the gateway rate limiter (MIN_GATEWAY_INTERVAL_MS,
-  // 3s, shared with submits), not by the poll gates — `tryTakeImmediate()` is
-  // what actually paces us, and a tick that can't take a slot costs nothing.
+  // The gateway rate limiter has the last word (`tryTakeImmediate()`), one
+  // allowance for submits and one for polls.
   await runGatewayActions(context, {
     allowFreshSubmit: context === 'foreground',
     pollCap: context === 'background' ? 3 : Infinity
@@ -2887,6 +2920,8 @@ async function handlePush(requestId, context) {
     if (!snap) return;
     const batch = snap.run.batches.find(b => b.requestId === requestId && (0, _scoringPipelinePolicy.isWaiting)(b.phase));
     if (batch) {
+      // Out of allowance or paused: the poller, or the next open, collects it.
+      if (!gatewayRateLimiter.tryTakeImmediate('results')) return;
       await checkBatch(batch, context);
       return;
     }
@@ -3022,19 +3057,8 @@ function ensurePoller() {
 }
 function startPollerTimer() {
   if (pollerTimer || pollerKickTimer) return;
-  // FIRST-TICK ALIGNMENT. The submit that just ran consumed a limiter slot, so
-  // a fixed POLL_INTERVAL_MS (= MIN_GATEWAY_INTERVAL_MS - POLL_TICK_LEAD_MS)
-  // first tick lands BEFORE `nextGrantAt` whenever the submit round trip was
-  // quicker than the lead — `tryTakeImmediate()` refuses and the very first
-  // GET /results slips a whole extra interval. Measured on prod before this
-  // change: 5533ms POST → first poll, with the server's results already
-  // waiting (the decode landed 118ms after the poll). Ask the limiter when the
-  // slot actually frees instead of guessing.
-  //
-  // The +1 is not cosmetic: a timer that fires one millisecond early costs a
-  // full POLL_INTERVAL_MS, which is precisely the off-by-a-hair failure this
-  // exists to remove.
-  const firstDelay = Math.min(POLL_INTERVAL_MS, gatewayRateLimiter.msUntilNextGrant() + 1);
+  // The first tick runs at once: after a return to the app, finished jobs may
+  // have been waiting for hours.
   pollerKickTimer = setTimeout(() => {
     pollerKickTimer = null;
     void runPollerTick();
@@ -3043,7 +3067,7 @@ function startPollerTimer() {
         void runPollerTick();
       }, POLL_INTERVAL_MS);
     }
-  }, firstDelay);
+  }, 0);
 }
 function stopPollerTimer() {
   if (pollerKickTimer) {
@@ -3088,18 +3112,17 @@ function stopPoller() {
   }
 }
 
-/** Run one poller tick for a drain that yielded its slot to a higher-ranked
- *  poll or notes submit: on the next turn, or when the limiter slot frees if it
- *  is busy (a tick that fires early cannot poll, yields and kicks again, and
- *  the JS thread spins). Never inline: a tick awaits drain(), and the drain
- *  that asks is still in flight. */
+/** Run one poller tick on the next turn, for a drain that yielded to a
+ *  higher-ranked poll or notes submit. A drain yields only to an action the
+ *  limiter would let through, so the tick makes progress and this cannot spin.
+ *  Never inline: a tick awaits drain(), and the drain that asks is still in
+ *  flight. */
 function kickPollTick() {
   if (pollKickTimer || _reactNative.AppState.currentState !== 'active') return;
-  const wait = gatewayRateLimiter.msUntilNextGrant();
   pollKickTimer = setTimeout(() => {
     pollKickTimer = null;
     void runPollerTick();
-  }, wait > 0 ? wait + 1 : 0);
+  }, 0);
 }
 async function runPollerTick() {
   if (pollTickRunning) return;
@@ -3291,7 +3314,7 @@ async function advanceWaitingForBackground(opts) {
           skippedForTime = true;
           continue;
         }
-        if (!(await takeTaskGrant(io, TASK_NO_NEW_POST_MS / 3))) {
+        if (!(await takeTaskGrant('results', io, TASK_NO_NEW_POST_MS / 3))) {
           return {
             ...result,
             stoppedBy: 'deadline'
@@ -3401,7 +3424,7 @@ async function submitScoringForBackground(opts) {
         if (inFlightCount >= _scoringPipelinePolicy.MAX_IN_FLIGHT) break;
         const queued = snap.run.batches.find(b => b.phase === 'queued');
         if (!queued) break;
-        if (!(await takeTaskGrant(io, TASK_NO_NEW_POST_MS))) {
+        if (!(await takeTaskGrant('submit', io, TASK_NO_NEW_POST_MS))) {
           result.stoppedBy = 'deadline';
           break;
         }
@@ -3493,6 +3516,8 @@ function _resetForTests() {
   finalizeInFlight = null;
   lastPolledAt.clear();
   pendingPolls.clear();
+  failedPolls.clear();
+  failureReported = false;
   if (pollKickTimer) clearTimeout(pollKickTimer);
   pollKickTimer = null;
   pollTickRunning = false;
