@@ -393,6 +393,13 @@ query<'publicationDisplayNames'>('PublicationDisplayNames', (c) => ({
 query<'searchNews'>('SearchNews', (c) => ({
     searchNews: isEmpty(c) ? [] : searchHits(c, c.variables.limit),
 }));
+query<'searchNewsPage'>('SearchNewsPage', (c) => ({
+    searchNewsPage: {
+        __typename: 'NewsSearchPage',
+        hits: isEmpty(c) || c.variables.after ? [] : searchHits(c, c.variables.limit),
+        nextCursor: null,
+    },
+}));
 query<'placeSearch'>('PlaceSearch', () => ({ placeSearch: places }));
 
 // A news server's own status. Mera's API does not serve it, so it is not in schema.gql: pushed untyped.

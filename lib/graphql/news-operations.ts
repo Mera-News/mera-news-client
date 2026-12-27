@@ -39,6 +39,7 @@ export const NEWS_OPERATION_NAMES: readonly string[] = [
   'PublicationDisplayNames',
   'PublicationSourcesForNewsPublisher',
   'SearchNews',
+  'SearchNewsPage',
   'TrendingThisYear',
 ];
 

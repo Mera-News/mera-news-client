@@ -527,6 +527,14 @@ export type NewsSearchHit = {
   title_en: Scalars['String']['output'];
 };
 
+/** One page of searchNews hits. Best effort: each page ranks the same frozen 48h window again, so a hit can repeat or be missed across pages. */
+export type NewsSearchPage = {
+  __typename?: 'NewsSearchPage';
+  hits: Array<NewsSearchHit>;
+  /** Passed as after, reads the next page. Null on the last page, or 2500 hits deep. */
+  nextCursor?: Maybe<Scalars['String']['output']>;
+};
+
 /** Monotonic onboarding progress marker. Values: NOTIFICATIONS, PROCESSING_MODE, PERSONA_CHAT, FINISHED. The user resumes at this stage on app launch; only FINISHED skips the wizard. */
 export enum OnboardingStage {
   Finished = 'FINISHED',
@@ -774,6 +782,8 @@ export type Query = {
   searchArticlesVector: EmbeddingSearchResponse;
   /** Hybrid text + semantic search over the last 48h of articles. Headline-only results — hydrate ids via articlesForTopicsByIds. Capped at 25 results. */
   searchNews: Array<NewsSearchHit>;
+  /** searchNews in pages. The first page freezes the 48h window into nextCursor; paging is best effort: each page ranks that window again, and a re-ranked live corpus can repeat or skip an item between pages. At most 100 hits per page and 2500 in all. */
+  searchNewsPage: NewsSearchPage;
   searchPublishers: SearchPublishersResponse;
   /** A country's precomputed, cluster-deduplicated top headlines (each big story appears once), paged over the materialized edition. A null or "GLOBAL" countryCode spans all countries. windowHours ranks the stories most covered in the last 6, 12, 24 (default) or 48 hours. Falls back to the live path (editionBuiltAt: null) when no edition exists yet. */
   topHeadlinesForCountry: TopHeadlinesForCountryResponse;
@@ -997,6 +1007,13 @@ export type QuerySearchArticlesVectorArgs = {
 
 
 export type QuerySearchNewsArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  query: Scalars['String']['input'];
+};
+
+
+export type QuerySearchNewsPageArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
   limit?: InputMaybe<Scalars['Int']['input']>;
   query: Scalars['String']['input'];
 };

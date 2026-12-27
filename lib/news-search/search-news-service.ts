@@ -26,6 +26,7 @@
 // `{ ok: false, kind }` so callers never need a try/catch of their own.
 
 import { gql } from '@apollo/client';
+import { CombinedGraphQLErrors } from '@apollo/client/errors';
 import client from '@/lib/platform/apollo-client';
 import logger from '@/lib/logger';
 import type { NewsSearchHit } from '@/lib/generated/graphql-types';
@@ -57,11 +58,62 @@ const SEARCH_NEWS = gql`
   }
 `;
 
+/** The server refuses a longer query to `searchNewsPage`. */
+const SEARCH_NEWS_MAX_QUERY_LENGTH = 200;
+
+const SEARCH_NEWS_PAGE = gql`
+  query SearchNewsPage($query: String!, $limit: Int, $after: String) {
+    searchNewsPage(query: $query, limit: $limit, after: $after) {
+      hits {
+        _id
+        title_en
+        image_url
+        publication_name
+        country_code
+        pubDate
+        score
+      }
+      nextCursor
+    }
+  }
+`;
+
+let pagingUnsupported = false;
+
+export function __resetSearchPagingSupport(): void {
+  pagingUnsupported = false;
+}
+
 export type NewsSearchErrorKind = 'not-subscribed' | 'unknown';
 
 export type NewsSearchResult =
   | { readonly ok: true; readonly hits: NewsSearchHit[] }
   | { readonly ok: false; readonly kind: NewsSearchErrorKind };
+
+export type NewsSearchPageResult =
+  | { readonly ok: true; readonly hits: NewsSearchHit[]; readonly nextCursor: string | null }
+  | { readonly ok: false; readonly kind: NewsSearchErrorKind };
+
+/** The query never leaves in a report: only its length does. */
+function reportFailure(error: unknown, method: string, queryLength: number): NewsSearchErrorKind {
+  const kind: NewsSearchErrorKind = isNotSubscribedError(error) ? 'not-subscribed' : 'unknown';
+  // A 402 here is Mera News Free working as designed, same as the other
+  // guarded AI queries — a breadcrumb is enough, not a Sentry exception.
+  if (kind === 'not-subscribed') {
+    logger.addBreadcrumb(
+      `[news-search-service] ${method} NOT_SUBSCRIBED`,
+      'news-search',
+      { queryLength },
+      'warning',
+    );
+  } else {
+    logger.captureException(error, {
+      tags: { service: 'news-search-service', method },
+      extra: { queryLength },
+    });
+  }
+  return kind;
+}
 
 /**
  * Run the search. `query` is trimmed here as well as by callers — a query that
@@ -88,23 +140,55 @@ export async function searchNews(
     });
     return { ok: true, hits: data?.searchNews ?? [] };
   } catch (error) {
-    const kind: NewsSearchErrorKind = isNotSubscribedError(error) ? 'not-subscribed' : 'unknown';
-    if (bestEffort) return { ok: false, kind };
-    // A 402 here is Mera News Free working as designed, same as the other
-    // guarded AI queries — a breadcrumb is enough, not a Sentry exception.
-    if (kind === 'not-subscribed') {
-      logger.addBreadcrumb(
-        '[news-search-service] searchNews NOT_SUBSCRIBED',
-        'news-search',
-        { queryLength: trimmed.length },
-        'warning',
-      );
-    } else {
-      logger.captureException(error, {
-        tags: { service: 'news-search-service', method: 'searchNews' },
-        extra: { queryLength: trimmed.length },
-      });
+    if (bestEffort) {
+      return { ok: false, kind: isNotSubscribedError(error) ? 'not-subscribed' : 'unknown' };
     }
-    return { ok: false, kind };
+    return { ok: false, kind: reportFailure(error, 'searchNews', trimmed.length) };
   }
+}
+
+/**
+ * One page of search results. `after` is the `nextCursor` of the page before; a null
+ * `nextCursor` is the end. A server or pod without `searchNewsPage` answers with the one
+ * page `searchNews` has, for the rest of the session.
+ */
+export async function searchNewsPage(
+  query: string,
+  after: string | null = null,
+): Promise<NewsSearchPageResult> {
+  const trimmed = query.trim();
+  if (trimmed.length < SEARCH_NEWS_MIN_QUERY_LENGTH) {
+    return { ok: true, hits: [], nextCursor: null };
+  }
+
+  if (!pagingUnsupported) {
+    try {
+      const { data } = await client.query<{
+        searchNewsPage: { hits: NewsSearchHit[]; nextCursor: string | null };
+      }>({
+        query: SEARCH_NEWS_PAGE,
+        variables: {
+          query: trimmed.slice(0, SEARCH_NEWS_MAX_QUERY_LENGTH),
+          limit: SEARCH_NEWS_MAX_RESULTS,
+          after,
+        },
+        fetchPolicy: 'no-cache',
+        context: { expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'] },
+      });
+      const page = data?.searchNewsPage;
+      return { ok: true, hits: page?.hits ?? [], nextCursor: page?.nextCursor ?? null };
+    } catch (error) {
+      const codes = CombinedGraphQLErrors.is(error)
+        ? error.errors.map((e) => e.extensions?.code)
+        : [];
+      if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) {
+        return { ok: false, kind: reportFailure(error, 'searchNewsPage', trimmed.length) };
+      }
+      pagingUnsupported = true;
+    }
+  }
+
+  if (after) return { ok: true, hits: [], nextCursor: null };
+  const result = await searchNews(trimmed);
+  return result.ok ? { ...result, nextCursor: null } : result;
 }
