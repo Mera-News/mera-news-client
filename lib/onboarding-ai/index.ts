@@ -5,7 +5,7 @@ import type { Place } from '../mera-harness';
 import { isOnDeviceMode } from '../llm/on-device-gate';
 import { lookupPlace } from '../place-service';
 import { allLatin, cleanModelText, isNonLatin, namesKept, records, text, undated } from './clean';
-import { aboutTyped, headlineShows, goesOn, narrowPool, sameFollow, sharedWords, telling, type PoolHeadline } from './follow-match';
+import { aboutMeant, aboutTyped, headlineShows, goesOn, narrowPool, sameFollow, sharedWords, type PoolHeadline } from './follow-match';
 import { followPool } from './follow-pool';
 import { FACT_KINDS, MAX_FACT_VERSIONS, MAX_FOLLOW_HEADLINES, MAX_FOLLOW_OPTIONS, MAX_HINTS, MAX_PLACES, MAX_TODAY_TOPICS, type FactKind } from './prompts';
 import { runTask, type OnboardingCallOptions } from './run';
@@ -131,8 +131,16 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const OPEN_KNOWN = /^(dispute|court|investigation|law|plan|shortage|strike|takeover|war|crisis)$/i;
 
 /** An accusation a headline reports, which a story's own name would state as a fact. */
-const ACCUSES = /\s*\b(alleged\s+)?(cover[\s-]?ups?|hoax|smears?)\b(\s+(allegations?|claims?|accusations?))?/gi;
+const ACCUSES = /\s*\b(alleged\s+)?(cover[\s-]?ups?|hoax)\b(\s+(allegations?|claims?|accusations?))?/gi;
 const fair = (v: unknown): string => undated(text(v).replace(ACCUSES, ''));
+
+/** What someone is said to have done. From memory it names no story with a person in it, and an allegation names none at all. */
+const ALLEGED = /\b(allegations?|alleged|accus\w*|guilt\w*)\b/i;
+const CRIME = /\b(abus\w*|assaults?|brib\w*|corrupt\w*|crim\w*|embezzl\w*|fraud\w*|harass\w*|launder\w*|misconduct|murder\w*|rap(e|es|ist)|traffick\w*)\b/i;
+const nameable = ({ label, search, person }: { label: string; search: string; person: string }): boolean => {
+  const name = `${search} ${label}`;
+  return person !== 'private' && !ALLEGED.test(name) && (person === 'none' || !CRIME.test(name));
+};
 
 // The typed text is not taken: a model row equal to it replaces the reader's own row.
 function followRows(value: unknown, { typed, language, headline, country, picked, sent }: Asked): FollowSuggestion[] {
@@ -141,8 +149,11 @@ function followRows(value: unknown, { typed, language, headline, country, picked
   const meant = (Array.isArray(said) ? said : []).map(undated).filter(Boolean);
   const rows: FollowSuggestion[] = [];
   const add = (label: string, search: string, about: readonly string[], known?: true) => {
-    if (rows.length === MAX_FOLLOW_OPTIONS || !label || !search || taken.has(norm(label)) || taken.has(norm(search))) return;
-    if (rows.some((o) => sameFollow(o.search, search, about))) return;
+    // Two searches can carry one name on screen; the words set aside are English, so only there.
+    const twin = rows.find((o) => sameFollow(o.search, search, about) || (language === 'en' && known && sameFollow(o.label, label, about, 1)));
+    // A row left in Latin script is dropped later, so it takes the label that is in the reader's.
+    if (twin && isNonLatin(language) && allLatin(twin.label) && label && !allLatin(label)) twin.label = label;
+    if (twin || rows.length === MAX_FOLLOW_OPTIONS || !label || !search || taken.has(norm(label)) || taken.has(norm(search))) return;
     taken.add(norm(label)).add(norm(search));
     rows.push({ label, search, ...(known && { known }) });
   };
@@ -161,14 +172,16 @@ function followRows(value: unknown, { typed, language, headline, country, picked
   }
   // Under those, the long-running stories Mera knows itself: no headline to hold them to, so only their own words.
   if (headline) return rows;
-  const known = told('known').filter((r) => OPEN_KNOWN.test(text(r.kind))).map((r) => ({ label: fair(r.label), search: fair(r.search) }));
-  const about = [typed, country, ...sharedWords(known.map((k) => k.search))];
-  // One word of what was meant is enough here ("asylum" of "asylum seekers"): Mera was asked for nothing else.
-  const subjects = meant.flatMap((m) => telling(m, country));
+  const known = told('known')
+    .filter((r) => OPEN_KNOWN.test(text(r.kind)))
+    .map((r) => ({ label: fair(r.label), search: fair(r.search), person: text(r.person).toLowerCase() }))
+    .filter(nameable);
+  const about = [typed, country, ...sharedWords(meant), ...sharedWords(known.map((k) => k.search))];
   // From memory, the typed words again are no story; the reader's own row holds them.
   taken.add(norm(typed));
   for (const { label, search } of known) {
-    if (!goesOn(typed, label, search, country) || !aboutTyped(typed, subjects, { title: label, en: search }, search)) continue;
+    if (!goesOn(typed, label, search, country) || !aboutMeant(typed, meant, label, search, country)) continue;
+    if (picked.some((p) => sameFollow(p, search, about))) continue;
     // One label for every row ("Climate change") tells an English reader nothing; the search says which story it is.
     add(language === 'en' && (!label || taken.has(norm(label))) ? capital(search) : label, search, about, true);
   }

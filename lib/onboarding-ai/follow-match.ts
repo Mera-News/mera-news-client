@@ -113,13 +113,13 @@ export function namesFromPool(typed: string, pool: readonly PoolHeadline[]): { l
 // ── A headline that shows a story ─────────────────────────────────────────────
 
 /** Words of a search that could only be there because of the story; short ones count in capitals or with a digit (EU, GPT-6). */
-export function telling(search: string, country: string): string[] {
+function telling(search: string, country: string): string[] {
   const home = new Set(wordsOf(country));
   const all = joined(search).split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2 || /^[\p{Lu}\p{N}]{2}$/u.test(w)).map(fold).filter((w) => !PLAIN_WORDS.has(w));
   const own = all.filter((w) => !home.has(w));
   return own.length > 0 ? own : all;
 }
-const stem = (w: string): string => w.replace(w.length > 4 ? /(ies|es|s|ing|ed|e)$/u : w.length === 4 ? /[se]$/u : /$^/u, '');
+const stem = (w: string): string => w.replace(w.length > 4 ? /(?<=.{3})(ies|es|s|ing|ed|e)$/u : w.length === 4 ? /[se]$/u : /$^/u, '');
 
 const shown = (words: string[], headline: string): boolean[] => {
   const there = new Set(wordsOf(headline).map(stem));
@@ -164,6 +164,17 @@ export function sharedWords(names: readonly string[]): string[] {
   return [...new Set(names.flatMap((n) => telling(n, '')))].filter((w) => names.filter((n) => shown([w], n)[0]).length > names.length / 2);
 }
 
+/**
+ * Whether a story Mera knows itself is about the typed words. One telling word of what was meant is enough
+ * ("asylum" of "asylum seekers"), as Mera was asked for nothing else.
+ */
+export function aboutMeant(typed: string, meant: readonly string[], label: string, search: string, country: string): boolean {
+  const words = typedWords(typed);
+  const found = started(words, { title: label, en: search }).length;
+  if (found > 0 && (meant.length === 0 || (found === words.length && words.every((w) => w.length > 4 || UNSPACED.test(w))))) return true;
+  return shown(meant.flatMap((m) => telling(m, country)), search).some(Boolean);
+}
+
 /** What a search page or a shop answers, not a story that goes on. */
 const NO_STORY = /\b(tickets?|tour dates|schedules?|fixtures?|line-?up|highlights|live ?stream)\b/i;
 
@@ -173,10 +184,10 @@ export function goesOn(typed: string, label: string, search: string, country: st
   return !NO_STORY.test(`${label} ${search}`) && telling(search, country).some((w) => !said.has(stem(w)));
 }
 
-/** Two names for one story: half or more of the shorter one's words are in the other, what was typed set aside. */
-export function sameFollow(a: string, b: string, meant: readonly string[]): boolean {
+/** Two names for one story: half or more (`share`) of the shorter one's words are in the other, what was typed set aside. */
+export function sameFollow(a: string, b: string, meant: readonly string[], share = 0.5): boolean {
   const about = new Set(meant.flatMap(wordsOf).map(stem));
   const [x, y] = [a, b].map((s) => [...new Set(telling(s, '').map(stem))].filter((w) => !about.has(w)));
   if (x.length === 0 || y.length === 0) return x.length === y.length;
-  return x.filter((w) => y.includes(w)).length >= Math.min(x.length, y.length) / 2;
+  return x.filter((w) => y.includes(w)).length >= Math.min(x.length, y.length) * share;
 }

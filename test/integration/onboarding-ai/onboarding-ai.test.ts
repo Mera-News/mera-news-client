@@ -295,6 +295,61 @@ describe('cloud mode', () => {
       expect(await labels(value, 'epstein files', { language: 'nl' })).toEqual(['epstein files', 'Epstein estate lawsuits']);
     });
 
+    it.each([
+      ['european uni', ['European Union', 'EU'], 'EU migration pact dispute'],
+      ['united nat', ['United Nations', 'UN'], 'UN funding cuts'],
+      ['verenigde staten', ['United States', 'US'], 'US tariffs court case'],
+      ['kunstmatige', ['artificial intelligence', 'AI'], 'AI copyright lawsuits'],
+    ])('count initials as a word of what was meant: %s', async (typed, meant, search) => {
+      expect(await labels({ meant, options: [], known: [known(search)] }, typed)).toEqual([typed, search]);
+    });
+
+    it('name no private person, and no crime beside a person', async () => {
+      expect(await labels({ meant: ['Donald Trump', 'Joe Biden', 'pension fraud'], options: [], known: [
+        known('Trump sexual abuse allegations', { person: 'public' }),
+        known('Biden family corruption investigation', { person: 'public' }),
+        known('Biden bribery case'),
+        known('Trump accusations by Jan Testerman', { person: 'private' }),
+        known('Trump neighbour dispute', { person: 'private' }),
+        known('Trump tariffs court case', { person: 'public' }),
+        known('Pension fraud case', { kind: 'court', person: 'none' }),
+      ] }, 'biden trump')).toEqual(['biden trump', 'Trump tariffs court case', 'Pension fraud case']);
+    });
+
+    it('keep a word that only looks like an accusation', async () => {
+      const search = 'Cervical smear test shortage';
+      expect(await labels({ meant: ['cervical smear'], options: [], known: [known(search, { kind: 'shortage' })] }, 'cervical')).toEqual(['cervical', search]);
+    });
+
+    it('stay apart when only the subject is the same word, also when few of them say it', async () => {
+      const mixed = ['Netherlands housing shortage', 'Netherlands housing affordability', 'Netherlands Airbnb ban', 'Netherlands health premiums'].map((s) => known(s));
+      expect(await labels({ meant: ['housing shortage', 'housing crisis'], options: [], known: mixed }, 'woningnood'))
+        .toEqual(['woningnood', 'Netherlands housing shortage', 'Netherlands housing affordability']);
+    });
+
+    it('are one row when their names on screen say the same, whatever they search for', async () => {
+      const twins = [known('Epstein files US Justice Department', { label: 'Epstein files release demand' }), known('Epstein files Democrats', { label: 'Jeffrey Epstein files release demand' })];
+      expect(await labels({ meant: ['Epstein files', 'Jeffrey Epstein'], options: [], known: twins })).toEqual(['epstein files', 'Epstein files release demand']);
+    });
+
+    it("lend their label to the same headline story when that one is not in the reader's script", async () => {
+      server.use(news(['Democrats demand Epstein files']), ...mockGateway(reply({
+        meant: ['Epstein files'],
+        options: [{ headline: 1, label: 'Epstein files demand', search: 'Democrats demand Epstein files' }],
+        known: [known('Epstein files demand', { label: 'एपस्टीन फाइलों की मांग' }), known('Epstein estate lawsuits', { label: 'एपस्टीन संपत्ति मुकदमे' })],
+      })));
+      expect((await complete({ typed: 'एपस्टीन', country: NL, picked: [] }, { language: 'hi' }))?.slice(1)).toEqual([
+        { label: 'एपस्टीन फाइलों की मांग', search: 'Democrats demand Epstein files' },
+        { label: 'एपस्टीन संपत्ति मुकदमे', search: 'Epstein estate lawsuits', known: true },
+      ]);
+    });
+
+    it('leave out a story already picked, also in other words', async () => {
+      server.use(...mockGateway(reply({ meant: ['Epstein files'], options: [], known: [known('Epstein bank settlement talks'), known('Epstein estate lawsuits')] })));
+      const rows = await complete({ typed: 'epstein files', country: NL, picked: ['Epstein bank settlement'] }, OPTS);
+      expect(rows?.map((r) => r.label)).toEqual(['epstein files', 'Epstein estate lawsuits']);
+    });
+
     it("are not added to an article's own headline", async () => {
       expect(await labels({ meant: ['rent caps'], options: [], known: [known('rent caps appeal')] }, 'Judges cap rents again', OPTS, true)).toEqual(['Judges cap rents again']);
     });

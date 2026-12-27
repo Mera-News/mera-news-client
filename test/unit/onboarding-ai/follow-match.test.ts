@@ -85,6 +85,7 @@ describe('aboutTyped', () => {
     // The headline has to say some of it: a search says whatever Mera puts there.
     ['epst', ['Jeffrey Epstein'], 'New Epstein files row', 'Jeffrey Epstein files', true],
     ['gaza', ['Gaza', 'Gaza war'], 'Russia attacks Kyiv after truce', 'Russia attacks Gaza Kyiv', false],
+    ['verenigde staten', ['United States', 'US'], 'Fine for using a phone holder', 'phone holder fine', false],
     ['stikst', ['nitrogen', 'nitrogen crisis'], 'Health premiums rise', 'health premiums nitrogen', false],
     ['form', ['form'], 'Former minister jailed', 'minister jailed', false],
     ['junior doc', ['junior doctors'], 'Vinicius Junior to Arsenal', 'Vinicius Junior', false],

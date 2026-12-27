@@ -33,10 +33,11 @@ async function towns(language: string): Promise<PoolHeadline[]> {
   return pages.flat().map(poolHeadline(language));
 }
 
-/** The world's long-running stories come last, so the headlines before them keep their numbers when they arrive. */
+/** The world's long-running stories come last, so the headlines before them keep their numbers, and the reader's own titles, when they arrive. */
 const withWorld = async (headlines: Promise<PoolHeadline[] | null>, language: string): Promise<PoolHeadline[] | null> => {
   const pool = await headlines;
-  return pool && [...new Map([...pool, ...worldHeadlines(language)].map((h) => [h.en, h])).values()];
+  const seen = new Set<string>();
+  return pool && [...pool, ...worldHeadlines(language)].filter((h) => !seen.has(h.en) && seen.add(h.en));
 };
 
 /**

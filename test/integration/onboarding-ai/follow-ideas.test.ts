@@ -8,6 +8,7 @@ import { ProcessingMode } from '@/lib/generated/graphql-types';
 import { useMeraProtocolStore } from '@/lib/stores/mera-protocol-store';
 import { useNetworkStore } from '@/lib/stores/network-store';
 import { authState, gatewayCalls, mockGateway, mockGql, sentryCalls, server } from '@/test/helpers';
+import { installLlama, llamaCalls } from '@/test/integration/chat/_helpers';
 import { fakeClock, resetTransport, run } from '@/test/integration/chat/transport/transport-kit';
 
 const name = (search: string, text?: string) => ({ search, ...(text ? { text } : {}) });
@@ -245,4 +246,32 @@ it("adds the world's headlines on each checked story to the typed suggestions' p
   await titles('nl');
   // The hush money trial is over, so it is not searched, and no story is searched twice.
   expect(names).toEqual(checked);
+});
+
+it("keeps the reader's own title of a headline that is also one of a world story", async () => {
+  serve();
+  const TALKS = 'Ukraine and Russia talk';
+  server.use(
+    mockGql('GetHeadlineTitles', () => ({ worldHeadlines: { headlines: [{ article: { title: 'Oekraïne en Rusland praten', title_en_internal_only: TALKS, original_language_code: 'nl' } }] } })),
+    mockGql('SearchNews', () => ({ searchNews: [{ _id: 'a', title_en: TALKS, image_url: null, publication_name: null, country_code: null, pubDate: null, score: 1 }] })),
+  );
+  await run(followPool('NL', 'nl'), 60_000, 5);
+  await run(warmWorldStories('nl').live);
+  await run(new Promise((r) => setTimeout(r, 500)));
+  expect(await run(followPool('NL', 'nl', true), 60_000, 5)).toEqual([{ title: 'Oekraïne en Rusland praten', en: TALKS }]);
+});
+
+it.each([
+  ['a field that opens names the world stories', ProcessingMode.Cloud, false, 1],
+  ['a pause in typing does not', ProcessingMode.Cloud, true, 0],
+  ["nor does the phone's own model", ProcessingMode.OnDevice, false, 0],
+])('%s', async (_name, processingMode, typing, times) => {
+  serve();
+  installLlama({ tokens: ['{}'] });
+  useMeraProtocolStore.setState({ processingMode });
+  await run(followPool('NL', 'en', typing), 60_000, 5);
+  await run(new Promise((r) => setTimeout(r, 500)));
+  expect(gatewayCalls('chat')).toHaveLength(times);
+  expect(searched).toHaveLength(times);
+  expect(llamaCalls()).toHaveLength(0);
 });
