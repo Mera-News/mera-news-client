@@ -130,6 +130,10 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** What a story Mera knows itself may be; a bare subject or one event is none. */
 const OPEN_KNOWN = /^(dispute|court|investigation|law|plan|shortage|strike|takeover|war|crisis)$/i;
 
+/** An accusation a headline reports, which a story's own name would state as a fact. */
+const ACCUSES = /\s*\b(alleged\s+)?(cover[\s-]?ups?|hoax|smears?)\b(\s+(allegations?|claims?|accusations?))?/gi;
+const fair = (v: unknown): string => undated(text(v).replace(ACCUSES, ''));
+
 // The typed text is not taken: a model row equal to it replaces the reader's own row.
 function followRows(value: unknown, { typed, language, headline, country, picked, sent }: Asked): FollowSuggestion[] {
   const taken = new Set(picked.map(norm));
@@ -142,20 +146,22 @@ function followRows(value: unknown, { typed, language, headline, country, picked
     taken.add(norm(label)).add(norm(search));
     rows.push({ label, search, ...(known && { known }) });
   };
-  for (const r of records(value, 'options')) {
-    const search = undated(r.search);
+  // A name in another language cannot be mended word by word, so that row goes.
+  const told = (key: string) => records(value, key).filter((r) => language === 'en' || fair(r.search) === undated(r.search));
+  for (const r of told('options')) {
+    const search = fair(r.search);
     const h = sent[Number(r.headline) - 1];
     if (!h) continue;
     const holds = (name: string) => headlineShows(name, h.en, country, headline ? '' : typed);
     if (!holds(search)) continue;
     if (!headline && !aboutTyped(typed, meant, h, search)) continue;
     // An English label the headline does not hold ("Glastonbury Tickets") gives way to the search it does hold.
-    const named = text(r.label);
+    const named = fair(r.label);
     add(language !== 'en' || holds(named) ? named : capital(search), search, headline ? [] : [typed, ...meant]);
   }
   // Under those, the long-running stories Mera knows itself: no headline to hold them to, so only their own words.
   if (headline) return rows;
-  const known = records(value, 'known').filter((r) => OPEN_KNOWN.test(text(r.kind))).map((r) => ({ label: undated(r.label), search: undated(r.search) }));
+  const known = told('known').filter((r) => OPEN_KNOWN.test(text(r.kind))).map((r) => ({ label: fair(r.label), search: fair(r.search) }));
   const about = [typed, country, ...sharedWords(known.map((k) => k.search))];
   // One word of what was meant is enough here ("asylum" of "asylum seekers"): Mera was asked for nothing else.
   const subjects = meant.flatMap((m) => telling(m, country));

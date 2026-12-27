@@ -287,6 +287,14 @@ describe('cloud mode', () => {
         .toEqual(['epstein files', 'Vrijgave Epstein']);
     });
 
+    it('never state an accusation as the name of a story', async () => {
+      const value = { meant: ['Epstein'], options: [], known: [
+        known('Epstein bank cover-up allegations', { label: 'Epstein bank cover-up' }), known('Epstein estate lawsuits', { kind: 'court' }),
+      ] };
+      expect(await labels(value)).toEqual(['epstein files', 'Epstein bank', 'Epstein estate lawsuits']);
+      expect(await labels(value, 'epstein files', { language: 'nl' })).toEqual(['epstein files', 'Epstein estate lawsuits']);
+    });
+
     it("are not added to an article's own headline", async () => {
       expect(await labels({ meant: ['rent caps'], options: [], known: [known('rent caps appeal')] }, 'Judges cap rents again', OPTS, true)).toEqual(['Judges cap rents again']);
     });
