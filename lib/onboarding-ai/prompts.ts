@@ -173,7 +173,7 @@ function message(input: OnboardingPromptInput, base: PromptBase, languageName: s
       break;
     case 'clean-fact':
       if (input.place) lines.push(line('Lives in', input.place));
-      lines.push(line('Typed after "I"', input.typed, 200));
+      lines.push(line('Typed', input.typed, 200));
       break;
   }
   return lines.join('\n');

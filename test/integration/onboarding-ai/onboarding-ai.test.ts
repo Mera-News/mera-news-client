@@ -559,6 +559,14 @@ describe('cloud mode', () => {
     expect((await run(cleanFact({ typed: 'speel cello', country: NL }, OPTS)))?.[0]).not.toHaveProperty('ask');
   });
 
+  it('asks nothing back about someone else', async () => {
+    server.use(...mockGateway(reply({
+      versions: [{ display: 'Mijn broer werkt in Oslo', statement: 'Has a brother working in Oslo', kind: 'family' }],
+      ask: { question: 'Waar woon je?', options: ['Amsterdam'] },
+    })));
+    expect((await run(cleanFact({ typed: 'mijn broer werkt in Oslo', country: NL }, OPTS)))?.[0]).not.toHaveProperty('ask');
+  });
+
   it('reads a home kind written in capitals or as home or location as residence, so the home key is not lost', async () => {
     server.use(...mockGateway(reply({ versions: [
       { display: 'Ik woon in Amsterdam', statement: 'Lives in Amsterdam', kind: 'Residence' },

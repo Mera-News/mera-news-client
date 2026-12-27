@@ -291,7 +291,7 @@ export async function suggestPlaces(
 
 const HOME_KIND_WORDS = new Set(['home', 'location', 'residency']);
 
-/** What the reader typed after "I", as up to three readings per fact (a text can hold several facts):
+/** What the reader typed for Mera to know, as up to three readings per fact (a text can hold several facts):
  *  shown text, English statement, topic skill. The first fact's readings come first. */
 function readAsk(raw: unknown): FactVersion['ask'] | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -344,6 +344,7 @@ export async function cleanFact(
   const whole = out.length === 1 && Array.isArray(things) && things.length === 1 && namesKept(typed, out[0].statement);
   if (!whole) for (const v of out) delete v.same;
   const ask = readAsk((value as { ask?: unknown } | null)?.ask);
-  if (ask && out.length > 0) out[0] = { ...out[0], ask };
+  // About someone else the model asked where the reader lives, whatever the prompt said.
+  if (ask && out.some((v) => v.skillId !== 'topics/family')) out[0] = { ...out[0], ask };
   return out;
 }
