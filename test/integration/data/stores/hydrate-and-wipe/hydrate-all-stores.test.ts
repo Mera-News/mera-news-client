@@ -291,6 +291,14 @@ describe('hydrateAllStores: publication display names follow the app language', 
     expect(usePublicationDisplayStore.getState().names['BBC News']).toBe('BBC Nachrichten');
   });
 
+  it('asks for the original names when the reader switched them on in an earlier session', async () => {
+    await setSetting('app_language', 'es');
+    await setSetting('original_publication_names', '1');
+    await run();
+    await until(() => sentFor('original'), 'the PublicationDisplayNames request');
+    expect(sentFor('es')).toBe(false);
+  });
+
   it('wires it while an unrelated hydrate is still pending, not after everything', async () => {
     await setSetting('app_language', 'es');
     const hold = holdSettingRead('related_articles_sort');

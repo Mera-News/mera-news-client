@@ -18,7 +18,9 @@ import {
   PUBLICATION_DISPLAY_DEBOUNCE_MS,
   PublicationDisplayUnsupportedError,
   type PublicationDisplayStore,
+  useOriginalPublicationStore,
 } from '@/lib/stores/publication-display-store';
+import { useOriginalPublicationNamesStore } from '@/lib/stores/original-publication-names-store';
 import { useForYouStore } from '@/lib/stores/for-you-store';
 import { graphql, HttpResponse, mockGqlError, server, useFakeClock } from '@/test/helpers';
 import { failTransport, rejectionOf, resetNetworkMemory, serve, spyLogger, type Vars } from './kit';
@@ -45,6 +47,17 @@ const serveDisplayNames = () =>
 async function until(done: () => boolean, maxMs = 5_000) {
   for (let t = 0; t < maxMs && !done(); t += 50) await jest.advanceTimersByTimeAsync(50);
   if (!done()) throw new Error('condition not met');
+}
+
+const HOUR = 60 * 60 * 1000;
+
+/** A `done` for `until`: true once the settings row exists. */
+function rowWritten(key: string) {
+  let raw: string | null = null;
+  return () => {
+    void getSetting(key).then((r) => (raw = r));
+    return raw !== null;
+  };
 }
 
 describe('serverLocaleFor', () => {
@@ -265,6 +278,75 @@ describe('installPublicationDisplayNames', () => {
 
     second.switchTo('de');
     await until(() => store.getState().language === 'de');
+  });
+
+  it('asks for the original names while the reader has them switched on, and offline shows them from the cache', async () => {
+    const seen = serve('PublicationDisplayNames', (v) => ({
+      publicationDisplayNames: [{ name: 'Dainik Bhaskar', displayName: `${v.language}:Dainik Bhaskar` }],
+    }));
+    const source = languages('hi');
+    await installPublicationDisplayNames(store, source);
+    store.getState().request('Dainik Bhaskar');
+    await until(() => store.getState().names['Dainik Bhaskar'] === 'hi:Dainik Bhaskar');
+
+    useOriginalPublicationNamesStore.getState().setOriginalNames(true);
+    await until(() => store.getState().names['Dainik Bhaskar'] === 'original:Dainik Bhaskar');
+    // A language change while the switch is on changes no name.
+    source.switchTo('fr');
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(seen.map((v: Vars) => v.language)).toEqual(['hi', 'original']);
+    await until(rowWritten('publication_display_names:original'));
+    expect(await getSetting('original_publication_names')).toBe('1');
+
+    // Relaunch, offline.
+    server.use(failTransport('PublicationDisplayNames'));
+    useOriginalPublicationNamesStore.setState({ originalNames: false, hydrated: false });
+    await useOriginalPublicationNamesStore.getState().hydrate();
+    const relaunched = createPublicationDisplayStore();
+    await installPublicationDisplayNames(relaunched, languages('hi'));
+    expect(relaunched.getState().names).toEqual({ 'Dainik Bhaskar': 'original:Dainik Bhaskar' });
+
+    useOriginalPublicationNamesStore.getState().setOriginalNames(false);
+    await until(() => relaunched.getState().names['Dainik Bhaskar'] === 'hi:Dainik Bhaskar');
+  });
+
+  it('answers View original from its own store and cache, leaving the shown names alone', async () => {
+    serve('PublicationDisplayNames', (v) => ({
+      publicationDisplayNames: [{ name: 'Aaj Tak', displayName: `${v.language}:Aaj Tak` }],
+    }));
+    await installPublicationDisplayNames(store, languages('en'));
+
+    useOriginalPublicationStore.getState().request('Aaj Tak');
+    await until(() => useOriginalPublicationStore.getState().names['Aaj Tak'] === 'original:Aaj Tak');
+
+    expect(store.getState().names).toEqual({});
+    await until(rowWritten('publication_display_names:original:view'));
+    expect(await getSetting('publication_display_names:original')).toBeNull();
+  });
+
+  it.each([
+    ['while the app stays open', false],
+    ['after a relaunch', true],
+  ])('asks again for a name older than a day %s, though newer names were saved since', async (_label, relaunch) => {
+    await setSetting(
+      'publication_display_names:hi',
+      JSON.stringify({ savedAt: Date.now() - 23 * HOUR, names: { Old: 'Old (cache)' } }),
+    );
+    const seen = serveDisplayNames();
+    await installPublicationDisplayNames(store, languages('hi'));
+    store.getState().request('New');
+    await until(() => store.getState().names.New !== undefined);
+    await jest.advanceTimersByTimeAsync(2 * HOUR);
+
+    let current = store;
+    if (relaunch) {
+      current = createPublicationDisplayStore();
+      await installPublicationDisplayNames(current, languages('hi'));
+    }
+    current.getState().request('Old');
+    await until(() => current.getState().names.Old === 'Display Old');
+
+    expect(seen.map((v: Vars) => v.names)).toEqual([['New'], ['Old']]);
   });
 
   it('stops asking for the rest of the session once the server answers GRAPHQL_VALIDATION_FAILED', async () => {

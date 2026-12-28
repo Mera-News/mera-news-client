@@ -116,6 +116,7 @@ export const BACKUP_SETTING_KEYS: readonly string[] = [
   'theme',
   'text_scale',
   'blur_images',
+  'original_publication_names',
   'chat_thinking',
   'static_gradient',
   'startup_tab',
