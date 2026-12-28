@@ -1,54 +1,34 @@
 # mera-news-client
 
-All of the logic behind Mera News, without its interface. It holds the data models, services, stores, scheduler, scoring, chat and the prompt harness. A host app or a self-hosted server supplies the platform and builds the interface on top.
+The logic of Mera News without its screens: data models, services, scoring, chat and the prompt harness.
 
-Mera News reads headlines and links to the publisher. It does not summarise articles. This package follows the same rule.
+## Where this fits
 
-The Mera News phone app is one host. A self-hosted server can be another.
+Most people want [the app](https://github.com/Mera-News/mera-app), or to [run Mera News themselves](https://github.com/Mera-News/mera-news-pod).\
+This repository is for developers who change the logic the app and the pod share, or build their own host on it.
 
-## Layout
+A host is the program around this package: the phone app is one, the pod is another. The host supplies the platform (storage, network, database) and builds the interface.
 
-Everything is under `lib/`.
+Mera News shows headlines and links to the publisher. It does not summarise articles. This package follows the same rule.
 
-- `algorithms/`: pure helpers, for example model attestation checks, story grouping, language and country names, version compare
-- `background/`: the logic behind background scoring runs (the OS task itself belongs to the host)
-- `backup/`: export and import of the local database
-- `chat-session/`: the chat turn engines and session, kept outside any screen
-- `chat-tools/`: what the chat's tool calls do on the device (facts, proposals, news and web search)
-- `config/`: endpoints and feature gates
-- `database/`: WatermelonDB schema, migrations, models and the services that read and write them
-- `diagnostics/`: a development timeline of the cold start
-- `e2ee/`: end-to-end encryption between the device and the confidential models
-- `explore/`: the scopes and country lists the World pages are built from
-- `fact-check/`: fact checks, the quick check in chat and the server check per article
-- `feed-grouping/`: scoring gates and score sharing between articles of one story
-- `feed-ordering/`: the order and filters of the feed
-- `feedback-requests/`: questions the Mera team asks in the app, and their answers
-- `generated/`: GraphQL types generated from the server schema
-- `harnesses/`: the prompt text and parameters per model, in base folders that model folders extend
-- `inference/`: the queue of on-device model jobs
-- `llm/`: model routing, profiles and the transport to the confidential gateway
-- `mera-harness/`: the persona chat agent, its loop and its skills
-- `mera-protocol/`: on-device scoring and topic generation
-- `mera-protocol-toolkit/`: types and helpers shared with the on-device models
-- `news-harness/`: prompt builders, the scoring engine, the article pipeline and the on-device chat flows
-- `news-harness-app/`: connects the news harness to the logger
-- `news-search/`: the headline search
-- `platform/`: the seam between this package and its host
-- `scheduler/`: the task scheduler, feed sync and the client start sequence
-- `services/`: scoring runs, suggestion sync and feedback handling
-- `stats/`: reading activity and stats computed on the device
-- `stores/`: Zustand stores
-- `subscription/`: the daily reading limit and the reading plans
-- `subscriptions/`: the sources of a publisher
-- `tracking/`: following a story and its timeline
-- `user-context/`: the reader's places and languages, for ordering
-- `utils/`: retry and sleep
-- `web-search/`: web search through the gateway
+## Try it
 
-Files at the top of `lib/` hold the logger, the restart rules, the GraphQL services (account, articles, places, publication display) and a few small shared modules.
+Node 22.13 or later is required.
 
-## Install
+```
+git clone https://github.com/Mera-News/mera-news-client.git
+cd mera-news-client
+npm ci
+npm run test:unit
+```
+
+## A first change
+
+[`lib/home-statement.ts`](lib/home-statement.ts) writes sentences such as "Lives in the Netherlands". Some country names that need "the" are missing from its list, for example the Isle of Man. Add them, with a small test under `test/unit`.
+
+The app and the pod each build on a pinned commit of this package, so a merged change reaches them when they move their pin.
+
+## Use it in your project
 
 The package is not on npm. The `dist` branch holds the built package, one commit per build of `main`. Pin a `dist` commit by its full hash:
 
@@ -58,44 +38,17 @@ npm install "git+https://github.com/Mera-News/mera-news-client.git#<dist commit>
 
 A host that compiles TypeScript itself can pin a `main` commit instead and build `lib/` with its own toolchain.
 
+Then pass your platform in before you use anything else: [providing a platform](docs/platform.md). Where each part of the code lives: [code layout](docs/layout.md).
+
 ## Not supported yet
 
 - No stable API. Any commit may change what the package exports; pin a commit and read the history before you move.
 - No npm releases or version tags.
-- The Mera News phone app is not in this repository, and the account, subscription and notification services stay with Mera.
-- Requests to Mera's servers carry the account's session, so the server sees the account with each request while it answers. No stored record links an account to a topic. The [Mera News app README](https://github.com/Mera-News/mera-app#what-is-public-and-what-is-private) lists what is public and what is private.
-- News comes from a news server's GraphQL API, such as `mera-news-data-server`. `news-schema.gql` is the public news schema the package's news requests are checked against.
-
-## Provide a platform
-
-The package never imports a native module. The host passes the platform in once, before it imports anything else from the package. Reading a facade before that throws `PlatformNotRegisteredError`.
-
-```ts
-import { registerPlatform } from './lib/platform';
-
-registerPlatform({
-  env: process.env,
-  appState,          // foreground and background events
-  sentry,            // error reporting
-  fetch,             // network
-  asyncStorage,      // key-value storage
-  secureStore,       // secrets
-  getLocales,
-  auth,              // session token and cookie
-  apolloClient,      // GraphQL client
-  createDatabaseAdapter, // database adapter for WatermelonDB
-  i18n,              // i18next instance
-  // optional: netInfo, onDeviceModel, showDialog, hapticLight, hydrateHostState, ...
-});
-```
-
-The full shape is `PlatformHost` in `lib/platform/index.ts`. Each file in `lib/platform/` is a facade. It exports the names of one native or app module and forwards each call to the registered host.
-
-`registerPlatform` can be called once. A second call throws.
+- The Mera News phone app is not in this repository, and the account, subscription and notification services stay private.
+- Requests to Mera Labs' servers carry the account's session, so the server sees the account with each request while it answers. No stored record links an account to a topic. The [Mera News app README](https://github.com/Mera-News/mera-app#what-is-public-and-what-is-private) lists what is public and what is private.
+- News comes from a news server's GraphQL API, such as [`mera-news-data-server`](https://github.com/Mera-News/mera-news-data-server). `news-schema.gql` is the public news schema the package's news requests are checked against.
 
 ## Scripts
-
-Node 22.13 or later is required.
 
 ```
 npm ci
@@ -111,23 +64,24 @@ npm run codegen            # regenerate lib/generated/graphql-types.ts from sche
 `schema.gql` is a copy of the server's GraphQL schema. To target your own server, replace it with
 your server's schema and run `npm run codegen`.
 
-## Contributions
+## Contributing
 
-Pull requests are welcome. See `CONTRIBUTING.md`. To report a security problem, write to contact@mera.news.
+Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Report a security problem to contact@mera.news, not in a public issue.
 
-## Licence
+Follow Mera News on [LinkedIn](https://www.linkedin.com/company/mera-labs-b-v/), [Instagram](https://www.instagram.com/mera_news_nl), [X](https://x.com/meranewsnl), [YouTube](https://www.youtube.com/@MeraLabsBV) and [Reddit](https://www.reddit.com/r/MeraNews/). It is made by [Abhijeet Chakraborty](https://www.linkedin.com/in/abhijeet1403/) in Amsterdam.
+
+## Licence and name
 
 Copyright Mera Labs B.V.
 
-This code is open source under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See `LICENSE`.
+This code is open source under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See [LICENSE](LICENSE).
 
 In short: you may run it, change it, share it and sell it. If you pass it on, changed or not, you
 must offer the people who get it the source code under the same licence. If you change it and let
 people use your version over a network, you must offer them its source code too. Running an unchanged
 copy as a service does not require that. This summary is not the licence. The `LICENSE` file is.
 
-`LICENSE-EXCEPTIONS.md` adds permissions for closed platform components and Mera News Pod plugins.
+[LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md) adds permissions for closed platform components and Mera News Pod plugins.
 
-The licence does not cover the Mera News and Mera Protocol names and logos. See `TRADEMARK.md`.
-To use the code without sharing your own, see `COMMERCIAL.md`.
-To contribute, see `CONTRIBUTING.md`.
+The licence does not cover the Mera News and Mera Protocol names and logos. "Mera News" is filed as an EU trademark and is not registered. See [TRADEMARK.md](TRADEMARK.md).
+To use the code without sharing your own, see [COMMERCIAL.md](COMMERCIAL.md).
