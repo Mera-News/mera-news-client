@@ -134,6 +134,7 @@ import {
   deriveReasonsInFlightIds,
   deriveStaleRunVerdict,
   derivePipelineBatchProgress,
+  deriveRelevanceRun,
   derivePipelineChunkStates,
   derivePipelineUiState,
   holdsRelevanceSlot,
@@ -148,6 +149,7 @@ import {
   type PipelineBatchProgress,
   type PipelineChunkStates,
   type PipelineUiState,
+  type RelevanceRun,
   type StaleRunVerdict,
 } from '@/lib/algorithms/scoring-pipeline-policy';
 
@@ -701,6 +703,7 @@ async function pushUiProgress(context?: ExecutionContext): Promise<void> {
     store.setReasonsInFlightIds(
       snap ? deriveReasonsInFlightIds(snap.run) : new Set<string>(),
     );
+    store.setRelevanceRun(snap ? deriveRelevanceRun(snap.run) : null);
     if (!snap || ui.phase === 'idle') {
       store.setAsyncJobPhase('idle');
       store.setBatchProgress(null);
@@ -3840,6 +3843,12 @@ export async function staleRunVerdict(now: number = Date.now()): Promise<StaleRu
 export async function getReasonsInFlightIds(): Promise<Set<string>> {
   const snap = await getPipeline();
   return snap ? deriveReasonsInFlightIds(snap.run) : new Set<string>();
+}
+
+/** The live run by article id, `null` when idle. See {@link deriveRelevanceRun}. */
+export async function getRelevanceRun(): Promise<RelevanceRun | null> {
+  const snap = await getPipeline();
+  return snap ? deriveRelevanceRun(snap.run) : null;
 }
 
 // ---------------------------------------------------------------------------

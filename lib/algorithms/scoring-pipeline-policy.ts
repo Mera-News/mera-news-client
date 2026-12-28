@@ -206,24 +206,45 @@ function isRelevanceKnown(b: PipelineBatch): boolean {
  * 24h); every batch enqueued after this carries its own covered set.
  */
 export function derivePipelineBatchProgress(run: PipelineRun): PipelineBatchProgress {
-  // Idle (every batch terminal) reports zero, matching derivePipelineUiState —
-  // a finished run must not leave a stale ratio on screen.
-  if (run.batches.every((b) => isTerminal(b.phase))) return { done: 0, total: 0 };
+  // Idle reports zero, matching derivePipelineUiState: a finished run must not
+  // leave a stale ratio on screen.
+  const r = deriveRelevanceRun(run);
+  return { done: r?.known.size ?? 0, total: r?.total.size ?? 0 };
+}
+
+/** The same run by article_suggestions id (== ForYouSuggestion._id, NOT
+ *  articleId), so a row can tell where its own articles are. Within one
+ *  `runKey`, `known` only grows; `total` can grow too, when articles join. */
+export interface RelevanceRun {
+  runKey: string;
+  /** Every id the run covers. */
+  total: ReadonlySet<string>;
+  /** Ids whose batch has its relevance verdict, failed batches included. */
+  known: ReadonlySet<string>;
+  /** Ids of batches whose relevance job is being sent or waited for. */
+  reading: ReadonlySet<string>;
+}
+
+/** `null` when every batch is terminal. */
+export function deriveRelevanceRun(run: PipelineRun): RelevanceRun | null {
+  if (run.batches.every((b) => isTerminal(b.phase))) return null;
   const total = new Set<string>();
-  const done = new Set<string>();
+  const known = new Set<string>();
+  const reading = new Set<string>();
   for (const b of run.batches) {
-    const covered = b.coveredIds ?? b.candidateIds;
-    const known = isRelevanceKnown(b);
-    for (const id of covered) {
+    const isKnown = isRelevanceKnown(b);
+    const isReading = !isKnown && holdsRelevanceSlot(b.phase);
+    for (const id of b.coveredIds ?? b.candidateIds) {
       total.add(id);
       // A sibling covered by a relevance-known rep counts as done even if it
       // also sits in a queued batch of its own (propagateToUnscoredSiblings
       // skips in-flight ids, so it may still earn its own score). Bounded by
-      // `total`, and it can only ever run slightly ahead — never inflate it.
-      if (known) done.add(id);
+      // `total`, and it can only ever run slightly ahead, never inflate it.
+      if (isKnown) known.add(id);
+      if (isReading) reading.add(id);
     }
   }
-  return { done: done.size, total: total.size };
+  return { runKey: run.runId, total, known, reading };
 }
 
 // ---------------------------------------------------------------------------

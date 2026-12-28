@@ -93,6 +93,20 @@ export const useForYouBatchProgress = () =>
 export const useForYouChunkStates = () =>
     useForYouStore((state) => state.chunkStates);
 
+/** The live cloud run by article id (reactive), null when idle. */
+export const useForYouRelevanceRun = () =>
+    useForYouStore((state) => state.relevanceRun);
+
+/** True while this row's relevance is being read. A boolean, so a push only
+ *  re-renders the rows it changes. `id` is `ForYouSuggestion._id`. */
+export const useIsRowReading = (id: string) =>
+    useForYouStore((state) => state.relevanceRun?.reading.has(id) ?? false);
+
+/** True while this row's note is owed by a live batch. Same rules as
+ *  {@link useIsRowReading}. */
+export const useIsReasonBeingWritten = (id: string) =>
+    useForYouStore((state) => state.reasonsInFlightIds.has(id));
+
 /** Epoch ms of the last finished processing run (cloud or on-device).
  *  null when no run has ever finished on this device. */
 export const useForYouLastProcessingRunFinishedAt = () =>

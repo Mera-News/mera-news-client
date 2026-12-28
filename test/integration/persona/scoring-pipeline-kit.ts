@@ -77,6 +77,7 @@ export async function resetPipelineWorld(opts: { poller?: boolean } = {}): Promi
     batchProgress: null,
     chunkStates: null,
     reasonsInFlightIds: new Set<string>(),
+    relevanceRun: null,
     lastProcessingRunFinishedAt: null,
   });
   installFakeClock(NOW);
