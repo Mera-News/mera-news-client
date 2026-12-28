@@ -51,8 +51,6 @@ export const NEWS_OPERATION_NAMES: readonly string[] = [
  * The client's test fails when one of them starts to validate publicly, so this list cannot rot.
  */
 export const NEWS_OPERATIONS_NOT_PUBLIC: Readonly<Record<string, string>> = {
-  GetArticlesForRegion: 'the pinned public server still needs a town',
-  GetWorldHeadlinesForPublications: 'private to Mera',
   PublicationDisplayNames: 'private to Mera',
   PublicationReadingCriteria: 'private to Mera',
   TrendingThisYear: 'private to Mera',

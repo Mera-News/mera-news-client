@@ -500,6 +500,14 @@ describe('getWorldHeadlines: starred publications', () => {
         expect(calls[0].variables).toEqual({ ...todays, preferredPublications: ['nrc'] });
     });
 
+    it('stays inside what the server takes, so a long list never empties World', async () => {
+        const sent = recordOps();
+        const many = Array.from({ length: 250 }, (_, i) => `paper ${i}`);
+        await ArticleService.getWorldHeadlines('NLD', { preferredPublications: ['x'.repeat(201), ...many], subscribedPublications: ['x'.repeat(201)] });
+        const calls = await sentOf(sent);
+        expect(calls[0].variables).toEqual({ ...todays, preferredPublications: many.slice(0, 200) });
+    });
+
     it('with both lists empty sends today\'s request', async () => {
         const sent = recordOps();
         await ArticleService.getWorldHeadlines('NLD', {

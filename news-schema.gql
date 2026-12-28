@@ -327,13 +327,13 @@ type NewsSearchHit {
 }
 
 """
-One page of searchNews hits. Best effort: each page ranks the same frozen 48h window again, so a hit can repeat or be missed across pages.
+One page of searchNews hits, from the 48h window frozen at the first page.
 """
 type NewsSearchPage {
   hits: [NewsSearchHit!]!
 
   """
-  Passed as after, reads the next page. Null on the last page, or 2500 hits deep.
+  Passed as after, reads the next page. Null on the last page, or 500 hits deep.
   """
   nextCursor: String
 }
@@ -547,9 +547,9 @@ type Query {
     order: PublisherArticleOrder = TOP_HEADLINES
   ): ArticlesForPublicationSourceResponse!
   """
-  A town's stories of the last 48h, then its province's that the town does not show, one article per story. city is a placeSearch result's normalized, not its shown name; region is its region.
+  A town's stories of the last 48h, then its province's that the town does not show, one article per story. city is a placeSearch result's normalized, not its shown name; region is its region. Without a city, the region's stories alone.
   """
-  articlesForPlace(after: String, city: String!, countryCode: String!, first: Int = 20, region: String): ArticlesForPlaceResponse!
+  articlesForPlace(after: String, city: String, countryCode: String!, first: Int = 20, region: String): ArticlesForPlaceResponse!
   articlesForPublicationSource(after: String, first: Int = 20, publicationSourceId: ID!): ArticlesForPublicationSourceResponse!
 
   """
@@ -627,7 +627,7 @@ type Query {
   ): [NewsSearchHit!]!
 
   """
-  searchNews in pages. The first page freezes the 48h window into nextCursor; paging is best effort: each page ranks that window again, and a re-ranked live corpus can repeat or skip an item between pages. At most 100 hits per page and 2500 in all.
+  searchNews in pages. The first page freezes the 48h window into nextCursor. Later pages keep the first page at the top of one deeper ranking of that window, and an article that has expired since is left out. At most 100 hits per page and 500 in all.
   """
   searchNewsPage(
     """nextCursor of the previous page."""
@@ -683,6 +683,16 @@ type Query {
     The reader's language as a base language tag, such as en or hi. Each story shows the first of: its best-scored report in that language with an image, when one scores well enough; its best-scored report with an image in a language phones translate on device; its best-scored report with an image; its best-scored report. Stories shown in the reader's language come first, then the rest, each group in the usual order. Absent: the edition's own order and reports.
     """
     language: String
+
+    """
+    Names of publications the reader prefers, at most 200. A story on the page that one of them carries shows that publication's report, if its headline is in the reader's language or English and no other story shows that report; subscribedPublications come first, and among several it is the one relatedArticlesPage would put first for this language. Which stories show, their order and cursors do not change. Used for this answer only, never stored.
+    """
+    preferredPublications: [String!]
+
+    """
+    Names of publications the reader subscribes to, at most 200. Ranked above preferredPublications.
+    """
+    subscribedPublications: [String!]
     windowHours: Int = 24
   ): WorldHeadlinesResponse!
 }

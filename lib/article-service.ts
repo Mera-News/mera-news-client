@@ -1041,6 +1041,12 @@ function newsLanguage(code: string | null | undefined): string | undefined {
     return base && /^[a-z]{2,3}$/.test(base) ? base : undefined;
 }
 
+/** Starred publications as the server takes them: it refuses a whole request over 200 names or 200 characters. */
+function newsPublications(names: readonly string[] | undefined): string[] | undefined {
+    const sent = (names ?? []).filter((name) => name.length <= 200).slice(0, 200);
+    return sent.length ? sent : undefined;
+}
+
 /** The query context of a read the reader never asked for, so its failure shows nothing. */
 const background = (options?: { bestEffort?: true }) => (options?.bestEffort ? { noSyncStatus: true, bestEffort: true } : {});
 
@@ -1774,8 +1780,8 @@ export class ArticleService {
             windowHours: options.windowHours,
             canonicalTopicIds: options.canonicalTopicIds?.length ? options.canonicalTopicIds : undefined,
         };
-        const preferredPublications = options.preferredPublications?.length ? options.preferredPublications : undefined;
-        const subscribedPublications = options.subscribedPublications?.length ? options.subscribedPublications : undefined;
+        const preferredPublications = newsPublications(options.preferredPublications);
+        const subscribedPublications = newsPublications(options.subscribedPublications);
         if ((preferredPublications || subscribedPublications) && !worldPublicationsUnsupported) {
             try {
                 const { data } = await client.query<{ worldHeadlines: Omit<WorldHeadlinesPage, 'topicsSupported'> }>({
