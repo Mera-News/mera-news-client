@@ -4,6 +4,6 @@
   "private": true,
   "description": "The subset of the better-sqlite3 API that WatermelonDB's Node driver uses, on node:sqlite.",
   "main": "index.js",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "AGPL-3.0-only",
   "engines": { "node": ">=22.13" }
 }

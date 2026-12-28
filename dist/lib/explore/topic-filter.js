@@ -10,6 +10,8 @@ exports.topicSlug = topicSlug;
 exports.visibleTopics = visibleTopics;
 // World's topic filter, pure: slugs, labels, and which topics the sheet offers. No RN.
 
+// Category names: Google Cloud Natural Language API, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
 /** Level-1 topics that are not news topics (owner). */
 const EXCLUDED_TOPIC_PATHS = exports.EXCLUDED_TOPIC_PATHS = ['/Reference'];
 
