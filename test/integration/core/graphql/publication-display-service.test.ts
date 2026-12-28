@@ -168,7 +168,7 @@ describe('the cache port', () => {
 
     await publicationDisplayPorts.save('de', entry);
 
-    expect(JSON.parse((await getSetting('publication_display_names:de')) ?? 'null')).toEqual(entry);
+    expect(JSON.parse((await getSetting('publication_display_names:de')) ?? 'null')).toEqual({ version: 2, ...entry });
     expect(await publicationDisplayPorts.load('de')).toEqual(entry);
     expect(await publicationDisplayPorts.load('fr')).toBeNull();
   });
@@ -239,7 +239,7 @@ describe('installPublicationDisplayNames', () => {
   it('shows the cached map for the language at once, before any request', async () => {
     await setSetting(
       'publication_display_names:fr',
-      JSON.stringify({ savedAt: Date.now(), names: { 'Le Monde': 'Le Monde (cache)' } }),
+      JSON.stringify({ version: 2, savedAt: Date.now(), names: { 'Le Monde': 'Le Monde (cache)' } }),
     );
     const seen = serveDisplayNames();
 
@@ -324,13 +324,38 @@ describe('installPublicationDisplayNames', () => {
     expect(await getSetting('publication_display_names:original')).toBeNull();
   });
 
+  it('shows the names an earlier version saved, and asks for each again when it is next shown', async () => {
+    // Saved an hour ago, before the server had this name in Hindi.
+    await setSetting(
+      'publication_display_names:hi',
+      JSON.stringify({ savedAt: Date.now() - HOUR, names: { 'Free Press Journal': 'Free Press Journal', Other: 'Other' }, stale: [] }),
+    );
+    const seen = serveDisplayNames();
+    await installPublicationDisplayNames(store, languages('hi'));
+    expect(store.getState().names['Free Press Journal']).toBe('Free Press Journal');
+
+    store.getState().request('Free Press Journal');
+    await until(() => store.getState().names['Free Press Journal'] === 'Display Free Press Journal');
+    store.getState().request('Free Press Journal');
+    await jest.advanceTimersByTimeAsync(PUBLICATION_DISPLAY_DEBOUNCE_MS * 4);
+    expect(seen.map((v: Vars) => v.names)).toEqual([['Free Press Journal']]);
+
+    // After a relaunch the new answer counts as fresh, and the name not shown yet is still due.
+    const relaunched = createPublicationDisplayStore();
+    await installPublicationDisplayNames(relaunched, languages('hi'));
+    relaunched.getState().request('Free Press Journal');
+    relaunched.getState().request('Other');
+    await until(() => relaunched.getState().names.Other === 'Display Other');
+    expect(seen.map((v: Vars) => v.names)).toEqual([['Free Press Journal'], ['Other']]);
+  });
+
   it.each([
     ['while the app stays open', false],
     ['after a relaunch', true],
   ])('asks again for a name older than a day %s, though newer names were saved since', async (_label, relaunch) => {
     await setSetting(
       'publication_display_names:hi',
-      JSON.stringify({ savedAt: Date.now() - 23 * HOUR, names: { Old: 'Old (cache)' } }),
+      JSON.stringify({ version: 2, savedAt: Date.now() - 23 * HOUR, names: { Old: 'Old (cache)' } }),
     );
     const seen = serveDisplayNames();
     await installPublicationDisplayNames(store, languages('hi'));
