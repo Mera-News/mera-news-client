@@ -18,6 +18,7 @@ exports.getPipelineChunkStates = getPipelineChunkStates;
 exports.getPipelineStatus = getPipelineStatus;
 exports.getPipelineUiState = getPipelineUiState;
 exports.getReasonsInFlightIds = getReasonsInFlightIds;
+exports.getRelevanceRun = getRelevanceRun;
 exports.getRunStartedAt = getRunStartedAt;
 exports.handlePush = handlePush;
 exports.isFeedCold = isFeedCold;
@@ -608,6 +609,7 @@ async function pushUiProgress(context) {
     // narrows `snap` for the else branch.
     // Always a NEW Set, so a zustand selector on it re-renders.
     store.setReasonsInFlightIds(snap ? (0, _scoringPipelinePolicy.deriveReasonsInFlightIds)(snap.run) : new Set());
+    store.setRelevanceRun(snap ? (0, _scoringPipelinePolicy.deriveRelevanceRun)(snap.run) : null);
     if (!snap || ui.phase === 'idle') {
       store.setAsyncJobPhase('idle');
       store.setBatchProgress(null);
@@ -3499,6 +3501,12 @@ async function staleRunVerdict(now = Date.now()) {
 async function getReasonsInFlightIds() {
   const snap = await (0, _scoringPipelineStore.getPipeline)();
   return snap ? (0, _scoringPipelinePolicy.deriveReasonsInFlightIds)(snap.run) : new Set();
+}
+
+/** The live run by article id, `null` when idle. See {@link deriveRelevanceRun}. */
+async function getRelevanceRun() {
+  const snap = await (0, _scoringPipelineStore.getPipeline)();
+  return snap ? (0, _scoringPipelinePolicy.deriveRelevanceRun)(snap.run) : null;
 }
 
 // ---------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 Object.defineProperty(exports, "__esModule", {
   value: true
 });
-exports.useForYouUnscoredCount = exports.useForYouSyncStatusMessage = exports.useForYouSuggestions = exports.useForYouScoringError = exports.useForYouPagination = exports.useForYouLastProcessingRunFinishedAt = exports.useForYouHydrationProgress = exports.useForYouHasGeneratedTopics = exports.useForYouDeviceProcessing = exports.useForYouCounts = exports.useForYouChunkStates = exports.useForYouBatchProgress = exports.useForYouAsyncJobTotalCount = exports.useForYouAsyncJobProcessedCount = exports.useForYouAsyncJobPhase = exports.getForYouActions = void 0;
+exports.useIsRowReading = exports.useIsReasonBeingWritten = exports.useForYouUnscoredCount = exports.useForYouSyncStatusMessage = exports.useForYouSuggestions = exports.useForYouScoringError = exports.useForYouRelevanceRun = exports.useForYouPagination = exports.useForYouLastProcessingRunFinishedAt = exports.useForYouHydrationProgress = exports.useForYouHasGeneratedTopics = exports.useForYouDeviceProcessing = exports.useForYouCounts = exports.useForYouChunkStates = exports.useForYouBatchProgress = exports.useForYouAsyncJobTotalCount = exports.useForYouAsyncJobProcessedCount = exports.useForYouAsyncJobPhase = exports.getForYouActions = void 0;
 var _shallow = require("zustand/react/shallow");
 var _forYouStore = require("../for-you-store");
 /**
@@ -91,9 +91,23 @@ const useForYouBatchProgress = () => (0, _forYouStore.useForYouStore)(state => s
 exports.useForYouBatchProgress = useForYouBatchProgress;
 const useForYouChunkStates = () => (0, _forYouStore.useForYouStore)(state => state.chunkStates);
 
+/** The live cloud run by article id (reactive), null when idle. */
+exports.useForYouChunkStates = useForYouChunkStates;
+const useForYouRelevanceRun = () => (0, _forYouStore.useForYouStore)(state => state.relevanceRun);
+
+/** True while this row's relevance is being read. A boolean, so a push only
+ *  re-renders the rows it changes. `id` is `ForYouSuggestion._id`. */
+exports.useForYouRelevanceRun = useForYouRelevanceRun;
+const useIsRowReading = id => (0, _forYouStore.useForYouStore)(state => state.relevanceRun?.reading.has(id) ?? false);
+
+/** True while this row's note is owed by a live batch. Same rules as
+ *  {@link useIsRowReading}. */
+exports.useIsRowReading = useIsRowReading;
+const useIsReasonBeingWritten = id => (0, _forYouStore.useForYouStore)(state => state.reasonsInFlightIds.has(id));
+
 /** Epoch ms of the last finished processing run (cloud or on-device).
  *  null when no run has ever finished on this device. */
-exports.useForYouChunkStates = useForYouChunkStates;
+exports.useIsReasonBeingWritten = useIsReasonBeingWritten;
 const useForYouLastProcessingRunFinishedAt = () => (0, _forYouStore.useForYouStore)(state => state.lastProcessingRunFinishedAt);
 
 /** Hydration progress for syncFeed's id-by-id chunked fetch

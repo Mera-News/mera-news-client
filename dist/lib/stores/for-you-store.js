@@ -78,6 +78,7 @@ const initialState = {
   batchProgress: null,
   chunkStates: null,
   reasonsInFlightIds: new Set(),
+  relevanceRun: null,
   syncStatusMessage: null,
   lastSyncAt: null,
   scoringError: null,
@@ -212,6 +213,9 @@ const useForYouStore = exports.useForYouStore = (0, _zustand.create)()((set, get
   }),
   setReasonsInFlightIds: ids => set({
     reasonsInFlightIds: ids
+  }),
+  setRelevanceRun: run => set({
+    relevanceRun: run
   }),
   setSyncStatusMessage: msg => set({
     syncStatusMessage: msg
@@ -370,13 +374,14 @@ const useForYouStore = exports.useForYouStore = (0, _zustand.create)()((set, get
         getPipelineUiState,
         getPipelineBatchProgress,
         getPipelineChunkStates,
-        getReasonsInFlightIds
+        getReasonsInFlightIds,
+        getRelevanceRun
       } = await Promise.resolve().then(() => _interopRequireWildcard(require("../services/scoring-pipeline")));
-      const [meta, pipelineUi, batchProgress, chunkStates, reasonsInFlightIds] = await Promise.all([(0, _articleSuggestionLifecycle.loadFeedMetadata)(), getPipelineUiState(), getPipelineBatchProgress(), getPipelineChunkStates(),
+      const [meta, pipelineUi, batchProgress, chunkStates, reasonsInFlightIds, relevanceRun] = await Promise.all([(0, _articleSuggestionLifecycle.loadFeedMetadata)(), getPipelineUiState(), getPipelineBatchProgress(), getPipelineChunkStates(),
       // Seeded at boot like the progress fields, so a cold open after
       // a background run shows its pending notes as being written on
       // first paint rather than waiting for the first pipeline push.
-      getReasonsInFlightIds()]);
+      getReasonsInFlightIds(), getRelevanceRun()]);
       const current = get().suggestions;
       const impactfulCount = current.filter(s => s.status !== _articleSuggestionStatus.ArticleSuggestionStatus.Unscored && (0, _factRowsSelector.relevancePassesGate)(s)).length;
       set({
@@ -390,7 +395,8 @@ const useForYouStore = exports.useForYouStore = (0, _zustand.create)()((set, get
         asyncJobTotalCount: pipelineUi.phase === 'idle' ? 0 : pipelineUi.totalCount,
         batchProgress: pipelineUi.phase === 'idle' ? null : batchProgress,
         chunkStates: pipelineUi.phase === 'idle' ? null : chunkStates,
-        reasonsInFlightIds
+        reasonsInFlightIds,
+        relevanceRun
       });
     } catch (err) {
       // Metadata hydration failed — leave defaults in place, but surface the error.
