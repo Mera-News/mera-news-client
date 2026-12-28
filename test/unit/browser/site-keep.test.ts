@@ -101,8 +101,8 @@ describe('site keep rule', () => {
     for (const raw of [null, undefined, '', 'Cloud', 'Hybrid', 'on', 1]) expect(parseBrowserTranslationMode(raw)).toBeNull();
   });
 
-  it('keeps all seven settings and the app\'s cloud-default marker off backups', () => {
-    for (const k of [BROWSER_KEPT_SITES_KEY, BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_RESUME_KEY, BROWSER_TRANSLATION_MODE_KEY, 'browser_translation_default_v2']) {
+  it('keeps the browser\'s settings, the app\'s cloud-default marker and its visit list off backups', () => {
+    for (const k of [BROWSER_KEPT_SITES_KEY, BROWSER_COOKIE_MODE_KEY, BROWSER_GPC_KEY, BROWSER_PROTECTIONS_KEY, BROWSER_COOKIE_SITE_MODES_KEY, BROWSER_RESUME_KEY, BROWSER_TRANSLATION_MODE_KEY, 'browser_translation_default_v2', 'browser_site_visits']) {
       expect(FORBIDDEN_SETTING_KEYS[k]).toBeTruthy();
       // A pairing wipe keeps them, so it never re-runs the cloud default on a reader who chose the phone.
       expect(PAIRING_KEEP_SETTING_KEYS).toContain(k);
