@@ -53,12 +53,14 @@
 //    it as a protection the user has NOW, not on the feature existing one day.
 //    When it ships, lift the ban here and in the test together.
 //
-// ── CONFIDENTIALITY: how news is gathered and prepared is NOT public ──
+// ── NO MECHANISM HERE: the code is the reference for how news is prepared ──
 //
-// `how_news_works` stops at two facts: WHICH feeds (the public registry) and
-// THAT we pre-process them before the device does the final scoring. Nothing in
-// this file may name a processing stage, a model, a grouping or matching method,
-// a similarity threshold, an expiry window, a queue, a datastore, or the
+// `how_news_works` says WHICH feeds (the public registry), THAT we pre-process
+// them before the device does the final scoring, that the code reading and
+// preparing them is open source (the news data server) and that the job grouping
+// articles into stories is not published. It does not describe that code: nothing
+// in this file may name a processing stage, a model, a grouping or matching
+// method, a similarity threshold, an expiry window, a queue, a datastore, or the
 // infrastructure any of it runs on. The test above fails the build on the known
 // terms; the rule is broader than the regex, so hold the line by intent, not by
 // what the pattern happens to catch.
@@ -137,14 +139,14 @@ Those feeds are pre-processed on Mera's side so they are ready to be consumed, a
 
 One behaviour worth knowing, because it changes what reaches you: articles are matched across languages. A report published in a local language and an English report about the same event are recognised as the same story and grouped together. That means the language a story was written in never limits whether it reaches you, and you are not shown the same event five times because five newsrooms covered it.
 
-That is the honest extent of what Mera publishes about this. How the feeds are gathered and prepared is not something Mera documents publicly, and if you push for detail, the answer will not get more specific, because there isn't a fuller version being withheld from you personally. What IS public, and checkable, is the part that matters for judging Mera's coverage: which publications are read. That is the registry, and it is open to read right now.
+The code that reads and prepares the feeds is open source, in the news data server at github.com/Mera-News/mera-news-data-server. The job that groups articles into stories is not published. To judge Mera's coverage, look at which publications are read: that is the registry, and it is open to read right now.
 
 Mera does not write, rewrite, or summarise the journalism itself. Headlines and Mera's own reasoning are what you see in the app; the article is read at the publisher.`,
 
   // ---------------------------------------------------------------------------
   source_available: `Mera's app and news engine are open source under the GNU Affero General Public License v3.0 (AGPL-3.0). The news engine is the logic the app runs on, the news data server, the self-hosted pod and its plugins, and the AI gateway.
 
-Anyone may read, run, change, share and sell that code. Whoever passes on a changed version, or lets people use it over a network, must offer them its source code under the same licence.
+Anyone may read, run, change, share and sell that code. Whoever passes the code on, changed or not, must offer the people who get it the source code under the same licence. Whoever changes it and lets people use that version over a network must do the same for those people.
 
 Not everything is open source, and Mera never says it is. The account server, sign-in, billing and the job that groups articles into stories are not published.
 

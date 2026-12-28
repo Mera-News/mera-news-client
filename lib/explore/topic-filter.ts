@@ -2,6 +2,8 @@
 import type { TFunction } from 'i18next';
 import type { CanonicalTopic, CanonicalTopicFacet } from '@/lib/generated/graphql-types';
 
+// Category names: Google Cloud Natural Language API, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
 /** Level-1 topics that are not news topics (owner). */
 export const EXCLUDED_TOPIC_PATHS: readonly string[] = ['/Reference'];
 
