@@ -30,9 +30,9 @@
 //  repository is published)
 //
 // 1. The licence claim. The app and the news engine (client, data server, pod,
-//    plugins, AI gateway) are open source under AGPL-3.0. The account server,
-//    sign-in, billing and the story grouping job are not published, so this file
-//    never says that everything is open source. Source code cannot prove which
+//    plugins, AI gateway, story grouping job) are open source under AGPL-3.0. The
+//    account server, sign-in and billing are not published, so this file never
+//    says that everything is open source. Source code cannot prove which
 //    code a server runs.
 // 2. No claim that the enclave platform is FULLY checked. The app now verifies
 //    the attestation quote's signature chain to a pinned Intel root and that
@@ -56,9 +56,9 @@
 // ── NO MECHANISM HERE: the code is the reference for how news is prepared ──
 //
 // `how_news_works` says WHICH feeds (the public registry), THAT we pre-process
-// them before the device does the final scoring, that the code reading and
-// preparing them is open source (the news data server) and that the job grouping
-// articles into stories is not published. It does not describe that code: nothing
+// them before the device does the final scoring, and that the code reading and
+// preparing them (the news data server) and the job grouping articles into
+// stories are open source. It does not describe that code: nothing
 // in this file may name a processing stage, a model, a grouping or matching
 // method, a similarity threshold, an expiry window, a queue, a datastore, or the
 // infrastructure any of it runs on. The test above fails the build on the known
@@ -139,16 +139,16 @@ Those feeds are pre-processed on Mera's side so they are ready to be consumed, a
 
 One behaviour worth knowing, because it changes what reaches you: articles are matched across languages. A report published in a local language and an English report about the same event are recognised as the same story and grouped together. That means the language a story was written in never limits whether it reaches you, and you are not shown the same event five times because five newsrooms covered it.
 
-The code that reads and prepares the feeds is open source, in the news data server at github.com/Mera-News/mera-news-data-server. The job that groups articles into stories is not published. To judge Mera's coverage, look at which publications are read: that is the registry, and it is open to read right now.
+The code that reads and prepares the feeds is open source, in the news data server at github.com/Mera-News/mera-news-data-server. The job that groups articles into stories is open source too, in its own repository at github.com/Mera-News. To judge Mera's coverage, look at which publications are read: that is the registry, and it is open to read right now.
 
 Mera does not write, rewrite, or summarise the journalism itself. Headlines and Mera's own reasoning are what you see in the app; the article is read at the publisher.`,
 
   // ---------------------------------------------------------------------------
-  source_available: `Mera's app and news engine are open source under the GNU Affero General Public License v3.0 (AGPL-3.0). The news engine is the logic the app runs on, the news data server, the self-hosted pod and its plugins, and the AI gateway.
+  source_available: `Mera's app and news engine are open source under the GNU Affero General Public License v3.0 (AGPL-3.0). The news engine is the logic the app runs on, the news data server, the self-hosted pod and its plugins, the job that groups articles into stories, and the AI gateway.
 
 Anyone may read, run, change, share and sell that code. Whoever passes the code on, changed or not, must offer the people who get it the source code under the same licence. Whoever changes it and lets people use that version over a network must do the same for those people.
 
-Not everything is open source, and Mera never says it is. The account server, sign-in, billing and the job that groups articles into stories are not published.
+Not everything is open source, and Mera never says it is. The account server, sign-in and billing are not published.
 
 That sets the limit of what you can check. You can verify what the app SENDS, by reading its source or by watching your own network traffic (Mera publishes guides for doing that), and you can run the news engine yourself on your own pod. You cannot read what Mera's account server does. Even for published parts, source code cannot prove which code a server is actually running, and that is true of every service.`,
 
@@ -191,7 +191,7 @@ Cloud is the default, not on-device. Running the AI on your own phone is somethi
 
 The app verifies the enclave's attestation quote against Intel's root certificate and confirms the encryption key is committed inside that quote, but it does not check the platform's firmware level, and it does not yet refuse to continue when a check fails. NVIDIA's signed result for the GPUs is read only when you run the check in Settings and the server sends one, and it does not show those GPUs are attached to the enclave.
 
-Not all of the backend is published. The account server, sign-in, billing and the job that groups articles into stories stay closed, so part of what happens to a request is documented but not readable.
+Not all of the backend is published. The account server, sign-in and billing stay closed, so part of what happens to a request is documented but not readable.
 
 There are no reproducible builds and no signed release hashes. You can read Mera's source, and you cannot yet prove that the app installed on your phone was built from it.
 

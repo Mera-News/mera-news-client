@@ -124,12 +124,12 @@ describe('mera-explainer-content — banned claims', () => {
     expect(s).toMatch(/not hardware-proven/i);
   });
 
-  // The app and news engine are AGPL; the account server, sign-in, billing and
-  // story grouping are not published.
+  // The app and news engine are AGPL; the account server, sign-in and billing
+  // are not published.
   it('says what is open source and never that everything is', () => {
     const licence = MERA_EXPLAINER_SECTIONS.source_available;
     expect(licence).toMatch(/open source under the GNU Affero General Public License/);
-    expect(licence).toMatch(/account server, sign-in, billing and [^.]* are not published/i);
+    expect(licence).toMatch(/account server, sign-in and billing are not published/i);
     expect(licence).toMatch(/cannot prove which code a server is actually running/i);
     expect(licence).toMatch(/passes the code on, changed or not, must offer/i);
     expect(licence).toMatch(/changes it and lets people use that version over a network must do the same/i);
@@ -172,10 +172,10 @@ describe('mera-explainer-content — pipeline confidentiality', () => {
     );
   });
 
-  it('says the feed code is open source and the story grouping job is not published', () => {
+  it('says the feed code and the story grouping job are open source', () => {
     const text = MERA_EXPLAINER_SECTIONS.how_news_works;
     expect(text).toContain('github.com/Mera-News/mera-news-data-server');
-    expect(text).toMatch(/groups articles into stories is not published/);
+    expect(text).toMatch(/groups articles into stories is open source too/);
     expect(source).not.toMatch(/documents publicly|being withheld|prepared is NOT public/);
   });
 });
