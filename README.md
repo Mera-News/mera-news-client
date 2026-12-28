@@ -119,14 +119,14 @@ Pull requests are welcome. See `CONTRIBUTING.md`. To report a security problem, 
 
 Copyright Mera Labs B.V.
 
-Required Notice: Copyright Mera Labs B.V. (https://mera.news)
+This code is open source under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See `LICENSE`.
 
-This code is source-available under the PolyForm Shield License 1.0.0. See `LICENSE`.
-
-In short: you may run it, change it and build on it for any purpose, except to provide a product
-that competes with this software or with a product Mera Labs provides using it, such as Mera News.
+In short: you may run it, change it, share it and sell it. If you distribute it, or let people use
+your changed version over a network, you must offer them its source code under the same licence.
 This summary is not the licence. The `LICENSE` file is.
 
-Mera News and Mera Protocol are trademarks. See `TRADEMARK.md`.
-For a use the licence does not allow, see `COMMERCIAL.md`.
+`LICENSE-EXCEPTIONS.md` adds permissions for closed platform components and plugins.
+
+Mera News and Mera Protocol are trademarks, and the licence does not cover them. See `TRADEMARK.md`.
+To use the code without sharing your own, see `COMMERCIAL.md`.
 To contribute, see `CONTRIBUTING.md`.

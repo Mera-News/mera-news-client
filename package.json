@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "The logic behind Mera News without its interface: data models, services, stores, scheduler, scoring, chat and the model harnesses.",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "AGPL-3.0-only",
   "author": "Mera Labs B.V.",
   "engines": {
     "node": ">=22.13"
@@ -15,7 +15,8 @@
     "types",
     "schema.gql",
     "news-schema.gql",
-    "news-schema.pin.json"
+    "news-schema.pin.json",
+    "LICENSE-EXCEPTIONS.md"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
