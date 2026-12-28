@@ -275,7 +275,7 @@ describe('mera-explainer-content — profile or followed story', () => {
   });
 
   it('names the keep setting and its default', () => {
-    expect(text).toContain('Keep articles for');
+    expect(text).toContain('Keep articles on your device for');
     expect(text).toMatch(/2 days unless you pick 1 week, 1 month or Always/);
   });
 
