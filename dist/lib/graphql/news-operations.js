@@ -10,7 +10,7 @@ exports.isNewsOperation = exports.NEWS_OPERATION_NAMES = exports.NEWS_OPERATIONS
 // carries the person's identity, and a Mera service (fact checks) is not something a news server offers.
 // Every operation in the client's documents is in exactly one list; a test scans the documents.
 
-const NEWS_OPERATION_NAMES = exports.NEWS_OPERATION_NAMES = ['AllCountries', 'ClusterMembershipsForArticles', 'GetArticleById', 'GetArticleIdsForPersona', 'GetArticleIdsForPersonaForLanguage', 'GetArticlesForCountry', 'GetArticlesForCountryOrdered', 'GetArticlesForPlace', 'GetArticlesForPublisher', 'GetArticlesForPublisherNoOrder', 'GetArticlesForRegion', 'GetArticlesForStories', 'GetArticlesForStoriesLegacy', 'GetArticlesForStoriesScored', 'GetArticlesForTopicsByIds', 'GetArticlesForTopicsByIdsLegacy', 'GetArticlesForTopicsByIdsScored', 'GetCanonicalTopics', 'GetHeadlineTitles', 'GetNewsClusterForArticle', 'GetRecentArticleCount', 'GetRelatedArticlesPage', 'GetRelatedArticlesPageFiltered', 'GetRelatedArticlesPageLegacy', 'GetTopHeadlinesForCountry', 'GetTopHeadlinesForCountryWindowed', 'GetWorldHeadlines', 'GetWorldHeadlinesCounted', 'GetWorldHeadlinesForLanguage', 'GetWorldHeadlinesForReader', 'NewsServerStatus', 'PlaceSearch', 'PublicationDisplayNames', 'PublicationSourcesForNewsPublisher', 'SearchNews', 'SearchNewsPage', 'TrendingThisYear'];
+const NEWS_OPERATION_NAMES = exports.NEWS_OPERATION_NAMES = ['AllCountries', 'ClusterMembershipsForArticles', 'GetArticleById', 'GetArticleIdsForPersona', 'GetArticleIdsForPersonaForLanguage', 'GetArticlesForCountry', 'GetArticlesForCountryOrdered', 'GetArticlesForPlace', 'GetArticlesForPublisher', 'GetArticlesForPublisherNoOrder', 'GetArticlesForRegion', 'GetArticlesForStories', 'GetArticlesForStoriesLegacy', 'GetArticlesForStoriesScored', 'GetArticlesForTopicsByIds', 'GetArticlesForTopicsByIdsLegacy', 'GetArticlesForTopicsByIdsScored', 'GetCanonicalTopics', 'GetHeadlineTitles', 'GetNewsClusterForArticle', 'GetRecentArticleCount', 'GetRelatedArticlesPage', 'GetRelatedArticlesPageFiltered', 'GetRelatedArticlesPageLegacy', 'GetTopHeadlinesForCountry', 'GetTopHeadlinesForCountryWindowed', 'GetWorldHeadlines', 'GetWorldHeadlinesCounted', 'GetWorldHeadlinesForLanguage', 'GetWorldHeadlinesForPublications', 'GetWorldHeadlinesForReader', 'NewsServerStatus', 'PlaceSearch', 'PublicationDisplayNames', 'PublicationSourcesForNewsPublisher', 'SearchNews', 'SearchNewsPage', 'TrendingThisYear'];
 
 /**
  * News operations Mera's own server answers but the public news server does not, with why. A host
@@ -18,7 +18,6 @@ const NEWS_OPERATION_NAMES = exports.NEWS_OPERATION_NAMES = ['AllCountries', 'Cl
  * The client's test fails when one of them starts to validate publicly, so this list cannot rot.
  */
 const NEWS_OPERATIONS_NOT_PUBLIC = exports.NEWS_OPERATIONS_NOT_PUBLIC = {
-  GetArticlesForRegion: 'the pinned public server still needs a town',
   PublicationDisplayNames: 'private to Mera',
   PublicationReadingCriteria: 'private to Mera',
   TrendingThisYear: 'private to Mera'

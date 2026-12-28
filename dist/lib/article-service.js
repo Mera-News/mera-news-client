@@ -291,6 +291,18 @@ ${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}      facets {
   }
 `;
 
+// The reader document with their starred publications: a story one of them carries shows its copy.
+const GET_WORLD_HEADLINES_FOR_PUBLICATIONS = (0, _client.gql)`
+  query GetWorldHeadlinesForPublications($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String, $countries: [String!], $preferredPublications: [String!], $subscribedPublications: [String!]) {
+    worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language, countries: $countries, preferredPublications: $preferredPublications, subscribedPublications: $subscribedPublications) {
+${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}      facets {
+        topicId
+        count
+      }
+    }
+  }
+`;
+
 /** True once the server rejected worldHeadlines / canonicalTopics as unknown: the old documents serve the list for the session. */
 let worldTopicsUnsupported = false;
 /** True once a server or pod refused the counted document. */
@@ -299,6 +311,8 @@ let publisherCountUnsupported = false;
 let worldLanguageUnsupported = false;
 /** True once the server rejected the worldHeadlines countries argument: the language document serves the session. */
 let worldCountriesUnsupported = false;
+/** True once a server or pod refused the publication lists: today's documents serve the session. */
+let worldPublicationsUnsupported = false;
 let canonicalTopicsCache = null;
 
 /** Test seam. */
@@ -306,6 +320,7 @@ function __resetWorldTopicsSupport() {
   publisherCountUnsupported = false;
   worldTopicsUnsupported = false;
   worldCountriesUnsupported = false;
+  worldPublicationsUnsupported = false;
   worldLanguageUnsupported = false;
   canonicalTopicsCache = null;
 }
@@ -966,6 +981,12 @@ function readerCountries(codes) {
 function newsLanguage(code) {
   const base = (0, _geoLanguagePriority.baseLang)(code);
   return base && /^[a-z]{2,3}$/.test(base) ? base : undefined;
+}
+
+/** Starred publications as the server takes them: it refuses a whole request over 200 names or 200 characters. */
+function newsPublications(names) {
+  const sent = (names ?? []).filter(name => name.length <= 200).slice(0, 200);
+  return sent.length ? sent : undefined;
 }
 
 /** The query context of a read the reader never asked for, so its failure shows nothing. */
@@ -1761,6 +1782,41 @@ class ArticleService {
       windowHours: options.windowHours,
       canonicalTopicIds: options.canonicalTopicIds?.length ? options.canonicalTopicIds : undefined
     };
+    const preferredPublications = newsPublications(options.preferredPublications);
+    const subscribedPublications = newsPublications(options.subscribedPublications);
+    if ((preferredPublications || subscribedPublications) && !worldPublicationsUnsupported) {
+      try {
+        const {
+          data
+        } = await _apolloClient.default.query({
+          query: GET_WORLD_HEADLINES_FOR_PUBLICATIONS,
+          variables: {
+            ...variables,
+            language: language ?? undefined,
+            countries: countries ?? undefined,
+            preferredPublications,
+            subscribedPublications
+          },
+          fetchPolicy: 'no-cache',
+          context: {
+            ...background(options),
+            expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED']
+          }
+        });
+        if (data?.worldHeadlines) return {
+          ...data.worldHeadlines,
+          topicsSupported: true
+        };
+      } catch (error) {
+        const codes = graphQLErrorCodes(error);
+        if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) {
+          this.reportQueryError('getWorldHeadlines', error);
+          throw error;
+        }
+        worldPublicationsUnsupported = true;
+        _logger.default.info('[ArticleService] no publication lists here; headlines without them this session');
+      }
+    }
     if (options.counted && !publisherCountUnsupported) {
       try {
         const {
