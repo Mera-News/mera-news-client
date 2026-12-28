@@ -5,8 +5,10 @@
 //   returns `publication_name_i18n[language]`, falling back to the name.
 // - cache: one JSON row per app language in the settings table. No new table,
 //   no migration, no article column.
-// - install: wires both into the store and makes it follow the app language.
-//   Called once from hydrateAllStores, after the app language has hydrated.
+// - install: wires both into the store and makes it follow the app language,
+//   or 'original' while the reader has original names on. Also wires the second
+//   store behind `useShownPublication`, which is always 'original'. Called once
+//   from hydrateAllStores, after the language and that switch have hydrated.
 //
 // The store never imports this file (the card graph must stay free of Apollo
 // and the database), so a card test never touches the network.
@@ -16,6 +18,7 @@ import client from '@/lib/platform/apollo-client';
 import logger from '@/lib/logger';
 import { getSetting, setSetting } from '@/lib/database/services/setting-service';
 import { useAppLanguageStore } from '@/lib/stores/app-language-store';
+import { useOriginalPublicationNamesStore } from '@/lib/stores/original-publication-names-store';
 import type {
   PublicationDisplayName,
   QueryPublicationDisplayNamesArgs,
@@ -23,6 +26,7 @@ import type {
 import {
   PUBLICATION_DISPLAY_BATCH_MAX,
   PublicationDisplayUnsupportedError,
+  useOriginalPublicationStore,
   usePublicationDisplayStore,
   type PublicationDisplayCache,
   type PublicationDisplayPorts,
@@ -133,7 +137,8 @@ function parseCache(raw: string | null): PublicationDisplayCache | null {
     ) {
       return null;
     }
-    return { savedAt: parsed.savedAt, names: parsed.names };
+    const stale = Array.isArray(parsed.stale) ? parsed.stale.filter((n) => typeof n === 'string') : undefined;
+    return { savedAt: parsed.savedAt, names: parsed.names, stale };
   } catch {
     return null;
   }
@@ -154,21 +159,36 @@ export const publicationDisplayPorts: PublicationDisplayPorts = {
 
 type LanguageSource = Pick<typeof useAppLanguageStore, 'getState' | 'subscribe'>;
 
-let unsubscribeLanguage: (() => void) | null = null;
+/** The second store's ports: its own cache row, so it never overwrites the shown names. */
+const originalViewPorts: PublicationDisplayPorts = {
+  fetch: fetchPublicationDisplayNames,
+  load: (language) => publicationDisplayPorts.load(`${language}:view`),
+  save: (language, entry) => publicationDisplayPorts.save(`${language}:view`, entry),
+};
+
+let unsubscribe: (() => void) | null = null;
 
 /**
- * Wire the store: inject the ports, adopt the current app language and follow
- * every change. Safe to call again (a re-hydrate): the previous subscription
- * is replaced, never doubled.
+ * Wire the store: inject the ports, adopt the language to show names in and
+ * follow every change. Safe to call again (a re-hydrate): the previous
+ * subscriptions are replaced, never doubled.
  */
 export function installPublicationDisplayNames(
   store: PublicationDisplayStore = usePublicationDisplayStore,
   languages: LanguageSource = useAppLanguageStore,
 ): Promise<void> {
+  const wanted = () =>
+    useOriginalPublicationNamesStore.getState().originalNames ? 'original' : languages.getState().appLanguage;
+  const follow = () => void store.getState().setLanguage(wanted());
   store.getState().configure(publicationDisplayPorts);
-  unsubscribeLanguage?.();
-  unsubscribeLanguage = languages.subscribe((s, prev) => {
-    if (s.appLanguage !== prev.appLanguage) void store.getState().setLanguage(s.appLanguage);
-  });
-  return store.getState().setLanguage(languages.getState().appLanguage);
+  useOriginalPublicationStore.getState().configure(originalViewPorts);
+  void useOriginalPublicationStore.getState().setLanguage('original');
+  unsubscribe?.();
+  const offLanguage = languages.subscribe(follow);
+  const offSwitch = useOriginalPublicationNamesStore.subscribe(follow);
+  unsubscribe = () => {
+    offLanguage();
+    offSwitch();
+  };
+  return store.getState().setLanguage(wanted());
 }

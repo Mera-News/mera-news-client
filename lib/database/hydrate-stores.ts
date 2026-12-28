@@ -20,6 +20,7 @@ export function hydrateAllStores(): Promise<void> {
   const { useMeraProtocolStore } = require('../stores/mera-protocol-store');
   const { useOnboardingStore } = require('../stores/onboarding-store');
   const { useAppLanguageStore } = require('../stores/app-language-store');
+  const { useOriginalPublicationNamesStore } = require('../stores/original-publication-names-store');
   const { useAppStateStore } = require('../stores/app-state-store');
   const { useForYouPrefsStore } = require('../stores/for-you-prefs-store');
   const { useBlurImagesStore } = require('../stores/blur-images-store');
@@ -41,10 +42,14 @@ export function hydrateAllStores(): Promise<void> {
     useUserStore.getState().hydrateFromDb(),
     useMeraProtocolStore.getState().hydrateFromDb(),
     useOnboardingStore.getState().hydrateFromDb(),
-    // Publication display names follow the app language: wired the moment it
-    // is known (not after the whole hydrate), so the cached map is on screen
-    // with the first cards, and even when an unrelated hydration fails.
-    useAppLanguageStore.getState().hydrateFromDb().finally(() => {
+    // Publication display names follow the app language and the original-names
+    // switch: wired the moment both are known (not after the whole hydrate), so
+    // the cached map is on screen with the first cards, and even when an
+    // unrelated hydration fails.
+    Promise.all([
+      useAppLanguageStore.getState().hydrateFromDb(),
+      useOriginalPublicationNamesStore.getState().hydrate(),
+    ]).finally(() => {
       void require('../publication-display-service').installPublicationDisplayNames();
     }),
     useAppStateStore.getState().hydrateFromDb(),
