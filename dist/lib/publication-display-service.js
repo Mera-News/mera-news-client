@@ -118,6 +118,12 @@ async function fetchPublicationDisplayNames(appLanguage, names) {
 function publicationDisplayCacheKey(appLanguage) {
   return `publication_display_names:${appLanguage}`;
 }
+
+/**
+ * Raise when the server's names have changed enough to ask for all of them again. Names saved
+ * under another version still show, and each is asked again the next time it is shown.
+ */
+const NAMES_VERSION = 2;
 function parseCache(raw) {
   if (!raw) return null;
   try {
@@ -127,7 +133,7 @@ function parseCache(raw) {
     }
     const stale = Array.isArray(parsed.stale) ? parsed.stale.filter(n => typeof n === 'string') : undefined;
     return {
-      savedAt: parsed.savedAt,
+      savedAt: parsed.version === NAMES_VERSION ? parsed.savedAt : 0,
       names: parsed.names,
       stale
     };
@@ -140,7 +146,10 @@ const publicationDisplayPorts = exports.publicationDisplayPorts = {
   load: async appLanguage => parseCache(await (0, _settingService.getSetting)(publicationDisplayCacheKey(appLanguage))),
   save: async (appLanguage, entry) => {
     try {
-      await (0, _settingService.setSetting)(publicationDisplayCacheKey(appLanguage), JSON.stringify(entry));
+      await (0, _settingService.setSetting)(publicationDisplayCacheKey(appLanguage), JSON.stringify({
+        version: NAMES_VERSION,
+        ...entry
+      }));
     } catch (err) {
       // A lost write only costs one refetch next launch.
       _logger.default.warn('[publication-display] cache write failed', {
