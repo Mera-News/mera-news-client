@@ -13,6 +13,7 @@ var _apolloClient = _interopRequireDefault(require("./platform/apollo-client"));
 var _logger = _interopRequireDefault(require("./logger"));
 var _settingService = require("./database/services/setting-service");
 var _appLanguageStore = require("./stores/app-language-store");
+var _originalPublicationNamesStore = require("./stores/original-publication-names-store");
 var _publicationDisplayStore = require("./stores/publication-display-store");
 function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
 // publication-display-service: the network and cache side of the publication
@@ -22,8 +23,10 @@ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e
 //   returns `publication_name_i18n[language]`, falling back to the name.
 // - cache: one JSON row per app language in the settings table. No new table,
 //   no migration, no article column.
-// - install: wires both into the store and makes it follow the app language.
-//   Called once from hydrateAllStores, after the app language has hydrated.
+// - install: wires both into the store and makes it follow the app language,
+//   or 'original' while the reader has original names on. Also wires the second
+//   store behind `useShownPublication`, which is always 'original'. Called once
+//   from hydrateAllStores, after the language and that switch have hydrated.
 //
 // The store never imports this file (the card graph must stay free of Apollo
 // and the database), so a card test never touches the network.
@@ -122,9 +125,11 @@ function parseCache(raw) {
     if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.names || typeof parsed.names !== 'object' || Array.isArray(parsed.names)) {
       return null;
     }
+    const stale = Array.isArray(parsed.stale) ? parsed.stale.filter(n => typeof n === 'string') : undefined;
     return {
       savedAt: parsed.savedAt,
-      names: parsed.names
+      names: parsed.names,
+      stale
     };
   } catch {
     return null;
@@ -144,18 +149,31 @@ const publicationDisplayPorts = exports.publicationDisplayPorts = {
     }
   }
 };
-let unsubscribeLanguage = null;
+/** The second store's ports: its own cache row, so it never overwrites the shown names. */
+const originalViewPorts = {
+  fetch: fetchPublicationDisplayNames,
+  load: language => publicationDisplayPorts.load(`${language}:view`),
+  save: (language, entry) => publicationDisplayPorts.save(`${language}:view`, entry)
+};
+let unsubscribe = null;
 
 /**
- * Wire the store: inject the ports, adopt the current app language and follow
- * every change. Safe to call again (a re-hydrate): the previous subscription
- * is replaced, never doubled.
+ * Wire the store: inject the ports, adopt the language to show names in and
+ * follow every change. Safe to call again (a re-hydrate): the previous
+ * subscriptions are replaced, never doubled.
  */
 function installPublicationDisplayNames(store = _publicationDisplayStore.usePublicationDisplayStore, languages = _appLanguageStore.useAppLanguageStore) {
+  const wanted = () => _originalPublicationNamesStore.useOriginalPublicationNamesStore.getState().originalNames ? 'original' : languages.getState().appLanguage;
+  const follow = () => void store.getState().setLanguage(wanted());
   store.getState().configure(publicationDisplayPorts);
-  unsubscribeLanguage?.();
-  unsubscribeLanguage = languages.subscribe((s, prev) => {
-    if (s.appLanguage !== prev.appLanguage) void store.getState().setLanguage(s.appLanguage);
-  });
-  return store.getState().setLanguage(languages.getState().appLanguage);
+  _publicationDisplayStore.useOriginalPublicationStore.getState().configure(originalViewPorts);
+  void _publicationDisplayStore.useOriginalPublicationStore.getState().setLanguage('original');
+  unsubscribe?.();
+  const offLanguage = languages.subscribe(follow);
+  const offSwitch = _originalPublicationNamesStore.useOriginalPublicationNamesStore.subscribe(follow);
+  unsubscribe = () => {
+    offLanguage();
+    offSwitch();
+  };
+  return store.getState().setLanguage(wanted());
 }

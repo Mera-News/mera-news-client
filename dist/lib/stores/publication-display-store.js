@@ -8,13 +8,15 @@ exports.PublicationDisplayUnsupportedError = exports.PUBLICATION_DISPLAY_REFRESH
 exports.createPublicationDisplayStore = createPublicationDisplayStore;
 exports.displayPublicationName = displayPublicationName;
 exports.makeUseDisplayPublication = makeUseDisplayPublication;
-exports.usePublicationDisplayStore = exports.useDisplayPublication = void 0;
+exports.usePublicationDisplayStore = exports.useOriginalPublicationStore = exports.useDisplayPublication = void 0;
+exports.useShownPublication = useShownPublication;
 var _react = require("react");
 var _zustand = require("zustand");
 // publication-display-store: how to SHOW a publication's name in the app
 // language. 人民日报 reads "Renmin Ribao" to an English reader and
 // Le Monde reads "Ле Монд" to a Russian one: written phonetically in the
-// reader's script, never translated for meaning (the server computes it).
+// reader's script, never translated for meaning (the server computes it). The
+// language 'original' asks for the publication's own script instead.
 //
 // DISPLAY ONLY. The raw `publication_name` stays the KEY everywhere: "Fewer
 // from", publication prefs, visit rows, hard filters and the scorer all write
@@ -29,8 +31,8 @@ var _zustand = require("zustand");
 //    batched call, at most PUBLICATION_DISPLAY_BATCH_MAX per call.
 //  - The map is cached per language by the `load`/`save` ports (the settings
 //    table), so it shows instantly on launch and survives being offline. A
-//    cache older than PUBLICATION_DISPLAY_REFRESH_MS is shown, and each name
-//    is refreshed the next time it is DISPLAYED, never eagerly at launch:
+//    name older than PUBLICATION_DISPLAY_REFRESH_MS is shown, and is
+//    refreshed the next time it is DISPLAYED, never eagerly at launch:
 //    before sign-in there is no session, and an UNAUTHENTICATED answer feeds
 //    the auth-failure breaker. That refresh is how a name the server
 //    translated later reaches the app.
@@ -92,6 +94,8 @@ function createPublicationDisplayStore() {
   let pending = new Set();
   /** Cached names older than the refresh window, refreshed when next shown. */
   let stale = new Set();
+  /** When the current refresh window began. */
+  let since = 0;
   let timer = null;
   let inFlight = false;
   let failures = 0;
@@ -150,8 +154,9 @@ function createPublicationDisplayStore() {
         names
       });
       activePorts.save(language, {
-        savedAt: Date.now(),
-        names: capNames(names)
+        savedAt: since,
+        names: capNames(names),
+        stale: [...stale, ...pending].filter(n => names[n] !== undefined)
       }).catch(() => undefined);
       schedule();
     };
@@ -160,6 +165,11 @@ function createPublicationDisplayStore() {
       names: {},
       request: name => {
         if (unsupported || typeof name !== 'string' || !name || pending.has(name)) return;
+        // An app left open past the window: every name held is due again.
+        if (Date.now() - since > PUBLICATION_DISPLAY_REFRESH_MS) {
+          stale = new Set(Object.keys(get().names));
+          since = Date.now();
+        }
         if (get().names[name] !== undefined) {
           if (!stale.has(name)) return;
           stale.delete(name);
@@ -191,11 +201,13 @@ function createPublicationDisplayStore() {
         // Switched again while the cache loaded: that call owns the store now.
         if (get().language !== language) return;
         const names = cached?.names ?? {};
-        const expired = cached ? Date.now() - cached.savedAt > PUBLICATION_DISPLAY_REFRESH_MS : false;
+        const expired = !!cached && Date.now() - cached.savedAt > PUBLICATION_DISPLAY_REFRESH_MS;
+        since = cached && !expired ? cached.savedAt : Date.now();
+        const old = new Set(expired ? Object.keys(names) : cached?.stale);
         // Names already shown this session are fetched now (the session is
-        // live); every other expired entry waits until it is displayed.
-        pending = new Set(Array.from(seen).filter(n => names[n] === undefined || expired));
-        stale = expired ? new Set(Object.keys(names).filter(n => !pending.has(n))) : new Set();
+        // live); every other old entry waits until it is displayed.
+        pending = new Set(Array.from(seen).filter(n => names[n] === undefined || old.has(n)));
+        stale = new Set(Array.from(old).filter(n => !pending.has(n)));
         set({
           names
         });
@@ -244,6 +256,20 @@ function makeUseDisplayPublication(useStore) {
  * pass the result to a write, a filter or a match (those keep the raw name).
  */
 const useDisplayPublication = exports.useDisplayPublication = makeUseDisplayPublication(usePublicationDisplayStore);
+
+/** Publications' own names, for a place that shows one beside an original title. */
+const useOriginalPublicationStore = exports.useOriginalPublicationStore = createPublicationDisplayStore();
+const useOriginalName = makeUseDisplayPublication(useOriginalPublicationStore);
+
+/**
+ * The name to show beside a title: the publication's own while the original
+ * title is up, otherwise {@link useDisplayPublication}. Display sites only.
+ */
+function useShownPublication(name, original) {
+  const shown = useDisplayPublication(name);
+  const own = useOriginalName(original ? name : '');
+  return original ? own || shown : shown;
+}
 
 /** {@link useDisplayPublication} for a callback (a toast, a dialog body). */
 function displayPublicationName(name) {

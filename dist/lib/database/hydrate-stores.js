@@ -37,6 +37,9 @@ function hydrateAllStores() {
     useAppLanguageStore
   } = require("../stores/app-language-store");
   const {
+    useOriginalPublicationNamesStore
+  } = require("../stores/original-publication-names-store");
+  const {
     useAppStateStore
   } = require("../stores/app-state-store");
   const {
@@ -65,10 +68,11 @@ function hydrateAllStores() {
   // hydrated state (e.g. processingMode, userPersona) can chain on this,
   // but no caller should block first paint on it.
   return Promise.allSettled([useForYouStore.getState().hydrateMetadataFromDb(), useUserStore.getState().hydrateFromDb(), useMeraProtocolStore.getState().hydrateFromDb(), useOnboardingStore.getState().hydrateFromDb(),
-  // Publication display names follow the app language: wired the moment it
-  // is known (not after the whole hydrate), so the cached map is on screen
-  // with the first cards, and even when an unrelated hydration fails.
-  useAppLanguageStore.getState().hydrateFromDb().finally(() => {
+  // Publication display names follow the app language and the original-names
+  // switch: wired the moment both are known (not after the whole hydrate), so
+  // the cached map is on screen with the first cards, and even when an
+  // unrelated hydration fails.
+  Promise.all([useAppLanguageStore.getState().hydrateFromDb(), useOriginalPublicationNamesStore.getState().hydrate()]).finally(() => {
     void require("../publication-display-service").installPublicationDisplayNames();
   }), useAppStateStore.getState().hydrateFromDb(),
   // Not a Zustand store: the publisher -> source-names map behind more/fewer
