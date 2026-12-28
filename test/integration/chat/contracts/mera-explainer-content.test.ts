@@ -23,13 +23,6 @@ const SOURCE_PATH = join(__dirname, '../../../../lib/news-harness/prompts/mera-e
 const source = readFileSync(SOURCE_PATH, 'utf8');
 
 describe('mera-explainer-content — banned claims', () => {
-  // The licence is not OSI-approved. The product never uses the
-  // stronger label, and it is the single cheapest claim available to
-  // this product, which is exactly why it is checked rather than trusted.
-  it('never uses the OSI licence label', () => {
-    expect(source).not.toMatch(/open[- ]source/i);
-  });
-
   // The app NOW verifies the attestation quote's signature chain to a pinned
   // Intel root and the key-to-quote binding, so the old blanket ban on
   // "attestation-verified" would block honest, corrected copy. What must stay
@@ -131,6 +124,18 @@ describe('mera-explainer-content — banned claims', () => {
     expect(s).toMatch(/does not show those GPUs are attached/i);
     expect(s).toMatch(/not enforced|does not yet refuse|shown to you, not enforced/i);
     expect(s).toMatch(/not hardware-proven/i);
+  });
+
+  // The app and news engine are AGPL; the account server, sign-in, billing and
+  // story grouping are not published.
+  it('says what is open source and never that everything is', () => {
+    const licence = MERA_EXPLAINER_SECTIONS.source_available;
+    expect(licence).toMatch(/open source under the GNU Affero General Public License/);
+    expect(licence).toMatch(/account server, sign-in, billing and [^.]* are not published/i);
+    expect(licence).toMatch(/cannot prove which code a server is actually running/i);
+    expect(affirmsThat(/everything( in Mera| about Mera)? is open[- ]source/i)).toBeNull();
+    expect(source).not.toMatch(/source[- ]available/i);
+    expect(source).not.toMatch(/September 2026/);
   });
 });
 
