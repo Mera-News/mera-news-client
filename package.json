@@ -16,7 +16,9 @@
     "schema.gql",
     "news-schema.gql",
     "news-schema.pin.json",
-    "LICENSE-EXCEPTIONS.md"
+    "LICENSE-EXCEPTIONS.md",
+    "TRADEMARK.md",
+    "COMMERCIAL.md"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",

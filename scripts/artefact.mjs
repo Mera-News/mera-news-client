@@ -10,7 +10,7 @@ const source = JSON.parse(readFileSync('package.json', 'utf8'));
 const manifest = Object.fromEntries(
   ['name', 'version', 'description', 'license', 'author', 'engines', 'dependencies', 'peerDependencies'].map((key) => [key, source[key]]),
 );
-manifest.files = ['dist', 'node', 'types', 'schema.gql', 'news-schema.gql', 'news-schema.pin.json', 'LICENSE-EXCEPTIONS.md'];
+manifest.files = ['dist', 'node', 'types', 'schema.gql', 'news-schema.gql', 'news-schema.pin.json', 'LICENSE-EXCEPTIONS.md', 'TRADEMARK.md', 'COMMERCIAL.md'];
 
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });

@@ -4,12 +4,10 @@
 // These are build-failing on purpose. This file's prose is the only thing
 // standing between "ask me how that works" and a model answering a privacy
 // question from memory, so the two claims Mera must never make, and the
-// mechanism it does not publish, are checked mechanically rather than left to a
+// mechanism it does not describe, are checked mechanically rather than left to a
 // reviewer noticing.
 //
-// The check runs over the RAW FILE TEXT, comments included — this repository is
-// published, so a mechanism term sitting in a code comment is a leak just the
-// same as one in a template literal.
+// The check runs over the RAW FILE TEXT, comments included.
 
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -133,6 +131,8 @@ describe('mera-explainer-content — banned claims', () => {
     expect(licence).toMatch(/open source under the GNU Affero General Public License/);
     expect(licence).toMatch(/account server, sign-in, billing and [^.]* are not published/i);
     expect(licence).toMatch(/cannot prove which code a server is actually running/i);
+    expect(licence).toMatch(/passes the code on, changed or not, must offer/i);
+    expect(licence).toMatch(/changes it and lets people use that version over a network must do the same/i);
     expect(affirmsThat(/everything( in Mera| about Mera)? is open[- ]source/i)).toBeNull();
     expect(source).not.toMatch(/source[- ]available/i);
     expect(source).not.toMatch(/September 2026/);
@@ -140,9 +140,9 @@ describe('mera-explainer-content — banned claims', () => {
 });
 
 describe('mera-explainer-content — pipeline confidentiality', () => {
-  // The public surface is exactly: WHICH feeds (the registry repo) and THAT we
-  // pre-process them. Not a stage list, not a model, not a matching method, not
-  // a threshold, not an expiry window, not the infrastructure.
+  // The text says WHICH feeds (the registry repo), THAT we pre-process them and
+  // where that code is. It describes no stage, model, matching method,
+  // threshold, expiry window or infrastructure.
   // "Gemini Nano" is the one exception: it is the model built into Android phones, a choice the
   // reader makes in Settings, so the on-device section names it.
   const MECHANISM_TERMS =
@@ -170,6 +170,13 @@ describe('mera-explainer-content — pipeline confidentiality', () => {
     expect(MERA_EXPLAINER_SECTIONS.how_news_works).toContain(
       'github.com/Mera-News/mera-news-rss-feeds',
     );
+  });
+
+  it('says the feed code is open source and the story grouping job is not published', () => {
+    const text = MERA_EXPLAINER_SECTIONS.how_news_works;
+    expect(text).toContain('github.com/Mera-News/mera-news-data-server');
+    expect(text).toMatch(/groups articles into stories is not published/);
+    expect(source).not.toMatch(/documents publicly|being withheld|prepared is NOT public/);
   });
 });
 
