@@ -476,6 +476,79 @@ describe('getWorldHeadlines: publisher counts', () => {
     });
 });
 
+// With starred publications World asks for their copy of each story, by name.
+describe('getWorldHeadlines: starred publications', () => {
+    beforeEach(__resetWorldTopicsSupport);
+    const todays = { countryCode: 'NLD', first: 20 };
+    const starred = { preferredPublications: ['nrc'], subscribedPublications: ['de volkskrant'] };
+
+    it('sends both lists with the publications document, asked first', async () => {
+        const sent = recordOps();
+        const page = await ArticleService.getWorldHeadlines('NLD', { language: 'en', countries: ['IND'], ...starred });
+        const calls = await sentOf(sent);
+        expect(calls.map((c) => c.op)).toEqual(['GetWorldHeadlinesForPublications']);
+        expect(calls[0].variables).toEqual({ ...todays, language: 'en', countries: ['IND'], ...starred });
+        expect(calls[0].query).toContain('publisherCount');
+        expect(page.topicsSupported).toBe(true);
+    });
+
+    it('sends only the list that has names, with or without a language', async () => {
+        const sent = recordOps();
+        await ArticleService.getWorldHeadlines('NLD', { preferredPublications: ['nrc'], subscribedPublications: [] });
+        const calls = await sentOf(sent);
+        expect(calls.map((c) => c.op)).toEqual(['GetWorldHeadlinesForPublications']);
+        expect(calls[0].variables).toEqual({ ...todays, preferredPublications: ['nrc'] });
+    });
+
+    it('with both lists empty sends today\'s request', async () => {
+        const sent = recordOps();
+        await ArticleService.getWorldHeadlines('NLD', {
+            language: 'en',
+            countries: ['IND'],
+            preferredPublications: [],
+            subscribedPublications: [],
+        });
+        const calls = await sentOf(sent);
+        expect(calls.map((c) => c.op)).toEqual(['GetWorldHeadlinesForReader']);
+        expect(calls[0].variables).toEqual({ ...todays, language: 'en', countries: ['IND'] });
+    });
+
+    it.each(['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'])(
+        'a server that refuses the lists (%s) gets today\'s documents from then on',
+        async (code) => {
+            const logs = spyLogger();
+            server.use(mockGqlError('GetWorldHeadlinesForPublications', code, { message: 'no' }));
+            const sent = recordOps();
+            const options = { language: 'en', countries: ['IND'], ...starred };
+            const first = await ArticleService.getWorldHeadlines('NLD', options);
+            await ArticleService.getWorldHeadlines('NLD', options);
+            const calls = await sentOf(sent);
+            expect(calls.map((c) => c.op)).toEqual([
+                'GetWorldHeadlinesForPublications',
+                'GetWorldHeadlinesForReader',
+                'GetWorldHeadlinesForReader',
+            ]);
+            expect(calls[1].variables).toEqual({ ...todays, language: 'en', countries: ['IND'] });
+            expect(first.headlines.length).toBeGreaterThan(0);
+            expectNoServiceCapture(logs.capture);
+        },
+    );
+
+    it('any other error rethrows, does not latch, and no breadcrumb names a publication', async () => {
+        const logs = spyLogger();
+        server.use(
+            mockGqlError('GetWorldHeadlinesForPublications', 'INTERNAL_SERVER_ERROR', { message: 'failed for nrc' }),
+        );
+        await expect(ArticleService.getWorldHeadlines('NLD', starred)).rejects.toThrow();
+        expect(logs.crumb).toHaveBeenCalled();
+        expect(JSON.stringify([logs.crumb.mock.calls, logs.info.mock.calls])).not.toMatch(/nrc|volkskrant/);
+        server.resetHandlers();
+        const sent = recordOps();
+        await ArticleService.getWorldHeadlines('NLD', starred);
+        expect(await opNames(sent)).toEqual(['GetWorldHeadlinesForPublications']);
+    });
+});
+
 // The titles a typed suggestion comes from, fetched as a page opens: the reader asked for nothing.
 describe('getHeadlineTitles on a server from before it', () => {
     beforeEach(__resetWorldTopicsSupport);

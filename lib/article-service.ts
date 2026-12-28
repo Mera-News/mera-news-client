@@ -303,6 +303,18 @@ ${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}      facets {
   }
 `;
 
+// The reader document with their starred publications: a story one of them carries shows its copy.
+const GET_WORLD_HEADLINES_FOR_PUBLICATIONS = gql`
+  query GetWorldHeadlinesForPublications($countryCode: String, $first: Int, $after: String, $windowHours: Int, $canonicalTopicIds: [ID!], $language: String, $countries: [String!], $preferredPublications: [String!], $subscribedPublications: [String!]) {
+    worldHeadlines(countryCode: $countryCode, first: $first, after: $after, windowHours: $windowHours, canonicalTopicIds: $canonicalTopicIds, language: $language, countries: $countries, preferredPublications: $preferredPublications, subscribedPublications: $subscribedPublications) {
+${TOP_HEADLINES_SELECTION}${PUBLISHER_COUNT_SELECTION}      facets {
+        topicId
+        count
+      }
+    }
+  }
+`;
+
 /** True once the server rejected worldHeadlines / canonicalTopics as unknown: the old documents serve the list for the session. */
 let worldTopicsUnsupported = false;
 /** True once a server or pod refused the counted document. */
@@ -311,6 +323,8 @@ let publisherCountUnsupported = false;
 let worldLanguageUnsupported = false;
 /** True once the server rejected the worldHeadlines countries argument: the language document serves the session. */
 let worldCountriesUnsupported = false;
+/** True once a server or pod refused the publication lists: today's documents serve the session. */
+let worldPublicationsUnsupported = false;
 let canonicalTopicsCache: Promise<CanonicalTopic[]> | null = null;
 
 /** Test seam. */
@@ -318,6 +332,7 @@ export function __resetWorldTopicsSupport(): void {
     publisherCountUnsupported = false;
     worldTopicsUnsupported = false;
     worldCountriesUnsupported = false;
+    worldPublicationsUnsupported = false;
     worldLanguageUnsupported = false;
     canonicalTopicsCache = null;
 }
@@ -1745,6 +1760,9 @@ export class ArticleService {
             countries?: readonly string[] | null;
             /** Fetched ahead of the reader: a failure is shown and reported nowhere. */
             bestEffort?: true;
+            /** The reader's starred publications, normalized names. Never log them. */
+            preferredPublications?: readonly string[];
+            subscribedPublications?: readonly string[];
         }
     ): Promise<WorldHeadlinesPage> {
         const language = newsLanguage(options.language);
@@ -1756,6 +1774,33 @@ export class ArticleService {
             windowHours: options.windowHours,
             canonicalTopicIds: options.canonicalTopicIds?.length ? options.canonicalTopicIds : undefined,
         };
+        const preferredPublications = options.preferredPublications?.length ? options.preferredPublications : undefined;
+        const subscribedPublications = options.subscribedPublications?.length ? options.subscribedPublications : undefined;
+        if ((preferredPublications || subscribedPublications) && !worldPublicationsUnsupported) {
+            try {
+                const { data } = await client.query<{ worldHeadlines: Omit<WorldHeadlinesPage, 'topicsSupported'> }>({
+                    query: GET_WORLD_HEADLINES_FOR_PUBLICATIONS,
+                    variables: {
+                        ...variables,
+                        language: language ?? undefined,
+                        countries: countries ?? undefined,
+                        preferredPublications,
+                        subscribedPublications,
+                    },
+                    fetchPolicy: 'no-cache',
+                    context: { ...background(options), expectedErrorCodes: ['GRAPHQL_VALIDATION_FAILED', 'NOT_ALLOWED'] },
+                });
+                if (data?.worldHeadlines) return { ...data.worldHeadlines, topicsSupported: true };
+            } catch (error) {
+                const codes = graphQLErrorCodes(error);
+                if (!codes.includes('GRAPHQL_VALIDATION_FAILED') && !codes.includes('NOT_ALLOWED')) {
+                    this.reportQueryError('getWorldHeadlines', error);
+                    throw error;
+                }
+                worldPublicationsUnsupported = true;
+                logger.info('[ArticleService] no publication lists here; headlines without them this session');
+            }
+        }
         if (options.counted && !publisherCountUnsupported) {
             try {
                 const { data } = await client.query<{ worldHeadlines: Omit<WorldHeadlinesPage, 'topicsSupported' | 'facets'> }>({

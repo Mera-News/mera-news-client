@@ -1057,6 +1057,8 @@ export type QueryWorldHeadlinesArgs = {
   countryCode?: InputMaybe<Scalars['String']['input']>;
   first?: InputMaybe<Scalars['Int']['input']>;
   language?: InputMaybe<Scalars['String']['input']>;
+  preferredPublications?: InputMaybe<Array<Scalars['String']['input']>>;
+  subscribedPublications?: InputMaybe<Array<Scalars['String']['input']>>;
   windowHours?: InputMaybe<Scalars['Int']['input']>;
 };
 

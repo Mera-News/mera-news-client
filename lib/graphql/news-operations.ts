@@ -34,6 +34,7 @@ export const NEWS_OPERATION_NAMES: readonly string[] = [
   'GetWorldHeadlines',
   'GetWorldHeadlinesCounted',
   'GetWorldHeadlinesForLanguage',
+  'GetWorldHeadlinesForPublications',
   'GetWorldHeadlinesForReader',
   'NewsServerStatus',
   'PlaceSearch',
@@ -51,6 +52,7 @@ export const NEWS_OPERATION_NAMES: readonly string[] = [
  */
 export const NEWS_OPERATIONS_NOT_PUBLIC: Readonly<Record<string, string>> = {
   GetArticlesForRegion: 'the pinned public server still needs a town',
+  GetWorldHeadlinesForPublications: 'private to Mera',
   PublicationDisplayNames: 'private to Mera',
   PublicationReadingCriteria: 'private to Mera',
   TrendingThisYear: 'private to Mera',

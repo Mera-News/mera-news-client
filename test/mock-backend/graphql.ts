@@ -273,6 +273,8 @@ ops.push({ kind: 'query', name: 'GetHeadlineTitles', resolve: worldHeadlines });
 // The server orders by language; the mock ignores it.
 ops.push({ kind: 'query', name: 'GetWorldHeadlinesForLanguage', resolve: worldHeadlines });
 ops.push({ kind: 'query', name: 'GetWorldHeadlinesForReader', resolve: worldHeadlines });
+// The server picks the starred copy; the mock ignores the lists.
+ops.push({ kind: 'query', name: 'GetWorldHeadlinesForPublications', resolve: worldHeadlines });
 
 // The publisher's own articles (three per fixture outlet), newest first unless the
 // caller asks for TOP_HEADLINES, which ranks by story size.
