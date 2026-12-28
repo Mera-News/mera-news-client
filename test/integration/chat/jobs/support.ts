@@ -182,6 +182,7 @@ export async function resetCycleWorld(): Promise<void> {
     batchProgress: null,
     chunkStates: null,
     reasonsInFlightIds: new Set<string>(),
+    relevanceRun: null,
     lastProcessingRunFinishedAt: null,
   });
   strictClock(NOW);

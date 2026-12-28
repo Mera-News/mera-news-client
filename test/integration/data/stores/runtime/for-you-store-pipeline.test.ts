@@ -18,6 +18,7 @@ jest.mock('@/lib/logger', () => ({
 
 import logger from '@/lib/logger';
 import { getPipelineUiState } from '@/lib/services/scoring-pipeline';
+import type { RelevanceRun } from '@/lib/algorithms/scoring-pipeline-policy';
 import { useForYouStore } from '@/lib/stores/for-you-store';
 import { advanceUntilDone, assertNoGatewayViolations } from '@/test/helpers';
 import { cleanupFeedSync, ids, resetFeedSyncMemory, resetScoringWorld, tick, tickUntilScored } from '../../feed-sync/steps/support';
@@ -38,6 +39,7 @@ const headerFields = () => {
     batchProgress: s.batchProgress,
     chunkStates: s.chunkStates,
     reasonsInFlightIds: [...s.reasonsInFlightIds].sort(),
+    relevanceRun: s.relevanceRun,
   };
 };
 
@@ -64,6 +66,9 @@ describe('hydrateMetadataFromDb with a scoring run in flight', () => {
     expect(store().asyncJobProcessedCount).toBe(0); // relevance is not known for any of them yet
     expect(store().batchProgress).toEqual({ done: 0, total: 6 });
     expect(store().chunkStates).toEqual({ chunks: ['in-flight', 'in-flight'], ready: 0, total: 2 });
+    expect(store().relevanceRun?.total.size).toBe(6);
+    expect(store().relevanceRun?.reading.size).toBe(6);
+    expect(store().relevanceRun?.known.size).toBe(0);
     // the import ran: a failed one would have been swallowed into the catch and reported
     expect((logger.captureException as jest.Mock).mock.calls.filter((c) => c[1]?.tags?.method === 'hydrateMetadataFromDb')).toEqual([]);
   });
@@ -92,6 +97,26 @@ describe('hydrateMetadataFromDb with a scoring run in flight', () => {
     expect(store().asyncJobTotalCount).toBe(totalCount);
   });
 
+  it('only ever adds to what has been read within one run, and ends with no run', async () => {
+    const pushes: RelevanceRun[] = [];
+    const stop = useForYouStore.subscribe((s) => {
+      if (s.relevanceRun && s.relevanceRun !== pushes[pushes.length - 1]) pushes.push(s.relevanceRun);
+    });
+    await serveNew(ids(5));
+    await advanceUntilDone(startMachine());
+    await advanceUntilDone(tickUntilScored(5));
+    for (let i = 0; i < 30 && (await getPipelineUiState()).phase !== 'idle'; i++) await advanceUntilDone(tick());
+    stop();
+
+    expect(pushes.some((r) => r.reading.size > 0)).toBe(true);
+    expect(pushes.some((r) => r.known.size > 0)).toBe(true);
+    for (let i = 1; i < pushes.length; i++) {
+      if (pushes[i].runKey !== pushes[i - 1].runKey) continue;
+      expect([...pushes[i].known]).toEqual(expect.arrayContaining([...pushes[i - 1].known]));
+    }
+    expect(store().relevanceRun).toBeNull();
+  });
+
   it('reads idle with no batch progress and no strip once the run has finished', async () => {
     await serveNew(ids(5)); // the default gateway answers every job
     await advanceUntilDone(startMachine());
@@ -111,5 +136,6 @@ describe('hydrateMetadataFromDb with a scoring run in flight', () => {
       chunkStates: null,
     });
     expect(store().reasonsInFlightIds.size).toBe(0);
+    expect(store().relevanceRun).toBeNull();
   });
 });

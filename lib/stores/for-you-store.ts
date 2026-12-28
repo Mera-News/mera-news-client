@@ -21,7 +21,7 @@ import type { ScoringErrorKind } from '@/lib/services/scoring-error';
 // preferred over a second structural copy here (which is what
 // `PipelineBatchProgress` below is) because the chunk projection's shape is
 // owned by the module that computes it and two copies can only drift.
-import type { PipelineChunkStates } from '@/lib/algorithms/scoring-pipeline-policy';
+import type { PipelineChunkStates, RelevanceRun } from '@/lib/algorithms/scoring-pipeline-policy';
 // The render gate — the single source of truth the pre-filters below are kept
 // in lockstep with, rather than a second hardcoded copy of the cutoff. Only a
 // type import flows the other way (fact-rows-selector takes `ForYouSuggestion`
@@ -240,6 +240,10 @@ interface ForYouState {
     // row absent from this set is not being worked on.
     reasonsInFlightIds: ReadonlySet<string>;
 
+    // Which articles the live cloud run covers, has scored and is reading. Same
+    // writer and same ids as `reasonsInFlightIds`. null when no run.
+    relevanceRun: RelevanceRun | null;
+
     // Sync status — set by FeedSyncMachine, read by UI
     syncStatusMessage: SyncStatusMessage | null;
     lastSyncAt: number | null;
@@ -298,6 +302,7 @@ interface ForYouState {
     setBatchProgress: (progress: PipelineBatchProgress | null) => void;
     setChunkStates: (states: PipelineChunkStates | null) => void;
     setReasonsInFlightIds: (ids: ReadonlySet<string>) => void;
+    setRelevanceRun: (run: RelevanceRun | null) => void;
     clearData: () => Promise<void>;
     pruneOrphanedData: () => Promise<void>;
     hydrateSuggestionsFromDb: () => Promise<void>;
@@ -336,6 +341,7 @@ const initialState = {
     batchProgress: null as PipelineBatchProgress | null,
     chunkStates: null as PipelineChunkStates | null,
     reasonsInFlightIds: new Set<string>() as ReadonlySet<string>,
+    relevanceRun: null as RelevanceRun | null,
     syncStatusMessage: null as SyncStatusMessage | null,
     lastSyncAt: null as number | null,
     scoringError: null as ScoringErrorKind | null,
@@ -478,6 +484,8 @@ export const useForYouStore = create<ForYouState>()((set, get) => ({
 
     setReasonsInFlightIds: (ids) => set({ reasonsInFlightIds: ids }),
 
+    setRelevanceRun: (run) => set({ relevanceRun: run }),
+
     setSyncStatusMessage: (msg) => set({ syncStatusMessage: msg }),
 
     setLastSyncAt: (ts) => set({ lastSyncAt: ts }),
@@ -601,9 +609,10 @@ export const useForYouStore = create<ForYouState>()((set, get) => ({
                 getPipelineBatchProgress,
                 getPipelineChunkStates,
                 getReasonsInFlightIds,
+                getRelevanceRun,
             } = await import('@/lib/services/scoring-pipeline');
 
-            const [meta, pipelineUi, batchProgress, chunkStates, reasonsInFlightIds] =
+            const [meta, pipelineUi, batchProgress, chunkStates, reasonsInFlightIds, relevanceRun] =
                 await Promise.all([
                     loadFeedMetadata(),
                     getPipelineUiState(),
@@ -613,6 +622,7 @@ export const useForYouStore = create<ForYouState>()((set, get) => ({
                     // a background run shows its pending notes as being written on
                     // first paint rather than waiting for the first pipeline push.
                     getReasonsInFlightIds(),
+                    getRelevanceRun(),
                 ]);
 
             const current = get().suggestions;
@@ -634,6 +644,7 @@ export const useForYouStore = create<ForYouState>()((set, get) => ({
                 batchProgress: pipelineUi.phase === 'idle' ? null : batchProgress,
                 chunkStates: pipelineUi.phase === 'idle' ? null : chunkStates,
                 reasonsInFlightIds,
+                relevanceRun,
             });
         } catch (err) {
             // Metadata hydration failed — leave defaults in place, but surface the error.

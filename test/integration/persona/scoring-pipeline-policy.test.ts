@@ -9,6 +9,7 @@ import {
   MAX_IN_FLIGHT_TOTAL,
   deriveReasonsInFlightIds,
   derivePipelineBatchProgress,
+  deriveRelevanceRun,
   derivePipelineChunkStates,
   derivePipelineUiState,
   deriveStaleRunVerdict,
@@ -362,6 +363,33 @@ describe('staleRunVerdict', () => {
       { batchId: 0, phase: 'queued', candidateIds: ['a'], attempt: 0 },
     ]);
     expect(deriveStaleRunVerdict(stuck, NOW)).toBe('wedged');
+  });
+});
+
+describe('deriveRelevanceRun', () => {
+  const sorted = (ids: ReadonlySet<string>) => [...ids].sort();
+
+  it('splits covered ids into read, being read and still waiting', () => {
+    const r = deriveRelevanceRun(
+      makeRun([
+        { phase: 'queued', candidateIds: ['q'] },
+        { phase: 'submitting-relevance', candidateIds: ['s'], coveredIds: ['s', 's-copy'] },
+        { phase: 'waiting-relevance', candidateIds: ['w'] },
+        { phase: 'waiting-reasons', candidateIds: ['n'], coveredIds: ['n', 'n-copy'] },
+        { phase: 'failed', candidateIds: ['f'] },
+        { phase: 'queued', reasonsOnly: true, candidateIds: ['o'] },
+      ]),
+    )!;
+    expect(r.runKey).toBe('run-test');
+    expect(sorted(r.total)).toEqual(['f', 'n', 'n-copy', 'o', 'q', 's', 's-copy', 'w']);
+    expect(sorted(r.known)).toEqual(['f', 'n', 'n-copy', 'o']);
+    expect(sorted(r.reading)).toEqual(['s', 's-copy', 'w']);
+  });
+
+  it('is null once every batch is terminal', () => {
+    expect(
+      deriveRelevanceRun(makeRun([{ phase: 'done', candidateIds: ['a'] }, { phase: 'failed', candidateIds: ['b'] }])),
+    ).toBeNull();
   });
 });
 
