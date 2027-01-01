@@ -301,7 +301,7 @@ describe('the reconcile as the feed sync runs it', () => {
   it('a story followed again after an unfollow takes back the older news it had refused', async () => {
     const first = await follow('seed', 'gaza ceasefire');
     await stored([{ id: 'old', topicIds: [first.topicId], over: { pubDate: new Date(SEED_PUB_MS - 4 * 86_400_000).toISOString() } }]);
-    await trackedStoryService.applyUpdates(first.storyId, { ledgerOnlyIds: ['old'] });
+    await trackedStoryService.applyUpdates(first.storyId, { newMemberIds: [], ledgerOnlyIds: ['old'] });
     await reconcileTrackedStories();
     expect((await snapshots(first.storyId)).map((s) => s.articleId)).toEqual(['seed']);
 
