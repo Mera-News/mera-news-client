@@ -19,6 +19,8 @@ it.each([
   ['Trip to Rio on 19 January, back on 30 January', '2027-01-19', '2027-01-30'],
   ['Trip to Lisbon in March', '2027-03-01', null],
   ['Trip to Rome, 3 to 9 May 2028', '2028-05-03', '2028-05-09'],
+  ['Trip to Rome on 27 March 2028 until 10 April', '2028-03-27', '2028-04-10'],
+  ['Trip to Rome on 20 December 2028 until 5 January', '2028-12-20', '2029-01-05'],
   // Under way, over, or no day at all: nothing to ask.
   ['Trip to Rio, 15 December to 5 January', null, '2027-01-05'],
   ['Trip to Rio, 1 to 10 December', null, null],

@@ -10,6 +10,7 @@ import { fetchMessagesForConversation } from '@/lib/database/services/conversati
 import { factEndsAt, factStartsAt } from '@/lib/database/services/fact-expiry';
 import { addFact, deleteFact, getFacts } from '@/lib/database/services/fact-service';
 import { getByFact } from '@/lib/database/services/topic-service';
+import { shiftDay } from '@/lib/news-harness/persona-management/fact-rules';
 import { handleTopicGenJob, type TopicGenPayload } from '@/lib/inference/handlers/topic-gen-handler';
 import { useFloatingChatStore } from '@/lib/stores/floating-chat-store';
 import { mockGateway, mockGql, server } from '@/test/helpers';
@@ -97,7 +98,7 @@ describe('a trip the reader states', () => {
     const [first, ...more] = await trips();
     expect(more).toEqual([]);
     expect(first).toMatchObject({ statement: `Travelling from Amsterdam to New York, in March ${YEAR}`, questionnaireAttribute: TRIP_KEY });
-    expect([factStartsAt(first), factEndsAt(first)]).toEqual([`${YEAR}-02-22`, null]);
+    expect([factStartsAt(first), factEndsAt(first)]).toEqual([shiftDay(`${YEAR}-03-01`, -7), null]);
     expect(saved()).toEqual([[first.statement]]);
     expect(offers()).toEqual([]);
     expect(question()).toMatchObject({ question: 'When does this trip end?', options: ['One week', 'Two weeks', 'One month'] });
@@ -107,7 +108,7 @@ describe('a trip the reader states', () => {
     expect(await trips()).toHaveLength(1);
     expect(second).toMatchObject({ id: first.id, statement: `Travelling from Amsterdam to New York, in March ${YEAR} for two weeks` });
     // Only the month is known, so it ends on the last day it could.
-    expect([factStartsAt(second), factEndsAt(second)]).toEqual([`${YEAR}-02-22`, `${YEAR}-04-14`]);
+    expect([factStartsAt(second), factEndsAt(second)]).toEqual([shiftDay(`${YEAR}-03-01`, -7), `${YEAR}-04-14`]);
     expect(saved()).toEqual([[second.statement]]);
     expect(question()).toMatchObject({ options: ['chat.tripFlight', 'chat.tripTrain', 'chat.tripCar'] });
 
@@ -115,7 +116,7 @@ describe('a trip the reader states', () => {
     const [third] = await trips();
     expect(await trips()).toHaveLength(1);
     expect(third).toMatchObject({ id: first.id, statement: `Flying from Amsterdam to New York, in March ${YEAR} for two weeks` });
-    expect([factStartsAt(third), factEndsAt(third)]).toEqual([`${YEAR}-02-22`, `${YEAR}-04-14`]);
+    expect([factStartsAt(third), factEndsAt(third)]).toEqual([shiftDay(`${YEAR}-03-01`, -7), `${YEAR}-04-14`]);
     expect(saved()).toEqual([[third.statement]]);
     expect(offers()).toEqual([]);
     expect(assistantTexts().at(-1)?.[1]).toBe('kevChat.reply.applied');

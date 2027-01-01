@@ -102,7 +102,9 @@ export function eventWindow(
   if (dates.some((d) => SINCE_BEFORE.test(before(d)))) return { firstDay: null, endsAt: fact.endsAt };
   const first = dates.find((d) => !ENDS_BEFORE.test(before(d)));
   const last = dates.find((d) => d.hasDay && (d === first ? d.to !== d.from : ENDS_BEFORE.test(before(d))));
-  const said = !fact.endsAt && last ? comingDay(last.to, last.year, now) : null;
+  // "27 March 2028 until 10 April": an end with no year follows the first day.
+  const endYear = last && last.year === null && first && first.year !== null ? first.year + (last.to < first.from ? 1 : 0) : last?.year ?? null;
+  const said = !fact.endsAt && last ? comingDay(last.to, endYear, now) : null;
   const endsAt = fact.endsAt ?? (said && said >= today ? said : null);
   if (!first) return { firstDay: null, endsAt };
   const wrong = endsAt ? wrongYear(dates, endsAt, endsAt) : null;
