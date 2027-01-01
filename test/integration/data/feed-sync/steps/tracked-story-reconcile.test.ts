@@ -298,6 +298,23 @@ describe('the reconcile as the feed sync runs it', () => {
     expect((await retentionRows()).map((r) => r.origin)).toEqual(['tracked_story', 'tracked_story', 'tracked_story']);
   });
 
+  it('a story followed again after an unfollow takes back the older news it had refused', async () => {
+    const first = await follow('seed', 'gaza ceasefire');
+    await stored([{ id: 'old', topicIds: [first.topicId], over: { pubDate: new Date(SEED_PUB_MS - 4 * 86_400_000).toISOString() } }]);
+    await trackedStoryService.applyUpdates(first.storyId, { ledgerOnlyIds: ['old'] });
+    await reconcileTrackedStories();
+    expect((await snapshots(first.storyId)).map((s) => s.articleId)).toEqual(['seed']);
+
+    expect(await deleteTrackedStoryById(first.storyId)).toBe(true);
+    const again = await follow('seed', 'gaza ceasefire');
+    server.use(servePersona({ topics: { 'gaza ceasefire': ['old'] } }), ...serveHydrate().handlers);
+    const t = makeCtx();
+    const { diff } = await fetchAndDiff(t);
+    await hydrate(diff, t);
+
+    await until(async () => (await snapshots(again.storyId)).some((s) => s.articleId === 'old'), 'the older article to join');
+  });
+
   it('never lets a reconcile failure surface from the sync', async () => {
     await seedInterest('I follow racing', ['formula 1']);
     const served = serveHydrate();

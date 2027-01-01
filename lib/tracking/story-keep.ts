@@ -8,7 +8,7 @@ export type StoryKeepFor = '2d' | '1w' | '1m' | 'always';
 export const STORY_KEEP_FOR_VALUES: readonly StoryKeepFor[] = ['2d', '1w', '1m', 'always'];
 
 /** What a new follow keeps when the reader picks nothing. */
-export const DEFAULT_KEEP_FOR: StoryKeepFor = '2d';
+export const DEFAULT_KEEP_FOR: StoryKeepFor = '1w';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_MS: Record<Exclude<StoryKeepFor, 'always'>, number> = { '2d': 2 * DAY_MS, '1w': 7 * DAY_MS, '1m': 30 * DAY_MS };

@@ -25,7 +25,8 @@ const story = async (id: string) => (await getTrackedStoryById(id))!;
 const snapshotIds = async (id: string) => (await story(id)).memberSnapshots.map((s) => s.articleId).sort();
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 
-async function followTopic(text: string, keepFor?: '2d' | '1w' | '1m' | 'always') {
+/** A follow, on 2 days unless said; null is the app's own default. */
+async function followTopic(text: string, keepFor: '2d' | '1w' | '1m' | 'always' | null = '2d') {
   const [topic] = await createTopics([{ text, weight: 0.85, status: 'active', provenance: 'tracked', highPriority: true }]);
   const created = await trackStory({
     articleId: 'seed',
@@ -36,7 +37,7 @@ async function followTopic(text: string, keepFor?: '2d' | '1w' | '1m' | 'always'
     llmHeadline: text,
     // an unknown publication date: the seed is stored at 0
     initialSnapshot: { articleId: 'seed', title: 'Seed', pubDateMs: 0 },
-    keepFor,
+    keepFor: keepFor ?? undefined,
   });
   return { topicId: topic.id, id: created.id };
 }
@@ -52,7 +53,7 @@ afterEach(() => {
 });
 
 describe('the setting', () => {
-  it('a new follow keeps 2 days; a story from before the setting reads Always and is never pruned', async () => {
+  it('a new follow keeps 1 week; a story from before the setting reads Always and is never pruned', async () => {
     await restoreRows({
       tracked_stories: [
         rawTracked('old', {
@@ -61,9 +62,9 @@ describe('the setting', () => {
         }),
       ],
     });
-    const { id } = await followTopic('titan inquiry');
+    const { id } = await followTopic('titan inquiry', null);
 
-    expect((await story(id)).keepFor).toBe('2d');
+    expect((await story(id)).keepFor).toBe('1w');
     expect((await story('old')).keepFor).toBeNull();
     expect(readKeepFor((await story('old')).keepFor)).toBe('always');
     expect(readKeepFor('3d')).toBe('always');
@@ -115,6 +116,7 @@ describe('the first keep window after a follow', () => {
       articleId: 'from',
       title: 'From',
       originSurface: 'detail',
+      keepFor: '2d',
       initialSnapshot: { articleId: 'from', title: 'From', pubDateMs: NOW - 4 * DAY },
     });
 
