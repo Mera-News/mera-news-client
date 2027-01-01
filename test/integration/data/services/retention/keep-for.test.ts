@@ -88,9 +88,84 @@ describe('the setting', () => {
   });
 });
 
+describe('the first keep window after a follow', () => {
+  it('takes and keeps older matches, not counted as new, until the window has passed', async () => {
+    const { id, topicId } = await followTopic('titan inquiry');
+    await landSuggestions(['d4'], { pubDate: ago(4 * DAY) }, topicId);
+    await landSuggestions(['d5'], { pubDate: ago(5 * DAY) }, topicId);
+
+    await reconcileTrackedStories();
+
+    expect(await snapshotIds(id)).toEqual(['d4', 'd5', 'seed']);
+    expect((await story(id)).unseenCount).toBe(0);
+    expect((await originsById()).d5).toBe('tracked_story');
+
+    jest.setSystemTime(NOW + 47 * HOUR);
+    await pruneAllStoriesByKeep();
+    expect(await snapshotIds(id)).toEqual(['d4', 'd5', 'seed']);
+
+    jest.setSystemTime(NOW + 49 * HOUR);
+    expect(await pruneAllStoriesByKeep()).toBe(2);
+    await reconcileTrackedStories();
+    expect(await snapshotIds(id)).toEqual(['seed']);
+  });
+
+  it('keeps the older article a story was followed from', async () => {
+    const { id } = await trackStory({
+      articleId: 'from',
+      title: 'From',
+      originSurface: 'detail',
+      initialSnapshot: { articleId: 'from', title: 'From', pubDateMs: NOW - 4 * DAY },
+    });
+
+    await pruneAllStoriesByKeep();
+    expect(await snapshotIds(id)).toEqual(['from']);
+
+    jest.setSystemTime(NOW + 49 * HOUR);
+    await pruneAllStoriesByKeep();
+    expect(await snapshotIds(id)).toEqual([]);
+  });
+
+  it('a shorter pick inside it still drops older articles at once', async () => {
+    const { id, topicId } = await followTopic('titan inquiry', '1w');
+    await landSuggestions(['d10'], { pubDate: ago(10 * DAY) }, topicId);
+    await landSuggestions(['d4'], { pubDate: ago(4 * DAY) }, topicId);
+    await reconcileTrackedStories();
+    expect(await snapshotIds(id)).toEqual(['d10', 'd4', 'seed']);
+
+    await setStoryKeepFor(id, '2d');
+
+    expect(await snapshotIds(id)).toEqual(['seed']);
+  });
+
+  it('a restored story counts the window from the time it was followed', async () => {
+    const restored = (key: string, followedAgo: number) =>
+      rawTracked(key, {
+        keep_for: '2d',
+        created_at: NOW - followedAgo,
+        member_article_ids_json: `["a-${key}"]`,
+        member_snapshots_json: JSON.stringify([{ articleId: `a-${key}`, title: key, pubDateMs: NOW - 5 * DAY }]),
+      });
+    await restoreRows({ tracked_stories: [restored('new', HOUR), restored('old', 3 * DAY)] });
+
+    await pruneAllStoriesByKeep();
+
+    expect(await snapshotIds('new')).toEqual(['a-new']);
+    expect(await snapshotIds('old')).toEqual([]);
+  });
+});
+
+/** A story followed three days ago: its first keep window has passed. */
+async function followedEarlier(text: string) {
+  jest.setSystemTime(NOW - 3 * DAY);
+  const followed = await followTopic(text);
+  jest.setSystemTime(NOW);
+  return followed;
+}
+
 describe('the reconcile', () => {
   it('a 2 day story given an older match keeps its id in the ledger but shows and retains nothing', async () => {
-    const { id, topicId } = await followTopic('titan inquiry');
+    const { id, topicId } = await followedEarlier('titan inquiry');
     await landSuggestions(['d5'], { pubDate: ago(5 * DAY) }, topicId);
     await landSuggestions(['d1'], { pubDate: ago(1 * DAY) }, topicId);
 
@@ -104,7 +179,7 @@ describe('the reconcile', () => {
   });
 
   it('only older matches: the ledger grows and nothing counts as new', async () => {
-    const { id, topicId } = await followTopic('titan inquiry');
+    const { id, topicId } = await followedEarlier('titan inquiry');
     await landSuggestions(['d5'], { pubDate: ago(5 * DAY) }, topicId);
     const before = await story(id);
 

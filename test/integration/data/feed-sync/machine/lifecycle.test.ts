@@ -22,6 +22,8 @@ import logger from '@/lib/logger';
 import * as persistence from '@/lib/scheduler/feed-sync/feed-sync-persistence';
 import { publishSyncError, publishSyncStatus } from '@/lib/scheduler/feed-sync/feed-sync-status';
 import * as steps from '@/lib/scheduler/feed-sync/feed-sync-steps';
+import * as trackedStoryService from '@/lib/database/services/tracked-story-service';
+import { getTrackedStoryById, trackStory } from '@/lib/database/services/tracked-story-service';
 import { HYDRATE_CHUNK_SIZE, HYDRATE_CONCURRENCY } from '@/lib/scheduler/feed-sync/feed-sync-steps';
 import { InvalidTransitionError, STALE_MACHINE_AGE_MS } from '@/lib/scheduler/feed-sync/feed-sync-types';
 import * as scoringPipeline from '@/lib/services/scoring-pipeline';
@@ -103,6 +105,27 @@ describe('FeedSyncMachine lifecycle', () => {
       const { stopAt } = hydrate.mock.calls[0][2];
       expect(stopAt).toBeGreaterThanOrEqual(before + steps.HYDRATE_STOP_AFTER_MS);
       expect(steps.HYDRATE_STOP_AFTER_MS).toBeLessThan(3 * 60 * 1000);
+    });
+
+    it('ends with a story followed since the last run already grown, with nothing new to download', async () => {
+      const all = ids(3);
+      await serveNew(all);
+      await run();
+      const [topic] = await database.get('topics').query().fetch();
+      const story = await trackStory({ articleId: '', title: 'Racing', originSurface: 'feed', topicId: topic.id });
+      // a slow write: a run that does not wait for it ends with the story still empty
+      const write = trackedStoryService.applyUpdates;
+      spyOnExport(trackedStoryService, 'applyUpdates').mockImplementation(async (id, updates) => {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        return write(id, updates);
+      });
+      const rec = recordMachine();
+
+      await run();
+
+      expect(rec.internal).not.toContain('hydrating');
+      expect([...(await getTrackedStoryById(story.id))!.memberArticleIds].sort()).toEqual(all);
+      rec.stop();
     });
 
     it('walks fetch, diff, hydrate and score to done, publishing only from hydrating onward', async () => {

@@ -37,6 +37,15 @@ export const readKeepFor = (raw: string | null | undefined): StoryKeepFor => (is
 export const keepCutoffMs = (keepFor: StoryKeepFor, now: number): number | null =>
   keepFor === 'always' ? null : now - KEEP_MS[keepFor];
 
+/** The cutoff a story is kept by. None during its first window after the follow: the news it was
+ *  followed with stays that long, however old it is.
+ *  shortcut: a shorter pick does not end that window for an older article first matched after the pick;
+ *  ending it needs the time of the pick stored on the story. */
+export const storyCutoffMs = (keepFor: StoryKeepFor, followedAtMs: number, now: number): number | null => {
+  const cutoff = keepCutoffMs(keepFor, now);
+  return cutoff != null && followedAtMs > cutoff ? null : cutoff;
+};
+
 /** Coerce the persisted gap JSON column into a clean array. */
 export const sanitizeGaps = (raw: unknown): StoryCheckGap[] =>
   Array.isArray(raw)

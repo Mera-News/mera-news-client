@@ -293,10 +293,8 @@ describe('the reconcile as the feed sync runs it', () => {
 
     await hydrate(diff, t);
 
-    // fire-and-forget: the step does not wait for the reconcile
-    await until(async () => (await members(storyId)).length === 3, 'the story to grow');
+    // the step ends with the story written, so a story page read at the sync's end is not empty
     expect([...(await members(storyId))].sort()).toEqual(['n1', 'n2', 'seed']);
-    await until(async () => (await retentionRows()).length === 3, 'retention rows');
     expect((await retentionRows()).map((r) => r.origin)).toEqual(['tracked_story', 'tracked_story', 'tracked_story']);
   });
 

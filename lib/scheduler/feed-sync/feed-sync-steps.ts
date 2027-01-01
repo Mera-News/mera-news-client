@@ -696,47 +696,51 @@ export async function stepRefreshClusterMemberships(suggestions: ForYouSuggestio
 }
 
 /**
- * Fire-and-forget growth of every followed story from this run. `serverMatches`
- * is the run's server answer (article id → matched topics), so rows already on
- * device join a story too. Never throws.
+ * Growth of every followed story from this run. `serverMatches` is the run's
+ * server answer (article id → matched topics), so rows already on device join a
+ * story too. Resolves once the stories are written, so a story opened as the
+ * sync ends is not read too early. Never rejects.
  */
-export function growTrackedStories(serverMatches?: ServerTopicMatches): void {
-  // First upgrade any legacy stable-cluster follows to the
-  // topic model (one-shot + idempotent — a cheap no-op once none remain), THEN
-  // grow every followed topic from whatever this run just persisted (the
-  // suggestions' matched_topics). Chained so a just-migrated story also grows
-  // this same cycle. Runs after every persist attempt — including a
+export async function growTrackedStories(serverMatches?: ServerTopicMatches): Promise<void> {
+  // Grows every followed topic from whatever this run just persisted (the
+  // suggestions' matched_topics). Runs after every persist attempt — including a
   // partial one (a server that still caps downloads), since whatever landed is still a valid
   // reconcile source — AND on a run with nothing new to download, because the
   // server answer alone places rows already on device (a story just followed
-  // from a feed card). Must never fail or delay the sync itself.
-  migrateLegacyTrackedStories()
+  // from a feed card).
+  const grow = () =>
+    reconcileTrackedStories(serverMatches).catch((err) => {
+      logger.captureException(err, {
+        tags: { component: 'feed-sync-steps', method: 'reconcileTrackedStories' },
+      });
+    });
+  await grow();
+
+  // Not awaited: upgrading a legacy stable-cluster follow to the topic model
+  // (one-shot + idempotent — a cheap no-op once none remain) asks a model. A
+  // just-migrated story grows again so it does so in this same cycle.
+  void migrateLegacyTrackedStories()
+    .then(async (migrated) => {
+      if (migrated > 0) await grow();
+    })
     .catch((err) => {
       logger.captureException(err, {
         tags: { component: 'feed-sync-steps', method: 'migrateLegacyTrackedStories' },
       });
     })
     .finally(() => {
-      reconcileTrackedStories(serverMatches)
-        .catch((err) => {
-          logger.captureException(err, {
-            tags: { component: 'feed-sync-steps', method: 'reconcileTrackedStories' },
-          });
-        })
-        .finally(() => {
-          // One-shot, self-disabling: retain the members of stories followed
-          // before retention existed, for whichever of them are still inside
-          // the 48h suggestion window. Last in the chain so it sees the members
-          // this cycle just added.
-          backfillTrackedStoryRetention().catch((err) => {
-            logger.captureException(err, {
-              tags: {
-                component: 'feed-sync-steps',
-                method: 'backfillTrackedStoryRetention',
-              },
-            });
-          });
+      // One-shot, self-disabling: retain the members of stories followed
+      // before retention existed, for whichever of them are still inside
+      // the 48h suggestion window. Last in the chain so it sees the members
+      // this cycle just added.
+      backfillTrackedStoryRetention().catch((err) => {
+        logger.captureException(err, {
+          tags: {
+            component: 'feed-sync-steps',
+            method: 'backfillTrackedStoryRetention',
+          },
         });
+      });
     });
 }
 
@@ -1047,7 +1051,7 @@ export async function stepHydratePersistEnqueue(
       (readSkippedTotal > 0 ? `, already read ${readSkippedTotal}` : ''),
   );
 
-  growTrackedStories(diffResult.personaMeta?.matchedTopics);
+  await growTrackedStories(diffResult.personaMeta?.matchedTopics);
 
   return {
     insertedCount,

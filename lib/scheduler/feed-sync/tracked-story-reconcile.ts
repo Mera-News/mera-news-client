@@ -12,8 +12,8 @@
 // (Legacy stable-cluster-id stories are converted to this topic model on app
 // open by migrateLegacyTrackedStories, so there is no cluster pass anymore.)
 //
-// Called fire-and-forget from the feed-sync persist step — must never throw
-// into that flow.
+// Awaited by the feed sync, so a story is readable when the sync ends. Must never
+// throw into that flow.
 
 import { Q } from '@nozbe/watermelondb';
 import database from '@/lib/database';
@@ -26,7 +26,7 @@ import {
   stampChecked,
 } from '@/lib/database/services/tracked-story-service';
 import { retainStoryMember } from '@/lib/tracking/track-actions';
-import { keepCutoffMs, readKeepFor } from '@/lib/tracking/story-keep';
+import { storyCutoffMs, readKeepFor } from '@/lib/tracking/story-keep';
 import type TopicModel from '@/lib/database/models/Topic';
 import type TrackedStoryModel from '@/lib/database/models/TrackedStory';
 import { normalizeTopicText } from '@/lib/database/services/topic-service';
@@ -124,9 +124,10 @@ async function reconcileByTopic(serverMatches?: ServerTopicMatches): Promise<voi
         fresh: fresh.length,
       });
 
-      // The server answers a followed search further back than a short keep window: an older
-      // match goes in the ledger only (never added again), with no card and no retention.
-      const cutoff = keepCutoffMs(readKeepFor(story.keepFor), Date.now());
+      // The server answers a followed search further back than a short keep window: once the
+      // story's first window has passed, an older match goes in the ledger only (never added
+      // again), with no card and no retention.
+      const cutoff = storyCutoffMs(readKeepFor(story.keepFor), story.followedAtMs, Date.now());
       const snapshots = fresh.map(snapshotFromSuggestion);
       const inWindow = (s: TrackedStoryMemberSnapshot) => cutoff == null || !s.pubDateMs || s.pubDateMs >= cutoff;
       const kept = fresh.filter((_, i) => inWindow(snapshots[i]));

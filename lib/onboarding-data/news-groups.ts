@@ -62,7 +62,7 @@ export type NewsGroupInput = {
     /** `topicsReadyAt`: when the fact's topics landed (what a sync searches with); null while they are being made. */
     facts: readonly { id: string; statement: string; createdAt: number; topicsReadyAt: number | null }[];
     /** Active followed stories; `topicId` null for a legacy story that has only member ids. `checkedAt`: when the
-     *  reconcile last grew the story (it runs after a sync, fire and forget), null or absent until it has. */
+     *  reconcile last grew the story (the sync waits for it before it ends), null or absent until it has. */
     stories: readonly {
         id: string;
         label: string;
@@ -144,8 +144,8 @@ function followGroup(
     )
         .slice(0, GROUP_CARD_CAP)
         .map(toRow);
-    // Searched only once that sync's reconcile has grown the story: member ids land after the sync ends, so a
-    // finished sync alone read empty and then flipped to the cards.
+    // Searched only once that sync's reconcile has grown the story: a sync that ended without it says nothing
+    // about the story, so it must not read empty.
     const checked = syncedFrom !== null && story.checkedAt != null && story.checkedAt >= syncedFrom ? syncedFrom : null;
     const searched = checked !== null && checked >= story.createdAt;
     const held = shown.length === 0 && !searched && now - story.createdAt < FOLLOW_HOLD_MS;

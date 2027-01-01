@@ -18,6 +18,7 @@ import {
   DEFAULT_KEEP_FOR,
   gapsAfterCheck,
   keepCutoffMs,
+  storyCutoffMs,
   planStoryPrune,
   readKeepFor,
   type StoryKeepFor,
@@ -97,6 +98,7 @@ export interface TrackedStoryTopicReconcileRow {
   topicId: string;
   memberArticleIds: string[];
   keepFor: string | null;
+  followedAtMs: number;
 }
 
 /** Lean projection of a legacy (topic-less) active story awaiting migration to
@@ -758,6 +760,7 @@ export async function getActiveForTopicReconcile(): Promise<TrackedStoryTopicRec
       topicId: r.topicId as string,
       memberArticleIds: r.memberArticleIds ?? [],
       keepFor: r.keepFor ?? null,
+      followedAtMs: r.createdAt.getTime(),
     }));
 }
 
@@ -867,7 +870,13 @@ export async function pruneStoryToKeep(
     // Plan INSIDE the writer, so a reconcile queued before it cannot put back what it drops.
     await database.write(async () => {
       const setting = opts.keepFor && opts.keepFor !== record.keepFor ? opts.keepFor : null;
-      const cutoff = keepCutoffMs(setting ?? readKeepFor(record.keepFor), Date.now());
+      const keepFor = setting ?? readKeepFor(record.keepFor);
+      const now = Date.now();
+      const held = keepCutoffMs(readKeepFor(record.keepFor), now);
+      const plain = keepCutoffMs(keepFor, now);
+      // A shorter pick deletes by publication date at once, as the reader was told it would.
+      const shorter = plain != null && (held == null || plain > held);
+      const cutoff = shorter ? plain : storyCutoffMs(keepFor, record.createdAt.getTime(), now);
       const plan =
         cutoff == null
           ? null

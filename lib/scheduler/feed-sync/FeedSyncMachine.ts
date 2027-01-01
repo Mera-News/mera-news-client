@@ -408,7 +408,7 @@ class FeedSyncMachine {
         // Nothing to persist, so the persist step's tracked-story growth never
         // runs; a story just followed from a feed card has all its coverage
         // already on device and grows only from this run's server answer.
-        steps.growTrackedStories(diffResult.personaMeta?.matchedTopics);
+        await steps.growTrackedStories(diffResult.personaMeta?.matchedTopics);
 
         this._transitionTo('scoring', runId);
         logger.debug('[FeedSyncMachine] → scoring (no new articles, silent)');
