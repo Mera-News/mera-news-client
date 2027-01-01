@@ -59,6 +59,7 @@
 
 import { ArticleSuggestionStatus } from '@/lib/database/article-suggestion-status';
 import type ArticleSuggestionModel from '@/lib/database/models/ArticleSuggestion';
+import { isLiveRow } from '@/lib/database/services/article-suggestion-mappers';
 import {
     normalizeTitleTokens,
     titleJaccard,
@@ -260,7 +261,7 @@ export async function batchMarkAlreadyRead(
     if (rows.length === 0) return;
     await database.write(async () => {
         await database.batch(
-            rows.map((row) =>
+            rows.filter(isLiveRow).map((row) =>
                 row.prepareUpdate((r) => {
                     r.relevance = 0;
                     r.reason = '';

@@ -8,7 +8,7 @@ import { REASON_RELEVANCE_THRESHOLD } from '@/lib/services/inference-results';
 import { withoutUnknownHome } from '@/lib/news-harness/article-pipeline/home-claim';
 import { countriesInBloc } from '@/lib/place-service';
 import { DEFAULT_HARNESS_CONFIG } from '@/lib/news-harness/core/config';
-import { geoTagNames, groundedReasonFor, isTerminalStatus } from './article-suggestion-mappers';
+import { geoTagNames, groundedReasonFor, isLiveRow, isTerminalStatus } from './article-suggestion-mappers';
 import { getFacts } from './fact-service';
 import { holdForOwnNote, releaseNoteHold } from '@/lib/feed-ordering/note-hold';
 
@@ -99,7 +99,7 @@ export async function saveScoringResult(
   // caller already declared none was owed (`reasonSkipped`).
   const { note: grounded, dropped, cap } = checkedNote(row, reason, 'score', await factStatementsFor(reason));
   await database.write(async () => {
-    if (isTerminalStatus(row.status) || showsNote(row)) return;
+    if (!isLiveRow(row) || isTerminalStatus(row.status) || showsNote(row)) return;
     if (grounded.length > 0 || dropped) releaseNoteHold([row.id]);
     await row.update((r) => {
       r.relevance = cap(relevance);
@@ -142,7 +142,7 @@ export async function batchMarkAsScoredByIds(ids: string[]): Promise<void> {
   if (rows.length === 0) return;
   await database.write(async () => {
     await database.batch(
-      rows.filter((row) => !isTerminalStatus(row.status)).map((row) =>
+      rows.filter((row) => isLiveRow(row) && !isTerminalStatus(row.status)).map((row) =>
         row.prepareUpdate((r) => {
           r.relevance = 0;
           r.reason = '';
@@ -182,7 +182,7 @@ export async function batchMarkExcluded(
   if (rows.length === 0) return;
   await database.write(async () => {
     await database.batch(
-      rows.map((row) =>
+      rows.filter(isLiveRow).map((row) =>
         row.prepareUpdate((r) => {
           r.relevance = 0;
           r.reason = '';
@@ -215,7 +215,7 @@ export async function batchMarkScoreFailed(
   if (rows.length === 0) return;
   await database.write(async () => {
     await database.batch(
-      rows.map((row) =>
+      rows.filter(isLiveRow).map((row) =>
         row.prepareUpdate((r) => {
           r.scoreFailedAt = nowMs;
         }),
@@ -243,7 +243,7 @@ export async function batchResetToUnscored(ids: string[]): Promise<void> {
   if (rows.length === 0) return;
   await database.write(async () => {
     await database.batch(
-      rows.filter((row) => row.status !== ArticleSuggestionStatus.AlreadyRead).map((row) =>
+      rows.filter((row) => isLiveRow(row) && row.status !== ArticleSuggestionStatus.AlreadyRead).map((row) =>
         row.prepareUpdate((r) => {
           r.relevance = 0;
           r.reason = '';
@@ -277,7 +277,7 @@ export async function batchMarkReasonSkipped(ids: string[]): Promise<void> {
   if (rows.length === 0) return;
   await database.write(async () => {
     await database.batch(
-      rows.filter((row) => !isTerminalStatus(row.status)).map((row) =>
+      rows.filter((row) => isLiveRow(row) && !isTerminalStatus(row.status)).map((row) =>
         row.prepareUpdate((r) => {
           r.status = ArticleSuggestionStatus.Complete;
         }),
@@ -304,16 +304,17 @@ export async function rependNotelessRows(gate: number): Promise<number> {
     )
     .fetch();
   if (rows.length === 0) return 0;
-  await database.write(async () => {
+  return database.write(async () => {
+    const live = rows.filter(isLiveRow);
     await database.batch(
-      rows.map((row) =>
+      live.map((row) =>
         row.prepareUpdate((r) => {
           r.status = ArticleSuggestionStatus.ReasonPending;
         }),
       ),
     );
+    return live.length;
   });
-  return rows.length;
 }
 
 /**
@@ -341,7 +342,7 @@ export async function batchMarkGateSkipped(ids: string[]): Promise<void> {
   if (rows.length === 0) return;
   await database.write(async () => {
     await database.batch(
-      rows.filter((row) => !isTerminalStatus(row.status)).map((row) =>
+      rows.filter((row) => isLiveRow(row) && !isTerminalStatus(row.status)).map((row) =>
         row.prepareUpdate((r) => {
           r.status = ArticleSuggestionStatus.ReasonSkipped;
         }),
@@ -434,7 +435,7 @@ export async function batchPropagateScores(
   releaseNoteHold(live.filter((row) => checkedById.get(row.id)!.note.length > 0).map((row) => row.id));
   await database.write(async () => {
     await database.batch(
-      live.map((row) => {
+      live.filter(isLiveRow).map((row) => {
         const entry = entryById.get(row.id)!;
         // The donor's sentence is checked against THIS row's article, not the
         // donor's. That is the whole point: story grouping is union-find, so a
@@ -486,7 +487,7 @@ export async function saveReason(
   // exists precisely to fill a missing note, so a wrong one is no progress.
   const { note: grounded, dropped, cap } = checkedNote(row, reason, 'reason-sweep', await factStatementsFor(reason));
   await database.write(async () => {
-    if (isTerminalStatus(row.status) || showsNote(row)) return;
+    if (!isLiveRow(row) || isTerminalStatus(row.status) || showsNote(row)) return;
     if (grounded.length > 0 || dropped) releaseNoteHold([row.id]);
     await row.update((r) => {
       r.reason = grounded;

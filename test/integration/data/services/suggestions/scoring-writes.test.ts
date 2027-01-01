@@ -7,14 +7,18 @@ import {
   batchMarkExcluded,
   batchMarkGateSkipped,
   batchMarkReasonSkipped,
+  batchMarkScoreFailed,
   batchPropagateScores,
   batchResetToUnscored,
+  rependNotelessRows,
   saveReason,
   saveScoringResult,
 } from '@/lib/database/services/article-suggestion-scoring-writes';
 import { clearNoteHolds, isNoteHeld } from '@/lib/feed-ordering/note-hold';
 import { getScoredSuggestionsWithoutReasons } from '@/lib/database/services/article-suggestion-reads';
+import database from '@/lib/database';
 import { addFact } from '@/lib/database/services/fact-service';
+import { batchMarkAlreadyRead } from '@/lib/feed-grouping/read-story-filter';
 import { deleteSuggestionsByServerIds } from '@/lib/database/services/article-suggestion-lifecycle';
 import { FOREIGN, GROUNDED, HOUR, T0, article, freezeClock, row, seed, toComplete, toExcluded, toReasonPending, withVintage } from './support';
 
@@ -430,6 +434,85 @@ describe('a batch whose rows were all deleted underneath it', () => {
     await expect(batchMarkExcluded(['a1', 'a2'])).resolves.toBeUndefined();
     await expect(batchMarkAsScoredByIds(['a1', 'a2'])).resolves.toBeUndefined();
     await expect(batchPropagateScores([{ id: 'a1', relevance: 0.5, reason: GROUNDED }])).resolves.toEqual([]);
+  });
+});
+
+// The delete is ahead in the writer queue: the row is there when read and gone when written.
+describe('a row deleted between the read and the write', () => {
+  async function deleteWhileQueued<T>(id: string, call: () => Promise<T>): Promise<T> {
+    const doomed = await row(id);
+    const write = database.write.bind(database);
+    let queued!: () => void;
+    const isQueued = new Promise<void>((resolve) => (queued = resolve));
+    const deletion = write(async () => {
+      await isQueued;
+      await doomed.destroyPermanently();
+    });
+    jest.spyOn(database, 'write').mockImplementationOnce((work, description) => {
+      const result = write(work, description);
+      queued();
+      return result;
+    });
+    const [, result] = await Promise.all([deletion, call()]);
+    return result;
+  }
+
+  const ids = ['a1', 'a2'];
+  const scored = { relevance: 0.8, reason: GROUNDED, reasonSkipped: false };
+
+  it.each<[string, () => Promise<unknown>, object]>([
+    ['batchMarkAsScoredByIds', () => batchMarkAsScoredByIds(ids), { status: 'complete' }],
+    ['batchMarkExcluded', () => batchMarkExcluded(ids), { status: 'excluded' }],
+    ['batchResetToUnscored', () => batchResetToUnscored(ids), { status: 'unscored' }],
+    ['batchMarkReasonSkipped', () => batchMarkReasonSkipped(ids), { status: 'complete' }],
+    ['batchMarkGateSkipped', () => batchMarkGateSkipped(ids), { status: 'reason_skipped' }],
+    ['batchMarkAlreadyRead', () => batchMarkAlreadyRead(ids), { status: 'already_read' }],
+  ])('%s writes the others', async (_name, call, expected) => {
+    await seed(ids.map((id) => article(id)));
+
+    await deleteWhileQueued('a1', call);
+
+    expect(await snapshot('a2')).toMatchObject(expected);
+  });
+
+  it('batchMarkScoreFailed stamps the others', async () => {
+    await seed(ids.map((id) => article(id)));
+
+    await deleteWhileQueued('a1', () => batchMarkScoreFailed(ids));
+
+    expect((await row('a2')).scoreFailedAt).toBe(T0);
+  });
+
+  it('rependNotelessRows counts only the rows it sent back', async () => {
+    await seed(ids.map((id) => article(id)));
+    for (const id of ids) await saveScoringResult(id, { relevance: 0.8, reason: '', reasonSkipped: true });
+
+    await expect(deleteWhileQueued('a1', () => rependNotelessRows(0.4))).resolves.toBe(1);
+
+    expect((await snapshot('a2')).status).toBe('reason_pending');
+  });
+
+  it('batchPropagateScores does not report the deleted row as still pending', async () => {
+    await seed(ids.map((id) => article(id)));
+
+    const pending = await deleteWhileQueued('a1', () =>
+      batchPropagateScores(ids.map((id) => ({ id, relevance: 0.8, reason: '' }))),
+    );
+
+    expect(pending).toEqual(['a2']);
+  });
+
+  it('saveScoringResult does nothing', async () => {
+    await seed([article('a1')]);
+
+    await expect(deleteWhileQueued('a1', () => saveScoringResult('a1', scored))).resolves.toBeUndefined();
+  });
+
+  it('saveReason does nothing', async () => {
+    await seed([article('a1')]);
+    await toReasonPending('a1');
+
+    await expect(deleteWhileQueued('a1', () => saveReason('a1', GROUNDED))).resolves.toBeUndefined();
   });
 });
 

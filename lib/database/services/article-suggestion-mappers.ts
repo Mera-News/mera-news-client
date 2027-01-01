@@ -229,6 +229,9 @@ export function groundedReasonFor(
   return '';
 }
 
+/** A delete queued ahead of a writer can destroy a row read before it, and updating that row throws. */
+export const isLiveRow = (row: ArticleSuggestionModel): boolean => row.syncStatus !== 'deleted';
+
 /** `excluded` and `already_read` never render and no late writer may move a row out of them
  *  (a score or note landing after the row went terminal, DA12). */
 export const isTerminalStatus = (status: string): boolean =>
