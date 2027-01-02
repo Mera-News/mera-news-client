@@ -20,14 +20,11 @@
 // wants to check ONE claim rather than the article. That chip is untouched.
 // This tick is the other half: "check this story", answered by the server.
 //
-// ── THE GATES, AND WHY ONE OF THEM WENT AWAY ─────────────────────────────────
+// ── THE GATES ────────────────────────────────────────────────────────────────
 //
-// ENTITLEMENT — STAYS. `factCheck` and `requestFactCheck` are both behind
-// `SubscriptionGuard` on the server, so a locked free-tier tap could only ever
-// produce an error. Checked here AND at the call sites, which HIDE the tick in
-// that state: a tick that visibly does nothing is worse than no tick. This used
-// to be enforced for free by routing through the chat store's own chokepoint;
-// with the chat gone from this path, the check has to be explicit.
+// THE READER'S OWN SWITCH. While they have Mera AI off this asks nothing, and the
+// call sites hide the tick. Having no plan is no gate: fact checks are open to
+// every account.
 //
 // ON-DEVICE PROCESSING — REMOVED, DELIBERATELY. That gate existed for exactly
 // one reason: `proposeFactCheck` is CLOUD-ONLY (splicing its ~1,200-token claim
@@ -39,6 +36,7 @@
 // first that you are not confusing the chat's claim picker with the server's
 // article check; they are different features now.
 
+import { platform } from '../platform';
 import { hapticLight } from '../platform/haptics';
 import { requestFactCheck } from './fact-check-graphql-client';
 import type { FactCheckKeepInput } from '../database/services/saved-article-suggestion-service';
@@ -66,24 +64,16 @@ export interface FactCheckArticle {
 /**
  * Ask the server for this article's fact check.
  *
- * Fire-and-forget and never throws: a reader who has turned fact checking off
- * is silently ignored (that state also hides the tick), and `requestFactCheck`
- * swallows its own transport failures — a failed ask degrades to "no answer
- * yet", which is what the panel would show anyway.
- *
- * A FREE-TIER reader is no longer silent: the tap opens the chat popup on the
- * fact-check context, where Mera explains that fact checks need a plan. It
- * used to return false and do nothing at all, which read as a broken button.
+ * Fire-and-forget and never throws: while the reader has Mera AI off it does
+ * nothing (that state also hides the tick), and `requestFactCheck` swallows its
+ * own transport failures: a failed ask degrades to "no answer yet", which is
+ * what the panel would show anyway.
  *
  * Returns whether the request was actually issued, so a caller (and the tests)
  * can tell a gated no-op from a real ask.
  */
 export function requestArticleFactCheck(article: FactCheckArticle): boolean {
-    if (!article?.articleId) return false;
-    // Read straight off the stores rather than through the hooks: this is a
-    // plain function, not a component. `.getState()` is zustand's supported
-    // outside-React read.
-    //
+    if (!article?.articleId || platform('lib/fact-check/request-article-fact-check').meraAiSwitchedOff?.()) return false;
     hapticLight();
     // Retention input built HERE, behind the gates above: a gated no-op must
     // not create a retention row.

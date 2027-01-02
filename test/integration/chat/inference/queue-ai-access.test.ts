@@ -21,6 +21,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   delete testHost.meraAiAllowed;
+  delete testHost.meraAiSwitchedOff;
   __resetMeraAiAccessForTests();
   await cleanup();
 });
@@ -62,6 +63,45 @@ describe('Mera AI access and the queue', () => {
     await untilJob(id, ['done']);
     expect(headline).toHaveBeenCalledTimes(1);
     expect(inferenceQueue.getState()).toBe('running');
+  });
+});
+
+describe('an old follow waiting to be upgraded', () => {
+  const PAYLOAD = { trackedStoryId: 's1', titles: ['Floods hit Assam'] };
+
+  it('waits with no attempt spent while the reader has Mera AI off, holds nothing else up, and runs once it is on', async () => {
+    let off = true;
+    testHost.meraAiSwitchedOff = () => off;
+    const migrate = quick();
+    const headline = quick();
+    __setJobHandlerForTests('tracked_story_migrate', migrate);
+    __setJobHandlerForTests('story_headline', headline);
+    const held = await enqueueJob('tracked_story_migrate', PAYLOAD);
+    const other = await enqueueJob('story_headline', {});
+
+    await startIdle();
+    await untilJob(other, ['done']);
+    await turns(30);
+    expect(migrate).not.toHaveBeenCalled();
+    expect(await jobRow(held)).toMatchObject({ status: 'pending', attempts: 0 });
+
+    off = false;
+    inferenceQueue.notify();
+    await untilJob(held, ['done']);
+    expect(migrate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['no plan', 'a host without the member'])('%s: it runs as before', async (who) => {
+    if (who === 'no plan') {
+      allowed = false;
+      testHost.meraAiSwitchedOff = () => false;
+    }
+    const migrate = quick();
+    __setJobHandlerForTests('tracked_story_migrate', migrate);
+    const id = await enqueueJob('tracked_story_migrate', PAYLOAD);
+    await startIdle();
+    await untilJob(id, ['done']);
+    expect(migrate).toHaveBeenCalledTimes(1);
   });
 });
 

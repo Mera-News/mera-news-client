@@ -277,6 +277,12 @@ export interface PlatformHost {
    */
   meraAiAllowed?(): boolean;
   /**
+   * Whether the reader switched Mera AI off themselves, read at every call. Absent means no. Answer
+   * true too while the stored choice has not been read. While true, what needs no plan waits as well:
+   * no fact check starts or repeats, and no old follow is upgraded. Jobs are held, never dropped.
+   */
+  meraAiSwitchedOff?(): boolean;
+  /**
    * What the assistant may say about plans, from the host's server data. The package names no plan
    * or offer itself. Each text is one plain sentence; the package adds the leading space and the
    * full stop when missing, and drops an empty one. Read at every answer.

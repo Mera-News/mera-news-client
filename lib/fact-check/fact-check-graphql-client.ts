@@ -32,6 +32,7 @@
  */
 
 import { gql } from '@apollo/client';
+import { platform } from '../platform';
 import client from '../platform/apollo-client';
 import logger from '../logger';
 import {
@@ -122,6 +123,10 @@ const isValidationFailure = (err: unknown) => graphQLErrorCodes(err).includes('G
 /** The server no longer holds the article (pruned or removed). An answer, not a failure: re-asking
  *  can never succeed, so the ask is dropped and nothing reaches Sentry (MERA-APP-11). */
 const isArticleGone = (err: unknown) => graphQLErrorCodes(err).includes('NOT_FOUND');
+
+/** While the reader has Mera AI off no check starts and none is repeated. Reading one that already
+ *  runs (`cachedFactCheck`) goes on. Having no plan is not this: fact checks need none. */
+const switchedOff = (): boolean => platform('lib/fact-check/fact-check-graphql-client').meraAiSwitchedOff?.() === true;
 
 /** Set once a server rejects `recheckAvailableAt` (deployed before it): the
  *  session then reads with the legacy documents and offers no recheck call. */
@@ -294,6 +299,7 @@ export async function requestFactCheck(
      *  poll passes nothing, so a poll can never make a check "asked". */
     explicit = false,
 ): Promise<FactCheckQueryOutcome> {
+    if (switchedOff()) return { terminal: false, row: null };
     try {
         // THE ASK is recorded before the network call, so an answer that lands
         // while this is in flight is not missed: the first call for an article
@@ -379,7 +385,7 @@ export async function requestFactCheckAgain(
     articleId: string,
     articleTitle?: string | null,
 ): Promise<'asked' | 'gone' | 'not-asked'> {
-    if (recheckUnsupported) return 'not-asked';
+    if (recheckUnsupported || switchedOff()) return 'not-asked';
     try {
         await recordFactCheckAsked({ articleId, suggestionId: null, title: articleTitle ?? null }, Date.now(), true);
         const byUrl = await recheckByUrl(articleId, articleTitle);
@@ -530,6 +536,7 @@ async function reaskMissingFactCheck(ask: AskedFactCheck): Promise<boolean> {
             await forgetFactCheckAsked(ask.articleId);
             return false;
         }
+        if (switchedOff()) return true;
         await recordFactCheckAsked(
             { articleId: ask.articleId, suggestionId: ask.suggestionId, title: ask.title, reasked: true },
             ask.askedAt,

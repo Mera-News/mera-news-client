@@ -566,6 +566,8 @@ export async function migrateLegacyTrackedStories(): Promise<number> {
   let count = 0;
   let enqueued = 0;
   for (const row of legacy) {
+    // Switched off by the reader: the follow stays as it is and the next sync asks again.
+    if (platform('lib/tracking/track-actions').meraAiSwitchedOff?.()) break;
     try {
       if (useCloud) {
         // Cloud: run the handler inline (one E2EE completion per story).

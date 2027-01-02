@@ -19,6 +19,7 @@ import {
   dropPendingComboJobs,
   finishComboPassIfDrained,
 } from '../database/services/combo-pass-service';
+import { platform } from '../platform';
 import { meraAiAllowed } from '../subscription/ai-access-gate';
 import { deferDelayMs, isDeferrableError, isOnDeviceDeferrable } from './job-defer';
 import { getFacts, markOrphanedFactsAsFailed, ORPHANED_TOPICS_ERROR } from '../database/services/fact-service';
@@ -364,6 +365,8 @@ class InferenceQueueImpl {
     for (const type of this.heldTypes) if (!out.includes(type)) out.push(type);
     // Without Mera AI access topic jobs wait, with no attempt spent; they run once access begins.
     if (!meraAiAllowed()) for (const type of AI_ONLY_TYPES) if (!out.includes(type)) out.push(type);
+    // An old follow is upgraded without a plan too, so only the reader's own switch holds it.
+    if (platform('lib/inference/InferenceQueue').meraAiSwitchedOff?.() && !out.includes('tracked_story_migrate')) out.push('tracked_story_migrate');
     return out;
   }
 

@@ -19,7 +19,7 @@ import {
   type TrackedStoryMemberSnapshot,
 } from '@/lib/database/services/tracked-story-service';
 import { migrateLegacyTrackedStories, trackStoryWithProposal } from '@/lib/tracking/track-actions';
-import { gatewayCalls, mockGateway, server } from '@/test/helpers';
+import { gatewayCalls, mockGateway, server, testHost } from '@/test/helpers';
 import { cleanup, driveDone, jobRows, leaveRunning, prepare, setMode } from '@/test/integration/chat/inference/kit';
 import { failTableQuery, restoreFaults, spyOn } from './support';
 
@@ -261,6 +261,61 @@ describe('on-device processing mode', () => {
     expect(await driveDone(migrateLegacyTrackedStories())).toBe(0);
     expect(await jobRows()).toEqual([]);
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe('while the reader has switched Mera AI off', () => {
+  let off = true;
+  beforeEach(() => {
+    off = true;
+    testHost.meraAiSwitchedOff = () => off;
+  });
+  afterEach(() => {
+    delete testHost.meraAiSwitchedOff;
+    delete testHost.meraAiAllowed;
+  });
+
+  it.each(['cloud', 'on-device'] as const)('%s: nothing is asked or queued, the follow stays as it was, and it runs once Mera AI is on', async (mode) => {
+    await setMode(mode);
+    const id = await legacyStory('a1', 'Floods hit Assam', 'Assam floods displace thousands');
+    scopeBy({ Assam: ASSAM });
+    const before = await topicOf(id);
+
+    expect(await driveDone(migrateLegacyTrackedStories())).toBe(0);
+
+    expect(gatewayCalls()).toHaveLength(0);
+    expect(await jobRows()).toEqual([]);
+    expect(await topicOf(id)).toEqual(before);
+    expect(await legacyIds()).toEqual([id]);
+
+    off = false;
+    expect(await driveDone(migrateLegacyTrackedStories())).toBe(1);
+  });
+
+  it('switched off during the run: the next story is not asked about', async () => {
+    off = false;
+    await legacyStory('a1', 'Floods hit Assam');
+    await legacyStory('q1', 'Quake rocks Nepal');
+    server.use(
+      ...mockGateway(() => {
+        off = true;
+        return ASSAM;
+      }),
+    );
+
+    expect(await driveDone(migrateLegacyTrackedStories())).toBe(1);
+
+    expect(gatewayCalls('chat')).toHaveLength(1);
+    expect(await legacyIds()).toHaveLength(1);
+  });
+
+  it('no plan is not the switch: the follow is upgraded as before', async () => {
+    off = false;
+    testHost.meraAiAllowed = () => false;
+    await legacyStory('a1', 'Floods hit Assam');
+    scopeBy({ Assam: ASSAM });
+
+    expect(await driveDone(migrateLegacyTrackedStories())).toBe(1);
   });
 });
 
