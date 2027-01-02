@@ -49,6 +49,7 @@ import {
   mockGateway,
   server,
   setAppState,
+  testHost,
   useFakeClock,
   type GatewayCall,
   type GatewayResponder,
@@ -1453,6 +1454,50 @@ describe('retryMissingReasons - cloud path', () => {
 
     const row = (await stored()).a;
     expect([row.relevance, row.status, row.reason]).toEqual([0.6, 'complete', 'Why story a matters here.']);
+  });
+});
+
+describe('retryMissingReasons - Mera AI goes off while it runs', () => {
+  let allowed = true;
+  /** Access ends as the first note is saved. */
+  const endAtFirstNote = () => {
+    const save = scoringWrites.saveReason;
+    jest.spyOn(scoringWrites, 'saveReason').mockImplementation(async (id, reason) => {
+      await save(id, reason);
+      allowed = false;
+    });
+  };
+  beforeEach(() => {
+    allowed = true;
+    testHost.meraAiAllowed = () => allowed;
+  });
+  afterEach(() => {
+    delete testHost.meraAiAllowed;
+    jest.restoreAllMocks();
+  });
+
+  it('cloud: the next batch is not sent and its rows stay owed', async () => {
+    gateway();
+    await seedOwed(['a', 'b', 'c']);
+    endAtFirstNote();
+
+    expect(await run(retryMissingReasons(1))).toBe(1);
+
+    expect(gatewayCalls('batch')).toHaveLength(1);
+    expect(Object.values(await stored()).filter((r) => r.status === 'reason_pending')).toHaveLength(2);
+  });
+
+  it('on this phone: the next note is not written and its row stays owed', async () => {
+    await useMode('on-device');
+    installLocal();
+    await seedOwed(['top'], {}, 1);
+    await seedOwed(['next'], {}, 0.6);
+    endAtFirstNote();
+
+    expect(await run(retryMissingReasons())).toBe(1);
+
+    expect(events).toEqual(['note:top']);
+    expect((await stored()).next.status).toBe('reason_pending');
   });
 });
 

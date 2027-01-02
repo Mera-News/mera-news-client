@@ -1123,7 +1123,7 @@ async function writeNotesOnDevice(): Promise<number> {
   let written = plan.filled;
   for (const candidate of toWrite) {
     // Skip notes turned on mid-sweep: stop; the next sweep finalises what is left.
-    if (!notesOn()) break;
+    if (!notesOn() || !meraAiAllowed()) break;
     // isScorableCandidate covers both the text and the fact test. A pure TOP-HEADLINE row is
     // factless by design and must still get its note.
     if (!isScorableCandidate(candidate)) continue;
@@ -1181,7 +1181,7 @@ export async function retryMissingReasons(batchSize = 10): Promise<number> {
   // owed row is asked about once per call; the next sync picks up whatever is still owed.
   const asked = new Set<string>();
 
-  while (true) {
+  while (meraAiAllowed()) {
     const batch = (await getScoredSuggestionsWithoutReasons(batchSize)).filter(
       (c) => !asked.has(c.id),
     );
