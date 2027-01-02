@@ -132,6 +132,36 @@ describe('syncAppLanguageToPersona', () => {
     expect(updates).toEqual([{ input: { userId: 'u1', language_codes: ['es'] } }]);
   });
 
+  // A reply with only some of the fields was once stored as the whole persona, so its codes are unread.
+  it.each([[undefined], [null]])('a stored persona with language_codes %s is read in full first', async (codes) => {
+    signedInAs('u1', codes);
+    serveServer(persona('u1', ['en', 'nl']));
+
+    await syncAppLanguageToPersona('en');
+    expect(updates).toEqual([]);
+    expect(await storedCodes('u1')).toEqual(['en', 'nl']);
+
+    signedInAs('u1', codes);
+    await syncAppLanguageToPersona('fr');
+    expect(updates).toEqual([{ input: { userId: 'u1', language_codes: ['fr', 'en', 'nl'] } }]);
+  });
+
+  it.each([['no persona', null], ['one without its codes', persona('u1', null)]])(
+    'writes nothing while another fetch is out and the store has %s',
+    async (_what, userPersona) => {
+      serveServer(persona('u1', ['en', 'nl']));
+      useUserStore.setState({ userId: 'u1', userPersona });
+
+      const other = useUserStore.getState().fetchUserPersona('u1', true);
+      await syncAppLanguageToPersona('en');
+      await other;
+
+      expect(fetched).toHaveLength(1);
+      expect(updates).toEqual([]);
+      expect(useUserStore.getState().userPersona?.language_codes).toEqual(['en', 'nl']);
+    },
+  );
+
   it('sends the code for a user whose persona the server does not have', async () => {
     serveServer(null);
 

@@ -63,11 +63,14 @@ export async function syncAppLanguageToPersona(
 
     // Merge against the freshest persona we can get. If the store's persona
     // belongs to this user, use it; otherwise fetch so we don't clobber codes
-    // the LLM set server-side that we simply haven't loaded locally yet.
+    // the LLM set server-side that we simply haven't loaded locally yet. A
+    // stored persona without the field is unread too, not "no languages".
     let persona = store.userId === userId ? store.userPersona : null;
-    if (!persona) {
+    if (!persona?.language_codes) {
       // OrThrow: a failed fetch must reach the catch below, not read as "no codes yet".
-      persona = await store.fetchUserPersonaOrThrow(userId);
+      persona = await store.fetchUserPersonaOrThrow(userId, true);
+      // Another fetch is still out, so this is not the server's answer. The next boot syncs.
+      if (!persona?.language_codes && useUserStore.getState().isLoading) return;
     }
 
     const existing: string[] = persona?.language_codes ?? [];
