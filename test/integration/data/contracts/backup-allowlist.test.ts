@@ -156,6 +156,10 @@ describe('settings key filter', () => {
     expect(isBackedUpSettingKey('explore_publications')).toBe(true);
   });
 
+  it('carries the Mera AI choice', () => {
+    expect(isBackedUpSettingKey('mera_ai_off')).toBe(true);
+  });
+
   it('carries a dynamic key family by prefix', () => {
     expect(isBackedUpSettingKey('headline_depth:GB')).toBe(true);
     expect(isBackedUpSettingKey('headline_depth:')).toBe(true);

@@ -130,6 +130,7 @@ export const BACKUP_SETTING_KEYS: readonly string[] = [
   'mera_selected_model_id',
   'mera_skip_notes',
   'mera_chat_in_cloud',
+  'mera_ai_off',
   // Only World is arranged; Feed, Library and You have fixed pages.
   'nav_order_world',
   'feed_view',

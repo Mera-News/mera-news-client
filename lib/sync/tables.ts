@@ -131,6 +131,7 @@ export const PAIRING_KEEP_SETTING_KEYS: readonly string[] = [
   'blur_images',
   'original_publication_names',
   'chat_thinking',
+  'mera_ai_off',
   'static_gradient',
   'startup_tab',
   'feed_view',

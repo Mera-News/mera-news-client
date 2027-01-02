@@ -72,6 +72,11 @@ describe('sync tables', () => {
     expect(BACKUP_SETTING_KEYS).not.toContain('backup_provider');
   });
 
+  it('keeps the Mera AI choice through pairing and never syncs it', () => {
+    expect(PAIRING_KEEP_SETTING_KEYS).toContain('mera_ai_off');
+    expect(isSyncSettingKey('mera_ai_off')).toBe(false);
+  });
+
   it('does not count a card state mark as a change to any table', () => {
     expect(Object.keys(MARK_TABLES)).not.toContain('cardState');
   });
