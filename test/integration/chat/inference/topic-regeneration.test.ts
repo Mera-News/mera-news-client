@@ -361,7 +361,7 @@ describe('a home change', () => {
       { factId: home.id, text: 'Lisbon news', weight: 1, provenance: 'llm' },
       { factId: commute.id, text: 'Cycling news', weight: 1, provenance: 'llm' },
     ]);
-    expect(TOPIC_GENERATION_VERSION).toBe(5);
+    expect(TOPIC_GENERATION_VERSION).toBe(6);
     expect(await sweep()).toBe(2);
     reply(TOPICS);
     await runJobs();

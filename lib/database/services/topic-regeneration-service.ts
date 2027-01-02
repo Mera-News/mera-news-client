@@ -37,7 +37,7 @@ import type TrackedStoryModel from '../models/TrackedStory';
 import type { Fact } from '../../mera-protocol-toolkit/types';
 
 /** Bump when topic generation changes. A device with no row reads as 1. */
-export const TOPIC_GENERATION_VERSION = 5;
+export const TOPIC_GENERATION_VERSION = 6;
 export const TOPIC_GENERATION_VERSION_KEY = 'topic_generation_version';
 /** Fact metadata key: the version that last regenerated this fact's topics. */
 export const FACT_TOPIC_GEN_VERSION = 'topic_gen_version';

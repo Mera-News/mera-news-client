@@ -10,7 +10,7 @@ when:
 outputs:
   - "a JSON array of 2-to-5-word topic strings, 10 to 20 of them, nothing before or after it"
   - "at least two topics naming no place"
-  - "at most one topic naming the employer"
+  - "topics naming the employer only when newsrooms write about it"
 examples:
   - "hospital staffing shortages"
   - "nurse prescribing rules"
@@ -26,7 +26,8 @@ examples:
   - "Ireland hospital waiting lists"
 ---
 
-The fact is what the user does. A profession is unanchored by default: the field is the subject, and
+The fact is what the user does. A fact that only names a tool they work with ("edits in Affinity") is
+about that tool: follow "A named product, service or company" and skip the bands. A profession is unanchored by default: the field is the subject, and
 a place joins only as a flavour of it.
 
 ## The three bands, in order
@@ -44,9 +45,10 @@ Emit 10 to 20 in total. A field with a thin news surface still reaches ten throu
 its workforce, its tools and its disputes.
 
 ## The employer
-At most one topic may name the employer, and only when the employer is large enough that a
-newsroom writes about it. A small firm gets none: a topic naming it retrieves nothing, every day,
-for as long as the fact lives.
+An employer newsrooms write about is named in "<company> news" and two or three topics more: layoffs,
+results, lawsuits, a sale. When the fact names only that company and no role, it is the subject:
+follow "A named product, service or company", not the bands. A small firm gets none: a topic naming
+it retrieves nothing, every day, for as long as the fact lives.
 
 ## Every topic carries a bridge
 This is the guideline where the banned shapes bite hardest, because a field name plus an abstract

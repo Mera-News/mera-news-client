@@ -3,6 +3,22 @@
 // fact kind in code, the way the cloud picks a topics/* guideline.
 import { buildTopicGenPrompt, topicFactKind } from '@/lib/news-harness/on-device/topic-gen/prompt';
 
+describe('a fact that names a product or a service', () => {
+  it.each(['Uses Obsidian every day', 'Drives a Dacia Duster', 'Banks with Triodos', 'Takes Metformin', 'Works at Bosch', 'Subscribes to Netflix'])(
+    'is about that name alone: %s', (statement) => {
+      expect(topicFactKind(statement)).toBe('product');
+      const { prompt } = buildTopicGenPrompt({ factStatement: statement, excludeTopics: [] }, 20);
+      expect(prompt).toContain('every topic has that name');
+      expect(prompt).not.toContain("the city's public transport");
+    });
+
+  it.each(['Takes the tram to work', 'Uses a wheelchair', 'Works in Lisbon', 'Works at a hospital', 'Plays tennis on Sundays'])(
+    'leaves the rest alone: %s', (statement) => {
+      expect(topicFactKind(statement)).not.toBe('product');
+      expect(buildTopicGenPrompt({ factStatement: statement, excludeTopics: [] }, 20).prompt).not.toContain('every topic has that name');
+    });
+});
+
 describe('topicFactKind', () => {
   it.each([
     ['Lives in Gràcia, Barcelona, Catalonia, Spain', 'residence'],

@@ -166,6 +166,54 @@ describe('ceiling and parsing', () => {
   });
 });
 
+describe('a fact that names a product or a service', () => {
+  const PRODUCT = { statement: 'Edits photos in Affinity', home: 'Tartu, Estonia' };
+
+  const ask = (deps: ReturnType<typeof depsReturning>) => deps.callModel.mock.calls[0][0].messages[0].content;
+
+  it('may end short of ten: a flat count is what padded it with the town and the trade', async () => {
+    const six = ['Affinity news', 'Canva news', 'Canva price changes', 'Canva data breach', 'Affinity licence changes', 'Canva layoffs'];
+    const deps = depsReturning(JSON.stringify(six));
+    const out = await generateTopicsForFact({ fact: PRODUCT, skillId: 'topics/generic', deps });
+    expect(ask(deps)).toContain('service or company: 6 to 12 topics and no more, every one about it or its maker.');
+    // A short answer is an answer: nothing asks for more.
+    expect(deps.callModel).toHaveBeenCalledTimes(1);
+    expect(out.topics).toEqual(six);
+  });
+
+  it('a top-up may add nothing rather than leave the subject', async () => {
+    const deps = depsReturning('[]');
+    const out = await generateTopicsForFact({ fact: PRODUCT, skillId: 'topics/generic', existingTopics: ['Canva news'], append: true, ceiling: 3, deps });
+    expect(ask(deps)).toContain('Generate at most 3 topics. If all the fact names is a product');
+    expect(ask(deps)).toContain('[] when the list covers it');
+    expect(out.topics).toEqual([]);
+  });
+
+  it('a top-up is told where the reader lives only when the fact already has topics there', async () => {
+    const more = (existingTopics: string[]) => buildTopicUserMessage({ fact: PRODUCT, existingTopics, append: true, deps: depsReturning('[]') });
+    expect(more(['Canva news', 'Affinity price changes'])).not.toContain('Home:');
+    expect(more(['Canva news', 'Tartu print fair'])).toContain('Home: Tartu, Estonia');
+    // A first run always is: nothing says yet whether the fact plays out at home.
+    expect(buildTopicUserMessage({ fact: PRODUCT, deps: depsReturning('[]') })).toContain('Home: Tartu, Estonia');
+  });
+
+  it('leaves a narrow kind its own count', async () => {
+    const deps = depsReturning('["Tartu floods"]');
+    await generateTopicsForFact({ fact: FACT, skillId: 'topics/family', deps });
+    expect(ask(deps)).not.toContain('names is a product');
+  });
+
+  it('every guideline carries the rule, whatever kind the fact was filed under', async () => {
+    for (const skillId of ['topics/generic', 'topics/interest', 'topics/profession']) {
+      const callModel = jest.fn(async (_req: Req) => res('["Affinity news"]'));
+      await generateTopicsForFact({ fact: PRODUCT, skillId, deps: { callModel } });
+      const system = callModel.mock.calls[0][0].systemPrompt;
+      expect(system).toContain('## A named product, service or company');
+      expect(system).not.toContain('organisation the fact does not name');
+    }
+  });
+});
+
 describe('decoding, with the discipline the scoring decoder uses', () => {
   it('a BARE array parses and is not flagged as prose-wrapped', () => {
     const d = parseTopicsDetailed('["a b", "c d"]');

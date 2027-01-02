@@ -118,7 +118,7 @@ const FALLBACK_SKILL = 'topics/generic';
 
 /** Appended when a guideline returned a well-formed but empty array. */
 export const EMPTY_RETRY_NUDGE =
-  'Your last answer was empty. Return at least 3 topics about this fact: what gets reported about it. Return [] again only if the fact is a negative or a placeholder.';
+  'Your last answer was empty. Return at least 3 topics about this fact: what gets reported about it. A named product, app or company always has news: its own and its maker\'s. Return [] again only if the fact is a negative or a placeholder.';
 
 /** The empty ladder's last attempt, on `topics/generic`. Prose emphasis is not a
  *  lever on this model, so judgement gets its own attempt rather than a louder
@@ -129,6 +129,8 @@ export const JUDGEMENT_NUDGE =
 /** Why an append run is not the first run: the same brief twice gives the same list. */
 export const APPEND_BRIEF =
   'This fact already has the topics above. Find new angles they do not cover: named people, organisations, rules, events and sub-areas.';
+
+const PRODUCT_FACT = 'If all the fact names is a product, app, medicine, service or company';
 
 const LEGACY_EMPTY_RETRY_NUDGE =
   'Your last answer was empty. Return at least 3 topics about this fact: what gets reported about it.';
@@ -175,7 +177,6 @@ export function buildTopicUserMessage(p: GenerateTopicsParams): string {
     lines.push(`Attribute: ${escapeUntrusted(p.fact.questionnaireAttribute, 120)}`);
   }
   if (p.fact.places) lines.push(`Place: ${escapeUntrusted(p.fact.places, 200)}`);
-  if (p.fact.home) lines.push(`Home: ${escapeUntrusted(p.fact.home, 200)}`);
   // A DEDUPE LIST, NOT CONTEXT (measured): the model read the list as
   // facts about the person, and a school fact whose list held "Poland news"
   // came back with six Poland school topics. So this fact's own topics are
@@ -184,6 +185,12 @@ export function buildTopicUserMessage(p: GenerateTopicsParams): string {
   // "Generate more" lists them all: hidden from the model, an own topic comes
   // straight back as a repeat, and repeats are what stopped the taps adding.
   const showAll = p.append && p.promptArm !== 'null-control';
+  // An added set follows the first one home, never the other way: with its own subject used up, a
+  // product fact told where the reader lives answers with that town's jobs and rules.
+  const playsOutAtHome = (p.fact.home ?? '')
+    .split(/[;,]/)
+    .some((rung) => rung.trim() && (p.existingTopics ?? []).some((t) => t.toLowerCase().includes(rung.trim().toLowerCase())));
+  if (p.fact.home && (!showAll || playsOutAtHome)) lines.push(`Home: ${escapeUntrusted(p.fact.home, 200)}`);
   const own = (p.existingTopics ?? []).filter((t) => t && (showAll || namesFact(t, p.fact.statement)));
   const exclusions = [...new Set([...own, ...(p.declinedTopics ?? []).filter(Boolean)])];
   if (exclusions.length > 0) {
@@ -196,11 +203,11 @@ export function buildTopicUserMessage(p: GenerateTopicsParams): string {
   if (showAll) lines.push(APPEND_BRIEF);
   const range = topicCountRange(p.skillId);
   const ceiling = Math.min(p.ceiling ?? range.max, range.max);
-  lines.push(
-    ceiling > range.min
-      ? `Generate between ${range.min} and ${ceiling} topics.`
-      : `Generate at most ${ceiling} topics.`,
-  );
+  const count = ceiling > range.min ? `Generate between ${range.min} and ${ceiling} topics.` : `Generate at most ${ceiling} topics.`;
+  // A flat count makes the model pad a fact that names one product with the reader's town and trade,
+  // on a first run and on a top-up alike. A narrow kind has its own count and never names a product.
+  const product = `${PRODUCT_FACT}: ${showAll ? 'every one about it or its maker, and [] when the list covers it' : '6 to 12 topics and no more, every one about it or its maker'}.`;
+  lines.push(range.min === MIN_TOPICS_PER_FACT ? `${count} ${product}` : count);
   return lines.join('\n');
 }
 

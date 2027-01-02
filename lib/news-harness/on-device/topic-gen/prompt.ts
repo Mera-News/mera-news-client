@@ -13,7 +13,7 @@ export const TOPIC_GEN_SYSTEM = DEVICE_SLOTS["topic-gen/topic-gen-system"];
 const TOPIC_GEN_RULES = DEVICE_SLOTS["topic-gen/topic-gen-rules"];
 
 /** Where a fact points: the on-device stand-in for the cloud's topics/* guidelines. */
-export type TopicFactKind = 'residence' | 'elsewhere' | 'origin' | 'field';
+export type TopicFactKind = 'residence' | 'elsewhere' | 'origin' | 'product' | 'field';
 
 const ORIGIN = /\b(?:originally from|comes? from|is from|grew up in|born in|expat|emigrated|immigrant|diaspora|heritage)\b|^from\b/i;
 const RELATIVE =
@@ -23,6 +23,9 @@ const VISITING = /\bvisit(?:s|ing)?\b/i;
 const HOME = /\b(?:lives?|living|based|resides?|moved|relocated)\s+(?:in|to)\b/i;
 /** "Works in Amsterdam" is a place, "works in finance" a field: a statement cannot tell them apart. */
 const WORK_IN_NAME = /\b(?:[Ww]orks?|[Ww]orking|[Ss]tudies|[Ss]tudying)\s+(?:in|at)\s+\p{Lu}/u;
+/** A name, by its capital, right after a word for using it or working for it: "Takes Metformin", not "Takes the bus".
+ *  shortcut: "Uses Dutch at work" reads as a product too; ask the model for the kind if that shows. */
+const PRODUCT = /\b(?:[Uu]ses?|[Dd]rives?|[Rr]ides?|[Tt]akes?|[Bb]anks? with|[Ff]lies with|[Ss]ubscribe[sd]? to|[Ss]hops? at|[Ww]orks? (?:at|for))\s+(?:(?:a|an|the)\s+)?\p{Lu}/u;
 const FIELD =
   /\b(?:works?|working|job|employed|profession|occupation|career|invest\w*|owns?|runs?|plays?|playing|listens?|watch(?:es|ing)?|supports?|fan|follows?|enjoys?|likes?|loves?|interested|reads?|collects?|hobby|hobbies)\b/i;
 
@@ -36,6 +39,7 @@ export function topicFactKind(statement: string): TopicFactKind | null {
   if (RELATIVE.test(statement) && IN_A_PLACE.test(statement)) return 'elsewhere';
   if (VISITING.test(statement)) return 'elsewhere';
   if (HOME.test(statement)) return 'residence';
+  if (PRODUCT.test(statement)) return 'product';
   if (WORK_IN_NAME.test(statement)) return null;
   if (FIELD.test(statement)) return 'field';
   return null;
@@ -43,12 +47,13 @@ export function topicFactKind(statement: string): TopicFactKind | null {
 
 /**
  * The rule block for one fact. AFM reads the whole block as one template, so a job or an interest
- * borrowed the place rules' subject list; it gets the field line alone. Every place kind keeps the
+ * borrowed the place rules' subject list; it gets the field line alone, and a named product its own. Every place kind keeps the
  * whole block: measured alone, the origin line drew refusals and the place lines dropped the
  * place's own name.
  */
 function topicRules(statement: string): string {
-  return render(TOPIC_GEN_RULES, { fieldOnly: topicFactKind(statement) === 'field' });
+  const kind = topicFactKind(statement);
+  return render(TOPIC_GEN_RULES, { fieldOnly: kind === 'field' || kind === 'product', product: kind === 'product' });
 }
 
 /**
